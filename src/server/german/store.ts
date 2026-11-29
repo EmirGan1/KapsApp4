@@ -1,4 +1,5 @@
 import { initPreparationSchema } from './preparation';
+import { initGermanStudioSchema } from './studioStore';
 import type { Client, Transaction } from "@libsql/client";
 import {
   ACHIEVEMENT_DEFS,
@@ -77,7 +78,6 @@ async function safeAlter(db: Client, sql: string) {
 
 export async function initGermanSchema(db: Client) {
   await initPreparationSchema(db);
-  await initPersonalGermanSchema(db);
   await db.batch(
     [
       "CREATE TABLE IF NOT EXISTS german_permissions(user_id INTEGER PRIMARY KEY,enabled INTEGER NOT NULL)",
@@ -325,6 +325,8 @@ export async function initGermanSchema(db: Client) {
     "write",
   );
 
+  await initPersonalGermanSchema(db);
+  await initGermanStudioSchema(db);
   await migrateLegacyGermanData(db);
 }
 
@@ -520,6 +522,7 @@ export async function migrateLegacyGermanData(db: Client) {
   } finally {
     tx.close();
   }
+  await initGermanStudioSchema(db);
 }
 
 export async function seedBuiltinCurriculum(db: Client): Promise<{ inserted: number; enriched: number }> {

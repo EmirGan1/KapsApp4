@@ -71,6 +71,7 @@ import { reviewSatzbauWithAi } from "./satzbau";
 import { classifyWordIntoHierarchy } from "./curriculumHierarchy";
 import type { DistractorDifficulty, SatzbauMode } from "../../shared/germanActivities";
 import { registerPersonalGermanRoutes } from "./personalRoutes";
+import { registerGermanStudioRoutes } from "./studioRoutes";
 import { completePersonalGoogleOAuth, startPersonalGoogleSyncWorker } from "./personalGoogleSync";
 
 export { seedBuiltinCurriculum };
@@ -191,6 +192,7 @@ export function registerGerman(
   router.use(express.json({ limit: "512kb", inflate: false }));
   registerPreparationProgress(router, db);
   registerPersonalGermanRoutes(router, db);
+  registerGermanStudioRoutes(router, db);
 
   const wrap =
     (

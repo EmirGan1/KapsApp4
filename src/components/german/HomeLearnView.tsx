@@ -32,6 +32,7 @@ export function HomeLearnView({
   onChangeLevels,
   onStartSession,
   onOpenProgress,
+  onOpenStudio,
   busy,
 }: {
   overview: OverviewResponse;
@@ -46,6 +47,7 @@ export function HomeLearnView({
     reviewMode?: boolean;
   }) => void;
   onOpenProgress: () => void;
+  onOpenStudio?: () => void;
   busy: boolean;
 }) {
   const primaryLevel: CefrLevel = selectedLevels[0] ?? "A1";
@@ -270,6 +272,32 @@ export function HomeLearnView({
           </div>
         </div>
       </div>
+
+      {/* KapsGerman AI Studio Entry Point */}
+      {onOpenStudio && (
+        <button
+          type="button"
+          onClick={onOpenStudio}
+          className="group flex w-full items-center justify-between gap-4 rounded-2xl border-2 border-[var(--kg-blue)]/40 bg-[var(--kg-surface)] px-5 py-4 text-left shadow-sm transition hover:border-[var(--kg-blue)] hover:bg-[var(--kg-blue-soft)]/30"
+        >
+          <div className="flex min-w-0 items-center gap-3.5">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--kg-blue-soft)] text-[var(--kg-blue-ink)]">
+              <Sparkles size={20} />
+            </span>
+            <div className="min-w-0">
+              <div className="text-base font-extrabold text-[var(--kg-ink)]">
+                Kendi Alıştırmanı Oluştur
+              </div>
+              <div className="mt-0.5 text-xs text-[var(--kg-ink-muted)] sm:text-sm">
+                İstediğin konuda, seviyene uygun kişisel alıştırmalar oluştur.
+              </div>
+            </div>
+          </div>
+          <span className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-[var(--kg-blue)] px-3.5 text-xs font-bold text-white transition group-hover:bg-[var(--kg-blue-dark)] sm:text-sm">
+            AI Studio
+          </span>
+        </button>
+      )}
 
       {/* Active Study Level Switcher */}
       <div className="kg-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>

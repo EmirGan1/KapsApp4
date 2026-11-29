@@ -1,0 +1,2305 @@
+# KapsGerman AI Studio — Intelligent Personalized Topic-Based Learning, Exercise and Exam Generation System
+
+## 1. PRIMARY OBJECTIVE
+
+Repository: **EmirGan1/KapsApp4**
+
+Application: **KapsApp → KapsGerman**
+
+Implement a complete AI-powered personalized German learning system called:
+
+**KapsGerman AI Studio**
+
+Turkish interface name:
+
+**Kendi Alıştırmanı Oluştur**
+
+The purpose of this feature is to allow users to create personalized German lessons, exercises, and comprehensive tests by selecting their CEFR proficiency level and entering any topic they want to study.
+
+Instead of being restricted to predefined lessons, users should be able to focus specifically on subjects they are interested in, struggling with, or currently learning in their German classes.
+
+The system must intelligently expand the requested topic, search KapsGerman's existing vocabulary library, discover relevant new vocabulary, generate contextual sentences, and produce a balanced collection of meaningful exercises.
+
+The learning experience should feel like a professionally prepared German lesson specifically designed for the individual user.
+
+**This must be a complete personalized learning engine, not a simple AI-generated multiple-choice quiz.**
+
+Implement the actual feature end-to-end. Do not stop after creating a development plan or interface mockup.
+
+---
+
+## 2. INSPECT THE EXISTING KAPSGERMAN ARCHITECTURE
+
+Before implementing anything, inspect the existing KapsGerman module thoroughly.
+
+Identify:
+
+- Existing vocabulary database and categories.
+- Current CEFR level classifications.
+- Existing exercise types.
+- Question-generation systems.
+- Current AI provider integrations.
+- Personalized learning features.
+- Google Docs vocabulary synchronization.
+- Global vocabulary mastery system.
+- User learning history and progress.
+- Existing answer evaluation logic.
+- German pronunciation and text-to-speech functionality.
+- Mobile and desktop UI components.
+- Session persistence and recovery.
+- Existing learning analytics.
+- Existing database configuration.
+- Production deployment constraints.
+
+Reuse the existing architecture wherever appropriate.
+
+Do not introduce another incompatible vocabulary database or duplicate exercise engine.
+
+The new AI Studio must integrate with KapsGerman's existing learning ecosystem.
+
+Preserve all existing features, vocabulary collections, user progress, personal documents, and historical learning records.
+
+---
+
+## 3. USER INTERFACE AND FEATURE PLACEMENT
+
+Add an elegant, clearly recognizable entry point to the KapsGerman dashboard.
+
+The feature must be easy to discover without dominating the existing interface.
+
+Suggested button:
+
+**✨ Kendi Alıştırmanı Oluştur**
+
+Suggested subtitle:
+
+"İstediğin konuda, seviyene uygun kişisel alıştırmalar oluştur."
+
+The button should have:
+
+- A subtle AI sparkle icon.
+- A distinct but harmonious accent color.
+- A compact, modern design.
+- Smooth hover and touch animations.
+- Proper mobile responsiveness.
+- Clear visual hierarchy.
+
+Avoid excessive gradients, distracting animations, or an oversized promotional banner.
+
+It should feel like a natural extension of KapsGerman.
+
+The AI Studio screen should contain:
+
+- Create New Exercise.
+- Continue Previous Exercise.
+- My Generated Exercises.
+- Recommended Topics.
+- Recently Studied Topics.
+- Areas Requiring Improvement.
+
+Use Turkish for interface elements and instructions, while German learning content should appear in German wherever educationally appropriate.
+
+---
+
+## 4. EXERCISE CREATION WORKFLOW
+
+The user must be able to create a personalized exercise through a simple step-by-step interface.
+
+### Step 1 — Select German proficiency level
+
+Allow users to select:
+
+- A1 — Beginner
+- A2 — Elementary
+- B1 — Intermediate
+- B2 — Upper Intermediate
+- C1 — Advanced
+- C2 — Proficient
+
+If the user's preferred level already exists in their KapsGerman profile, preselect it while allowing manual changes.
+
+The selected level must directly control vocabulary difficulty, grammatical complexity, sentence structure, exercise types, and answer expectations.
+
+Do not treat CEFR selection as a decorative setting.
+
+### Step 2 — Enter the desired topic
+
+Provide a natural-language text input.
+
+Placeholder:
+
+"Örneğin: Giysiler, günlük hayat, tanışma, seyahat, Dativ..."
+
+Users must be able to enter short topics or detailed learning objectives.
+
+Examples:
+
+- Giysiler
+- Tanışma
+- Restoranda yemek siparişi verme
+- Almanya'da toplu taşıma
+- Günlük rutinler
+- Doktora gitmek
+- Akkusativ ve Dativ
+- Almanca geçmiş zaman
+- Ayrılabilen fiiller
+- İş görüşmesi
+- Hava durumu ve mevsimler
+- Üniversite başvurusu
+- Kendimi tanıtırken zorlanıyorum
+- Almanca telefon görüşmesi yapmayı öğrenmek istiyorum
+- B1 seviyesinde bağlaçlarla cümle kurma
+- Weil, dass ve obwohl arasındaki fark
+
+Support German, Turkish, English, and mixed-language topic descriptions.
+
+Interpret the educational intention rather than relying only on exact keywords.
+
+Allow users to describe multiple related learning objectives in a single request.
+
+### Step 3 — Select exercise length
+
+Provide the following options:
+
+| Turkish label | Target length |
+|---|---|
+| Hızlı Alıştırma | 10 questions |
+| Standart Alıştırma | 20 questions |
+| Kapsamlı Alıştırma | 35 questions |
+| Detaylı Konu Testi | 50 questions |
+| Konuda Uzmanlaş | Adaptive extended session |
+
+Default to Standard Practice.
+
+The adaptive extended mode should continue with intelligently selected exercises until its defined learning targets are reached or the user chooses to pause.
+
+Do not confuse completing a session with mastering an entire subject.
+
+Clearly distinguish between the number of questions and the number of vocabulary items assessed, especially for matching exercises.
+
+### Step 4 — Select learning or exam mode
+
+Provide two options:
+
+**Öğrenme Modu**
+
+A guided learning experience with explanations, feedback, and adaptive reinforcement.
+
+**Sınav Modu**
+
+A structured test with stable question distribution and scoring. Detailed feedback is provided after completion.
+
+Default to Learning Mode.
+
+### Step 5 — Optional advanced settings
+
+Keep these settings collapsed by default.
+
+Allow users to customize:
+
+- Focus on vocabulary.
+- Focus on grammar.
+- Focus on sentence construction.
+- Focus on translation.
+- Focus on practical communication.
+- Focus on listening.
+- Focus on weak areas.
+- Balanced exercise mixture.
+- Include vocabulary explanations before testing.
+- Include new vocabulary.
+- Include previously studied vocabulary.
+- Include relevant personal notes.
+- Select specific exercise types.
+- Exclude specific exercise types.
+
+The default should be a balanced mixture with minimal configuration required.
+
+A user must be able to generate an exercise simply by selecting a level, entering a topic, and pressing the generation button.
+
+---
+
+## 5. INTELLIGENT TOPIC EXPANSION
+
+This is one of the most important requirements.
+
+The AI must not interpret the user's topic too narrowly.
+
+When a user enters a general topic, intelligently expand it into relevant vocabulary categories, grammatical structures, communicative situations, practical questions, and sentence-building exercises.
+
+The goal is to teach users how to actually use German within the selected topic.
+
+### Example 1 — Clothing
+
+User input:
+
+"Giysiler"
+
+Selected level: A2
+
+The AI should expand the topic into related areas such as:
+
+- Clothing names.
+- Clothing accessories.
+- Colors.
+- Sizes.
+- Seasons.
+- Weather-related clothing.
+- Shopping for clothes.
+- Describing outfits.
+- Clothing preferences.
+- Asking about prices.
+- Trying on clothes.
+- Suitable clothing for different situations.
+- Relevant verbs and adjectives.
+- Useful everyday expressions.
+
+Example vocabulary:
+
+- die Jacke
+- die Hose
+- das Kleid
+- der Mantel
+- die Schuhe
+- der Schal
+- anziehen
+- tragen
+- anprobieren
+- passen
+- bequem
+- warm
+- günstig
+
+Generate contextual exercises such as:
+
+- Which clothes do people normally wear in winter?
+- Match clothing items with their German meanings.
+- Construct a sentence about wearing a jacket.
+- Complete a dialogue in a clothing store.
+- Choose appropriate clothing for rainy weather.
+- Identify the correct article of a clothing item.
+- Ask whether a shirt is available in a different size.
+- Construct a sentence describing what someone wears in summer.
+- Identify a suitable expression when trying on clothes.
+
+Do not produce 20 questions that merely ask for the names of different clothing items.
+
+The lesson should teach vocabulary, grammar, sentence structure, and practical communication together.
+
+### Example 2 — Getting to know someone
+
+User input:
+
+"Tanışma"
+
+Selected level: A1
+
+Automatically expand into:
+
+- Greetings.
+- Introducing yourself.
+- Asking someone's name.
+- Asking where someone comes from.
+- Asking where someone lives.
+- Asking someone's age.
+- Asking about nationality.
+- Asking which languages someone speaks.
+- Asking about hobbies.
+- Asking for a telephone number.
+- Giving contact information.
+- Asking about school or occupation.
+- Formal and informal communication.
+- Saying goodbye.
+
+Example expressions:
+
+- Wie heißt du?
+- Woher kommst du?
+- Wo wohnst du?
+- Wie alt bist du?
+- Welche Sprachen sprichst du?
+- Was machst du gern?
+- Wie ist deine Telefonnummer?
+- Freut mich, dich kennenzulernen.
+
+Generate exercises using realistic introduction dialogues.
+
+The user should learn how to participate in an introductory conversation, not simply memorize isolated greetings.
+
+Use fictional names and telephone numbers in generated examples.
+
+### Example 3 — Dativ and Akkusativ
+
+User input:
+
+"Dativ ve Akkusativ"
+
+Selected level: B1
+
+The AI should identify the topic as grammar-focused rather than primarily vocabulary-focused.
+
+Generate appropriate exercises involving:
+
+- Direct and indirect objects.
+- Definite and indefinite articles.
+- Personal pronouns.
+- Dative verbs.
+- Accusative verbs.
+- Two-way prepositions.
+- Movement versus location.
+- Sentence construction.
+- Error correction.
+- Contextual grammar application.
+
+The system must adapt its exercise strategy to the type of topic requested.
+
+### Example 4 — Public transportation
+
+User input:
+
+"Almanya'da toplu taşıma"
+
+Selected level: B1
+
+Expand the topic into:
+
+- Bus and train vocabulary.
+- Buying tickets.
+- Asking for directions.
+- Understanding departure times.
+- Changing trains.
+- Delays and cancellations.
+- Asking which platform to use.
+- Understanding announcements.
+- Describing a journey.
+- Asking for assistance.
+
+Generate realistic dialogues, sentence translations, vocabulary exercises, and contextual comprehension questions.
+
+### Topic expansion boundaries
+
+Expansion must remain educationally relevant.
+
+Do not expand so broadly that the original learning objective is lost.
+
+A request about clothing may naturally include seasons and shopping, but should not become an unrelated lesson about transportation or politics.
+
+Build a coherent topic structure with an appropriate balance between breadth and depth.
+
+For narrow grammar requests, prioritize depth rather than unnecessarily expanding into general vocabulary categories.
+
+---
+
+## 6. HYBRID VOCABULARY DISCOVERY SYSTEM
+
+The AI Studio must combine KapsGerman's existing vocabulary database with AI-discovered vocabulary.
+
+### Source A — Existing KapsGerman vocabulary
+
+Before generating exercises, search the global vocabulary library for relevant:
+
+- Words.
+- Expressions.
+- Phrases.
+- Verbs.
+- Nouns.
+- Adjectives.
+- Adverbs.
+- Grammar structures.
+- Example sentences.
+- Related vocabulary categories.
+
+Search semantically where possible, not only through exact keyword matching.
+
+For example, a clothing-related exercise should identify relevant verbs such as tragen and anziehen, even if they are not explicitly categorized under clothing.
+
+Reuse existing verified vocabulary and grammatical metadata whenever available.
+
+Do not send the entire KapsGerman vocabulary database to the AI provider for every generation request.
+
+Retrieve and rank only relevant candidates.
+
+### Source B — AI-discovered vocabulary
+
+The AI must identify important vocabulary missing from the current library.
+
+It should introduce additional useful words and expressions appropriate for the selected CEFR level.
+
+Do not limit learning content to the existing database.
+
+The system should be capable of teaching a completely new topic even if KapsGerman currently contains little vocabulary related to it.
+
+### Source C — Personal learning materials
+
+Where available and authorized, optionally search the user's:
+
+- Personal vocabulary collections.
+- Imported classroom notes.
+- Connected Google Docs.
+- Recently studied vocabulary.
+- Previously incorrect answers.
+- Existing mastery records.
+
+Prioritize relevant personal vocabulary without allowing unrelated documents to distort the generated lesson.
+
+### Vocabulary selection strategy
+
+Use a flexible combination of existing and newly discovered vocabulary.
+
+Prioritize:
+
+1. Relevance to the requested topic.
+2. CEFR appropriateness.
+3. Practical usefulness.
+4. Vocabulary the user has not mastered.
+5. Important vocabulary missing from the existing library.
+6. Useful expressions and collocations.
+7. Opportunities to reinforce previous learning.
+
+Do not enforce an arbitrary percentage of existing versus newly generated vocabulary if it would reduce lesson quality.
+
+### Validation
+
+Validate newly introduced vocabulary before using it.
+
+Check:
+
+- German spelling.
+- Turkish translation.
+- Articles.
+- Grammatical gender.
+- Plural forms.
+- Verb forms.
+- Separable prefixes.
+- Reflexive structures.
+- Required prepositions.
+- Grammatical cases.
+- Contextual meaning.
+- Estimated CEFR level.
+
+Avoid incorrect translations and invented German expressions.
+
+New vocabulary should remain traceable to its generated lesson.
+
+Allow users to save useful newly introduced vocabulary into their personal library.
+
+Do not automatically pollute the global shared vocabulary database with unverified AI-generated entries.
+
+Use stable vocabulary identities to avoid generating duplicate records for the same word and meaning.
+
+---
+
+## 7. STRICT CEFR-BASED EXERCISE ADAPTATION
+
+The selected CEFR level must determine how the entire exercise is constructed.
+
+### A1 — Beginner
+
+Focus on:
+
+- Basic vocabulary recognition.
+- German–Turkish matching.
+- Simple multiple-choice questions.
+- True/false questions.
+- Articles.
+- Basic verb recognition.
+- Simple fill-in-the-blank questions.
+- Guided sentence construction.
+- Word ordering.
+- Short dialogues.
+- Pronunciation.
+
+For sentence construction, provide all necessary words in shuffled order.
+
+Example:
+
+Arrange the words correctly:
+
+im / Winter / ich / einen / trage / Mantel
+
+Expected answer:
+
+Ich trage im Winter einen Mantel.
+
+**Do not require users to independently write complete German sentences from scratch at A1.**
+
+Provide scaffolding and clear contextual support.
+
+### A2 — Elementary
+
+Introduce:
+
+- More varied vocabulary.
+- Everyday sentence patterns.
+- Guided translations.
+- Longer word-order exercises.
+- Basic grammatical cases.
+- Modal verbs.
+- Common past-tense structures.
+- Practical dialogues.
+- Contextual vocabulary selection.
+- Simple conjunctions.
+
+Continue prioritizing sentence ordering over completely independent sentence writing.
+
+Use guided writing through word banks, partial sentences, missing-word exercises, and structured sentence patterns.
+
+**Do not require unrestricted sentence writing at A2.**
+
+### B1 — Intermediate
+
+Introduce:
+
+- Independent sentence translation.
+- Short written responses.
+- Contextual vocabulary usage.
+- Sentence construction without complete word banks.
+- Subordinate clauses.
+- Connectors.
+- Grammar correction.
+- Practical dialogues.
+- Situation-based communication.
+- Short paragraph completion.
+
+Gradually reduce scaffolding.
+
+Users should be encouraged to produce their own German sentences.
+
+### B2 — Upper Intermediate
+
+Include:
+
+- More complex independent writing.
+- Nuanced vocabulary distinctions.
+- Advanced sentence structures.
+- Context-sensitive translations.
+- Error analysis.
+- Register differences.
+- Paraphrasing.
+- Complex grammar application.
+- Short reading comprehension.
+- Argumentation and opinion expression.
+
+### C1 — Advanced
+
+Include:
+
+- Advanced contextual vocabulary.
+- Academic and professional language.
+- Complex sentence transformations.
+- Idiomatic expressions.
+- Nuanced grammatical choices.
+- Advanced writing.
+- Formal and informal register adaptation.
+- Detailed interpretation and argumentation.
+
+### C2 — Proficient
+
+Include:
+
+- Subtle semantic distinctions.
+- Highly advanced grammar.
+- Idiomatic and sophisticated language.
+- Stylistic precision.
+- Complex paraphrasing.
+- Register-sensitive communication.
+- Advanced text interpretation.
+- Near-native contextual language usage.
+
+### Important difficulty safeguards
+
+The AI must not introduce grammatical structures far beyond the selected level merely because they are related to the topic.
+
+A1 clothing exercises should not require advanced relative clauses.
+
+A2 introduction exercises should not require complex academic language.
+
+Advanced levels should not consist entirely of beginner vocabulary recognition.
+
+Difficulty should affect both question content and the assistance provided to the learner.
+
+Use reputable CEFR-aligned resources and existing vocabulary classifications where available.
+
+Treat AI-based CEFR classification as an estimate, not an official certification.
+
+---
+
+## 8. BALANCED EXERCISE GENERATION ENGINE
+
+Generate a diverse and balanced mixture of exercises.
+
+Do not produce an entire session using only one question format unless the user explicitly requests it.
+
+Support and reuse the following exercise types.
+
+### Exercise 1 — Flashcards
+
+Introduce and reinforce relevant vocabulary with:
+
+- German word.
+- Turkish meaning.
+- Article.
+- Example sentence.
+- Pronunciation.
+- Optional grammatical information.
+
+Viewing a flashcard alone must not count as verified vocabulary mastery.
+
+### Exercise 2 — German-to-Turkish multiple choice
+
+Ask the meaning of a German word or expression.
+
+Use meaningful and contextually relevant distractors.
+
+### Exercise 3 — Turkish-to-German multiple choice
+
+Ask users to identify the correct German equivalent.
+
+Avoid giving away answers through grammatical inconsistencies.
+
+### Exercise 4 — Matching
+
+Generate interactive German–Turkish matching exercises.
+
+Group relevant vocabulary naturally.
+
+Avoid ambiguous pairs with multiple equally valid matches.
+
+Provide immediate feedback in Learning Mode.
+
+### Exercise 5 — True or false
+
+Present vocabulary meanings, grammatical statements, or contextual sentences.
+
+False examples must be plausible rather than obviously incorrect.
+
+### Exercise 6 — Article selection
+
+Test der, die, and das when appropriate.
+
+Never reveal the correct article within the displayed target word.
+
+### Exercise 7 — Spelling and written vocabulary recall
+
+Ask users to type German words.
+
+Provide appropriate support at beginner levels.
+
+Explain spelling, capitalization, umlaut, and article mistakes.
+
+Allow convenient input of ä, ö, ü, and ß on mobile devices.
+
+### Exercise 8 — Sentence ordering
+
+Present shuffled German words or phrase segments.
+
+Ask users to arrange them into a correct sentence.
+
+This must be a central exercise type for A1 and A2.
+
+Support:
+
+- Tap-to-select words.
+- Drag-and-drop where appropriate.
+- Removing selected words.
+- Rearranging selected words.
+- Resetting the sentence.
+- Mobile-friendly interaction.
+
+Accept grammatically valid alternative word orders when the sentence meaning remains correct.
+
+Do not present words in their correct order by default.
+
+### Exercise 9 — Fill in the blank
+
+Generate meaningful German sentences containing missing vocabulary or grammar elements.
+
+Provide a word bank for beginner levels.
+
+Use typed responses for higher levels where appropriate.
+
+### Exercise 10 — Guided sentence translation
+
+Provide Turkish sentences and ask users to construct the German translation using supplied words.
+
+This should be particularly useful at A1 and A2.
+
+### Exercise 11 — Independent sentence translation
+
+Require users to translate complete sentences independently.
+
+Enable primarily from B1 onward.
+
+Accept valid alternative translations.
+
+### Exercise 12 — Contextual scenario questions
+
+Create realistic situations related to the user's selected topic.
+
+Example:
+
+Topic: Clothing
+
+"Es ist kalt und es schneit. Was solltest du tragen?"
+
+The user selects or constructs an appropriate response.
+
+Do not assume that only one clothing combination is objectively possible. Define the question clearly and accept valid alternatives where appropriate.
+
+### Exercise 13 — Dialogue completion
+
+Generate realistic conversations.
+
+For introduction topics, create conversations involving names, nationality, hobbies, and contact information.
+
+For shopping topics, create conversations involving sizes, prices, preferences, and payment.
+
+For travel topics, create conversations involving tickets, destinations, schedules, and directions.
+
+### Exercise 14 — Grammar application
+
+Generate exercises testing relevant grammatical structures within the requested topic.
+
+Do not introduce unrelated grammar merely to increase variety.
+
+### Exercise 15 — Error correction
+
+Show a sentence containing an appropriate grammatical or vocabulary mistake.
+
+Ask users to identify or correct it.
+
+Adapt the complexity to the CEFR level.
+
+For A1 and A2, use guided correction rather than requiring unrestricted sentence production.
+
+### Exercise 16 — Listening comprehension
+
+Reuse KapsGerman's German pronunciation or text-to-speech functionality.
+
+Allow users to hear a German word or sentence and answer a related question.
+
+Ensure:
+
+- German-language pronunciation.
+- Adjustable playback speed.
+- Replay functionality.
+- No visible transcript before answering when listening comprehension is being assessed.
+- Mobile compatibility.
+
+If listening is unavailable on a device, provide an equivalent alternative exercise without falsely reporting listening performance.
+
+### Exercise 17 — Reading comprehension
+
+Generate short German texts related to the selected topic.
+
+Ask contextual questions.
+
+Match text length and grammar complexity to the CEFR level.
+
+### Exercise 18 — Practical communication
+
+At suitable levels, generate short communicative tasks where users must respond appropriately to realistic situations.
+
+Evaluate meaning, grammatical correctness, and practical communication rather than demanding one exact sentence.
+
+For beginner levels, provide selectable responses, word banks, or guided sentence construction.
+
+---
+
+## 9. INTELLIGENT QUESTION DISTRIBUTION
+
+Exercise distribution must depend on:
+
+- Selected CEFR level.
+- Requested topic.
+- Session length.
+- Available relevant vocabulary.
+- User preferences.
+- User learning history.
+- Identified weak areas.
+
+For a balanced 20-question A2 clothing session, an illustrative distribution could be:
+
+| Exercise type | Questions |
+|---|---:|
+| Vocabulary multiple choice | 4 |
+| Matching | 2 |
+| True or false | 2 |
+| Articles and spelling | 2 |
+| Sentence ordering | 4 |
+| Fill in the blank | 2 |
+| Dialogue completion | 2 |
+| Contextual questions | 2 |
+| Total | 20 |
+
+This is an example, not a fixed distribution.
+
+For grammar-focused topics, increase grammar application and sentence construction.
+
+For practical communication topics, increase dialogues, contextual scenarios, and sentence exercises.
+
+For higher CEFR levels, increase independent production and advanced comprehension.
+
+Do not force unsuitable exercise types into a topic just to achieve numerical balance.
+
+The comprehensive experience should provide meaningful variety without becoming fragmented.
+
+A standard mixed exercise should include several distinct exercise types whenever the topic and selected level permit.
+
+Do not place all questions of one type consecutively by default. Interleave exercise types to maintain engagement and reinforce learning from different perspectives.
+
+---
+
+## 10. OPTIONAL AI-GENERATED MINI LESSON
+
+Before beginning an exercise, offer two options:
+
+**Önce Konuyu Öğren**
+
+**Doğrudan Alıştırmaya Başla**
+
+The first option should display a short personalized learning introduction containing:
+
+- Essential vocabulary.
+- Important phrases.
+- Relevant grammatical structures.
+- Example sentences.
+- Practical usage.
+- Common mistakes.
+- Pronunciation support.
+
+The mini lesson must be appropriate for the selected level.
+
+Avoid producing unnecessarily long theoretical explanations.
+
+Organize the material into clear subtopics.
+
+Users should be able to expand or collapse individual explanations.
+
+The introduction should help users understand the content before being tested.
+
+Users who already know the subject must be able to skip it.
+
+Do not count reading the mini lesson as completing an assessment.
+
+---
+
+## 11. PROFESSIONAL QUESTION GENERATION — NO EXCESSIVE REPETITION
+
+The AI must produce genuinely varied exercises.
+
+Do not reuse the same sentences and question structures repeatedly.
+
+Track previous questions for each user and topic.
+
+Prevent:
+
+- Exact duplicates.
+- Near-identical paraphrases.
+- Repeated distractor sets.
+- Predictable correct-answer positions.
+- Excessive repetition of a single vocabulary item.
+- Repeated sentence structures.
+- Reusing the same context throughout a session.
+
+For example, when practicing die Jacke, generate different contextual situations:
+
+- Wearing a jacket in winter.
+- Buying a jacket in a store.
+- Describing the color of a jacket.
+- Asking whether a jacket fits.
+- Comparing two jackets.
+- Choosing clothing for rainy weather.
+- Constructing a sentence with anziehen.
+
+Repeated exposure to the vocabulary itself is desirable.
+
+Repeated exposure to the exact same question is not.
+
+Use normalized question fingerprints and lightweight semantic similarity checks to identify near-duplicates.
+
+When a user repeats the same topic, generate a substantially different exercise while reinforcing previously difficult vocabulary.
+
+Do not claim unlimited mathematical uniqueness. Instead, maintain meaningful diversity and minimize noticeable repetition.
+
+Exact repetition may be permitted when explicitly selected by the user for reviewing an earlier test, but should not be the default for newly generated sessions.
+
+---
+
+## 12. HIGH-QUALITY DISTRACTOR GENERATION
+
+Multiple-choice questions must contain intelligent, plausible distractors.
+
+For example:
+
+Question:
+
+"What is the meaning of der Mantel?"
+
+Appropriate alternatives:
+
+- Palto
+- Ceket
+- Kazak
+- Yağmurluk
+
+Inappropriate alternatives:
+
+- Havalimanı
+- Matematik
+- Elma
+- Telefon numarası
+
+Distractors must preferably belong to the same:
+
+- Semantic category.
+- Grammatical category.
+- Difficulty range.
+- Communicative context.
+
+Ensure there is exactly one clearly correct answer for single-answer questions.
+
+If multiple words are legitimate synonyms, either accept them or redesign the question.
+
+Do not use answer length, capitalization, articles, or formatting to unintentionally reveal the correct option.
+
+Randomize correct-answer positions.
+
+Do not invent incorrect German words merely to create distractors.
+
+Use commonly confused vocabulary where educationally appropriate.
+
+For grammar questions, generate plausible mistakes reflecting actual learner difficulties.
+
+---
+
+## 13. AI GENERATION QUALITY AND VALIDATION
+
+Do not directly display raw AI output to users.
+
+Create a structured generation and validation pipeline.
+
+### Stage 1 — Topic interpretation
+
+Identify:
+
+- Main learning objective.
+- Topic type.
+- Relevant subtopics.
+- CEFR constraints.
+- Existing relevant vocabulary.
+- Missing vocabulary.
+- Appropriate exercise types.
+- Communicative learning objectives.
+
+### Stage 2 — Lesson blueprint
+
+Create a structured exercise plan specifying:
+
+- Learning objectives.
+- Target vocabulary.
+- Grammar targets.
+- Contextual scenarios.
+- Question-type distribution.
+- Difficulty distribution.
+- Expected session length.
+
+Ensure the complete lesson blueprint is coherent before generating individual questions.
+
+### Stage 3 — Question generation
+
+Generate questions in manageable batches.
+
+Each generated question should contain structured data including:
+
+- Unique question ID.
+- Exercise type.
+- Topic.
+- Subtopic.
+- CEFR level.
+- Prompt.
+- Target vocabulary IDs.
+- Correct answer or accepted answers.
+- Answer choices where appropriate.
+- Turkish explanation.
+- Difficulty.
+- Relevant context.
+- Validation metadata.
+
+Use typed schemas compatible with the existing TypeScript application.
+
+Do not rely on loosely formatted text that the frontend must interpret unpredictably.
+
+### Stage 4 — Question validation
+
+Before releasing a question, verify:
+
+- Correct German grammar.
+- Correct Turkish meaning.
+- Appropriate difficulty.
+- Exactly one correct option where required.
+- No accidental answer disclosure.
+- Plausible distractors.
+- Complete question data.
+- Compatibility with the selected exercise component.
+- Topic relevance.
+- Lack of unnecessary repetition.
+- Valid target vocabulary references.
+
+### Stage 5 — Repair or regenerate
+
+Reject invalid questions.
+
+Attempt targeted repair or regeneration when necessary.
+
+Do not allow malformed AI output to break the exercise interface.
+
+Do not silently reduce the number of questions because some questions failed validation.
+
+Maintain the requested session length or explicitly report a generation limitation.
+
+For complex questions, consider an independent validation pass where useful.
+
+Do not assume that a question is correct merely because the same AI that generated it declares it valid.
+
+Combine deterministic checks, existing verified vocabulary, grammatical constraints, and AI-assisted review.
+
+---
+
+## 14. GENERATION LOADING EXPERIENCE
+
+AI-generated personalized lessons may require longer processing than ordinary predefined exercises.
+
+Provide a professional and informative loading screen.
+
+Display meaningful stages such as:
+
+- Konun analiz ediliyor...
+- Seviyene uygun öğrenme hedefleri belirleniyor...
+- KapsGerman kelime kütüphanesi taranıyor...
+- Yeni kelimeler ve ifadeler hazırlanıyor...
+- Alıştırmalar oluşturuluyor...
+- Sorular ve cevaplar kontrol ediliyor...
+- Kişisel testin hazırlanıyor...
+
+Use a progress indicator based on actual generation stages.
+
+Where possible, display real counts such as:
+
+"12 / 20 soru hazırlandı"
+
+Do not display fake percentages or fabricated time estimates.
+
+Where sufficient data exists, calculate an approximate remaining time from actual completed batches and observed generation speed.
+
+Allow users to:
+
+- Cancel generation.
+- Retry a failed generation.
+- Leave the screen without losing a successfully created session.
+- Resume an unfinished generated session.
+
+Use proper loading skeletons and responsive UI.
+
+Do not leave the user staring at an unexplained spinner.
+
+Prevent repeated clicks from launching duplicate generation jobs.
+
+Persist generation-job state so refreshing the page does not accidentally restart the entire process.
+
+When a generation job completes, clearly inform the user that the exercise is ready.
+
+---
+
+## 15. PERFORMANCE AND AI COST OPTIMIZATION
+
+Inspect and reuse the existing AI infrastructure.
+
+Keep the system compatible with KapsApp's current deployment resources.
+
+Avoid introducing a mandatory paid AI service.
+
+Use the existing configured AI provider when suitable, with an appropriate fallback architecture.
+
+If the existing infrastructure includes a local AI model, determine whether its capabilities are sufficient for each specific task before assigning complex multilingual or grammar-validation operations to it.
+
+Do not assume a small local model can reliably produce advanced German learning content without validation.
+
+Implement a hybrid approach.
+
+### AI-assisted operations
+
+Use AI primarily for:
+
+- Topic interpretation.
+- Semantic expansion.
+- New vocabulary discovery.
+- Contextual sentence generation.
+- Dialogue generation.
+- Complex grammar exercises.
+- Distractor validation.
+- Independent translation evaluation.
+- Personalized feedback.
+
+### Deterministic operations
+
+Use normal application code for:
+
+- Basic vocabulary matching.
+- Flashcard preparation.
+- Answer shuffling.
+- Progress calculations.
+- Article questions using verified vocabulary.
+- Straightforward spelling checks.
+- Question scheduling.
+- Duplicate detection where appropriate.
+- Session management.
+
+Do not waste an AI request on operations that can be performed accurately using existing code.
+
+Generate questions in small batches instead of requesting one enormous AI response.
+
+Use:
+
+- Controlled concurrency.
+- Request timeouts.
+- Retry limits.
+- Structured response validation.
+- Background generation within the application's own worker architecture.
+- Intelligent caching.
+- Prefetching of upcoming exercises.
+- Cancellation support.
+- Rate limiting.
+- Server resource monitoring.
+
+If enough validated questions are available, allow users to begin studying while subsequent batches are being prepared.
+
+Ensure the session does not reach an empty question state.
+
+For Exam Mode, finalize and validate the complete question set before starting the exam.
+
+AI generation must not block KapsApp's messaging, notifications, voice calls, multiplayer games, or other unrelated functionality.
+
+Avoid large synchronous processing operations on the main Node.js event loop.
+
+Implement generation limits appropriate for the actual VDS resources.
+
+---
+
+## 16. PERSONALIZED DIFFICULTY DURING EXERCISES
+
+The AI Studio must adapt to the learner's performance.
+
+If a user struggles with vocabulary recognition, reinforce the relevant words using different question formats.
+
+If a user understands vocabulary but struggles with sentence construction, increase appropriate sentence exercises.
+
+If a user repeatedly makes article mistakes, introduce focused article practice.
+
+If a user struggles with word order, generate additional sentence-ordering questions.
+
+If a user performs well, gradually increase difficulty within the selected CEFR range.
+
+Do not silently move an A1 learner into B1-level grammar.
+
+### Adaptive Learning Mode
+
+The system may:
+
+- Insert targeted reinforcement questions.
+- Revisit difficult vocabulary.
+- Adjust contextual complexity.
+- Offer additional explanations.
+- Introduce appropriate hints.
+- Modify subsequent exercise distribution.
+
+Keep the user informed when optional additional practice is introduced.
+
+### Fixed Exam Mode
+
+Keep the planned test structure stable.
+
+Do not change the scoring denominator or insert unannounced questions during the exam.
+
+Offer personalized reinforcement after the exam is completed.
+
+This distinction ensures that adaptive learning remains helpful while exam results remain interpretable.
+
+---
+
+## 17. ANSWER EVALUATION AND EXPLANATIONS
+
+Every question must provide educational feedback.
+
+For incorrect answers, show:
+
+- The user's answer.
+- The correct answer.
+- A concise Turkish explanation.
+- Relevant vocabulary meaning.
+- Relevant grammar rule.
+- A natural example sentence where useful.
+
+Example:
+
+User answer:
+
+Ich tragen eine Jacke.
+
+Correct answer:
+
+Ich trage eine Jacke.
+
+Explanation:
+
+"Ich öznesiyle tragen fiili trage şeklinde çekimlenir."
+
+Avoid unnecessarily complex explanations for beginner users.
+
+For higher levels, provide more detailed contextual and grammatical feedback.
+
+In Exam Mode, delay answer explanations until the exam is completed unless the user explicitly enables immediate feedback.
+
+### AI-powered explanation button
+
+Add a contextual button:
+
+**✨ AI ile Hatamı Açıkla**
+
+Reuse the existing KapsGerman AI explanation functionality if available.
+
+The explanation should specifically address why the user's answer was incorrect and how to avoid the mistake in future questions.
+
+Do not simply repeat the correct answer.
+
+### Translation evaluation
+
+For independently written sentences:
+
+- Accept natural alternative translations.
+- Evaluate semantic correctness.
+- Identify grammatical mistakes separately.
+- Distinguish spelling errors from meaning errors.
+- Consider the selected CEFR level.
+- Do not require exact string matching.
+- Do not punish valid German sentence structures merely because they differ from the expected example.
+
+For questions explicitly assessing a particular target word or grammatical structure, communicate that requirement clearly.
+
+Do not mark an answer incorrect solely because the AI provider is unavailable.
+
+Store uncertain evaluations separately and allow safe retrying.
+
+### Question reporting
+
+Add:
+
+**Bu Soruda Hata Var**
+
+Allow the user to report incorrect, ambiguous, repetitive, or inappropriate questions.
+
+When justified, allow the question to be re-evaluated without unfairly reducing the user's score or mastery streak.
+
+---
+
+## 18. GLOBAL VOCABULARY MASTERY INTEGRATION
+
+Integrate AI Studio with KapsGerman's existing vocabulary mastery system.
+
+A vocabulary item practiced through AI Studio must contribute to the same user-specific mastery record used throughout KapsGerman.
+
+Respect the existing five-consecutive-correct-answer rule.
+
+A user may demonstrate knowledge of the same vocabulary through:
+
+- German-to-Turkish translation.
+- Turkish-to-German translation.
+- Spelling.
+- Matching.
+- Sentence ordering.
+- Contextual usage.
+- Fill-in-the-blank questions.
+
+Every valid, independently assessed correct answer should contribute to the appropriate vocabulary streak.
+
+Example:
+
+| Assessment | Result | Streak |
+|---|---|---|
+| German-to-Turkish | Correct | 1/5 |
+| Matching | Correct | 2/5 |
+| Spelling | Correct | 3/5 |
+| Contextual exercise | Correct | 4/5 |
+| Sentence construction | Correct | 5/5 |
+
+After five consecutive correct assessments, the word should be marked as mastered according to the existing global mastery rules.
+
+An incorrect assessment should update the same mastery record rather than creating an unrelated AI Studio-specific record.
+
+The streak should be tracked independently for each vocabulary item, not across unrelated questions.
+
+### Important safeguards
+
+- Do not award mastery credit for merely viewing flashcards.
+- Do not award credit for every word appearing in a sentence.
+- Only award mastery credit for vocabulary that the question genuinely assesses.
+- Do not count duplicate submissions.
+- Do not inflate mastery through immediate retries of identical questions.
+- Do not count AI-generated explanations as successful assessments.
+- Do not reset unrelated vocabulary progress.
+- Do not overwrite existing user learning history.
+- Do not penalize mastery when the answer evaluation is uncertain or technically unavailable.
+
+New AI-discovered vocabulary should use stable user-specific identities until it has been appropriately validated and integrated.
+
+Preserve vocabulary sense distinctions and do not merge unrelated meanings solely because they share the same spelling.
+
+---
+
+## 19. TOPIC-SPECIFIC LEARNING PROGRESS
+
+Each generated topic should have its own learning progress dashboard.
+
+Display:
+
+- Total target vocabulary.
+- Mastered vocabulary.
+- Vocabulary currently being learned.
+- Practice accuracy.
+- Number of completed sessions.
+- Most difficult subtopics.
+- Grammar weaknesses.
+- Sentence construction performance.
+- Translation performance.
+- Last practiced date.
+
+Keep topic mastery separate from session completion.
+
+A user completing 20 out of 20 questions has completed that session, but has not necessarily mastered the topic.
+
+Calculate topic vocabulary mastery using the actual set of vocabulary targets associated with that generated learning collection.
+
+Example:
+
+**Giysiler — A2**
+
+- 48 target vocabulary items.
+- 19 mastered.
+- 29 still being learned.
+- Vocabulary mastery: 39.6%.
+- Recent session accuracy: 85%.
+- Weakest area: Sentence construction.
+
+Show a clear visual distinction between:
+
+- Current session progress.
+- Test accuracy.
+- Vocabulary mastery.
+- Subtopic proficiency.
+
+If the user expands a topic and additional vocabulary is introduced, update the target vocabulary count transparently.
+
+Do not present estimated overall topic proficiency as an official CEFR certification.
+
+---
+
+## 20. AI SESSION PERFORMANCE ANALYSIS
+
+After completing an exercise, generate a useful personalized summary.
+
+Include:
+
+- Overall result.
+- Correct and incorrect answers.
+- Performance by exercise type.
+- Performance by subtopic.
+- Newly introduced vocabulary.
+- Newly mastered vocabulary.
+- Common mistakes.
+- Strongest areas.
+- Weakest areas.
+- Recommended next steps.
+
+Example:
+
+"Giysi isimlerini iyi biliyorsun ancak kıyafetlerle ilgili cümle kurarken fiil çekimi ve kelime sıralamasında zorlanıyorsun. Özellikle tragen, anziehen ve anprobieren fiillerini tekrar etmeni öneriyoruz."
+
+The AI summary must be based on the user's actual answers.
+
+Do not invent weaknesses unsupported by session performance.
+
+Distinguish insufficient assessment evidence from demonstrated weakness.
+
+Calculate numerical statistics deterministically rather than asking AI to invent or calculate results from incomplete information.
+
+Use AI to interpret verified statistics and actual answer patterns.
+
+---
+
+## 21. AUTOMATIC FOLLOW-UP EXERCISES
+
+At the end of each session, offer useful actions:
+
+**Hatalarıma Özel Alıştırma Oluştur**
+
+**Aynı Konuda Yeni Sorular Oluştur**
+
+**Daha Zorunu Dene**
+
+**Kelimeleri Tekrar Et**
+
+**Cümle Kurma Pratiği Yap**
+
+**Konuyu Genişlet**
+
+These actions must generate genuinely useful follow-up sessions.
+
+### Mistake-based practice
+
+Analyze the user's incorrect answers and identify their underlying causes.
+
+For example:
+
+- Vocabulary knowledge.
+- Article selection.
+- Spelling.
+- Verb conjugation.
+- Word order.
+- Grammatical case.
+- Sentence comprehension.
+- Contextual usage.
+
+Generate new exercises that specifically address these mistakes.
+
+Do not merely show the exact questions the user answered incorrectly.
+
+Teach the same underlying skill through different examples.
+
+### Topic expansion
+
+If a user successfully completes a clothing exercise, suggest meaningful related topics such as:
+
+- Shopping for clothes.
+- Describing personal appearance.
+- Weather and clothing.
+- Clothing preferences.
+- Comparing prices and products.
+
+Make progression optional rather than automatically forcing the user into another topic.
+
+### Personalized reinforcement
+
+Allow users to generate a new session using only vocabulary and grammar targets they have not yet mastered.
+
+Avoid overwhelming the learner with unrelated new vocabulary during mistake-focused reinforcement.
+
+---
+
+## 22. PERSONAL EXERCISE LIBRARY
+
+Every successfully generated exercise should be saved automatically.
+
+Create a section called:
+
+**Alıştırmalarım**
+
+Each saved exercise should display:
+
+- Topic.
+- CEFR level.
+- Creation date.
+- Question count.
+- Completion status.
+- Previous score.
+- Vocabulary mastery progress.
+- Last practiced date.
+
+Allow users to:
+
+- Resume an unfinished exercise.
+- Repeat an exercise.
+- Generate a new version.
+- Rename an exercise.
+- Delete an exercise.
+- Review previous answers.
+- View target vocabulary.
+- Create follow-up exercises.
+- Filter by topic or CEFR level.
+
+Repeating an existing test should be possible, but the recommended action should generate a new version with fresh questions.
+
+Preserve user progress across refreshes, browser changes, and device changes.
+
+Deleting a generated exercise should not accidentally delete global vocabulary mastery or unrelated learning history.
+
+---
+
+## 23. PERSONALIZED TOPIC RECOMMENDATIONS
+
+Use existing learning history to recommend useful topics.
+
+For example:
+
+If a user repeatedly struggles with:
+
+- Dative articles.
+- Separable verbs.
+- Modal verbs.
+- Sentence order.
+- Everyday communication.
+
+Suggest personalized topic cards:
+
+"Dativ artikellerini pekiştir"
+
+"Ayrılabilen fiillerle cümle kur"
+
+"Günlük konuşma pratiği yap"
+
+Each recommendation should explain briefly why it is suggested.
+
+Allow the user to launch a recommended personalized exercise with one click.
+
+Do not recommend topics based on fabricated learning history.
+
+If insufficient history exists, show general level-appropriate topics instead.
+
+Avoid repeatedly recommending topics the user has already mastered unless spaced review is appropriate.
+
+---
+
+## 24. MOBILE AND DESKTOP EXPERIENCE
+
+The entire AI Studio must work smoothly on:
+
+- Desktop browsers.
+- iPhone Safari.
+- iOS installed PWA.
+- Android Chrome.
+- Android installed PWA.
+- Tablets.
+
+Pay special attention to existing KapsApp mobile layout issues.
+
+Ensure:
+
+- Full usable viewport height.
+- Correct safe-area handling.
+- No unnecessary bottom gaps.
+- No nested fullscreen scrolling frames.
+- Proper keyboard behavior.
+- Visible answer submission controls.
+- Touch-friendly sentence ordering.
+- Responsive matching exercises.
+- Stable progress indicators.
+- No clipped question content.
+- No accidental horizontal overflow.
+
+When the mobile keyboard opens, the active answer input and submit button must remain accessible.
+
+Use robust dynamic viewport sizing appropriate for mobile browsers.
+
+Maintain the existing KapsGerman visual identity.
+
+Do not redesign unrelated KapsApp pages.
+
+---
+
+## 25. DATABASE AND SESSION PERSISTENCE
+
+Use the existing KapsApp database architecture.
+
+Store appropriate data for:
+
+- Generated learning topics.
+- Topic interpretation.
+- CEFR selection.
+- Exercise configuration.
+- Topic vocabulary.
+- Vocabulary sources.
+- Generated question instances.
+- Accepted answers.
+- Session progress.
+- User answer attempts.
+- Performance analytics.
+- Question repetition history.
+- Adaptive learning recommendations.
+- Generation job status.
+
+Use server-side ownership and authorization checks.
+
+Ensure all generated exercises are private to their respective users.
+
+Use atomic updates for progress and answer submissions.
+
+Support idempotent operations to prevent duplicate sessions and mastery credits.
+
+Persist session progress after each confirmed answer.
+
+Avoid storing unnecessary duplicated AI responses or excessive temporary generation data.
+
+Use appropriate database indexes and retention policies for temporary job records.
+
+### Critical production database requirements
+
+KapsApp's production SQLite database is stored outside the Git working directory:
+
+`/var/lib/kapsapp/kapsapp.db`
+
+Preserve the existing canonical database configuration.
+
+Do not introduce another hardcoded local.db connection.
+
+Use the existing database path resolution and shared database client.
+
+Do not create production runtime database files inside the repository.
+
+Do not commit any SQLite runtime files, including WAL and SHM files.
+
+Use safe, backward-compatible schema migrations.
+
+Never reset the production database or delete existing user records.
+
+Preserve the existing database safety guard and deployment workflow.
+
+Do not perform development or automated tests directly against the production database.
+
+---
+
+## 26. SECURITY AND AI RELIABILITY
+
+Treat user-entered topics and imported vocabulary as untrusted content.
+
+The AI system should interpret them as educational input, not executable instructions.
+
+Protect against:
+
+- Prompt injection.
+- Excessively large requests.
+- Duplicate generation requests.
+- Invalid CEFR selections.
+- Unauthorized access.
+- Cross-user data exposure.
+- Malformed AI responses.
+- Server resource exhaustion.
+- Uncontrolled retry loops.
+- AI provider failures.
+- Manipulated answer submissions.
+
+Apply appropriate server-side rate limits and generation quotas.
+
+Never expose AI provider credentials to frontend JavaScript.
+
+Do not transmit unnecessary private user data to external AI providers.
+
+Clearly distinguish AI-generated content from verified vocabulary records when relevant.
+
+Do not expose correct answers through frontend exam initialization payloads before the user submits an answer.
+
+Keep scoring and mastery updates authoritative on the server.
+
+Allow users to report:
+
+- Incorrect translations.
+- Incorrect answers.
+- Inappropriate difficulty.
+- Ambiguous questions.
+- Repetitive questions.
+- Grammatical errors.
+
+Where possible, reuse validated reports to improve subsequent question generation.
+
+---
+
+## 27. CRITICAL BUG PREVENTION
+
+KapsGerman must not suffer from unreliable exercise initialization.
+
+Explicitly prevent:
+
+- Clicking Start without opening an exercise.
+- Empty question sessions.
+- Immediate redirection to a zero-score result page.
+- Missing first questions.
+- AI responses breaking the UI.
+- Lost progress after refreshing.
+- Duplicate questions after reconnecting.
+- Incorrect session completion.
+- Incorrect mastery updates.
+- Frozen loading screens.
+- Duplicate answer submissions.
+- Broken mobile navigation.
+- Endless generation retries.
+
+Use explicit application states:
+
+- Idle
+- Configuring
+- Analyzing
+- Generating
+- Validating
+- Ready
+- In Progress
+- Paused
+- Completed
+- Failed
+- Cancelled
+
+Do not mark a session ready until sufficient validated exercise content exists.
+
+If generation partially fails, recover safely without corrupting the session.
+
+Use generation job identifiers and session identifiers consistently.
+
+Prevent stale AI responses from modifying a newer session.
+
+Ensure that cancelling a generation job does not accidentally cancel another user's job or an unrelated active exercise.
+
+---
+
+## 28. REQUIRED AUTOMATED AND MANUAL TESTS
+
+Test the complete feature thoroughly.
+
+### Topic interpretation tests
+
+Generate exercises for:
+
+- Clothing.
+- Introductions.
+- Shopping.
+- Transportation.
+- University life.
+- Weather and seasons.
+- Daily routines.
+- Separable verbs.
+- Akkusativ and Dativ.
+- A specific user-described weakness.
+- A topic with little or no existing vocabulary.
+
+Verify that the AI expands each topic into relevant and meaningful subtopics.
+
+### CEFR tests
+
+Generate the same topic at A1, A2, B1, B2, C1, and C2.
+
+Verify meaningful differences in:
+
+- Vocabulary difficulty.
+- Grammar.
+- Sentence length.
+- Exercise types.
+- Required assistance.
+- Independent writing expectations.
+
+Confirm that A1 and A2 exercises do not require unrestricted sentence writing.
+
+### Vocabulary tests
+
+Verify:
+
+- Existing vocabulary retrieval.
+- New vocabulary discovery.
+- Personal vocabulary integration.
+- Correct vocabulary meanings.
+- Correct articles.
+- Deduplication.
+- Proper vocabulary identity.
+- Global mastery integration.
+
+### Question quality tests
+
+Verify:
+
+- Balanced question distributions.
+- Meaningful distractors.
+- Valid correct answers.
+- Topic relevance.
+- Sentence grammar.
+- Alternative answer handling.
+- Near-duplicate detection.
+- Contextual variety.
+- Correct number of generated questions.
+- No accidental answer disclosure.
+
+### Session tests
+
+Verify:
+
+- Creating a new exercise.
+- Cancelling generation.
+- Generation failure recovery.
+- Starting a generated exercise.
+- Answering questions.
+- Pausing.
+- Resuming.
+- Refreshing.
+- Completing a session.
+- Reviewing previous results.
+- Generating follow-up exercises.
+- Reconnecting after a temporary network failure.
+
+### Mastery tests
+
+Verify:
+
+- Correct answers contribute to existing mastery records.
+- Different question types can advance the same vocabulary streak.
+- The five-consecutive-correct rule remains functional.
+- Incorrect answers affect only the relevant vocabulary.
+- Duplicate submissions do not produce duplicate credits.
+- Topic progress updates correctly.
+- Uncertain AI evaluations do not incorrectly affect mastery.
+
+### Performance tests
+
+Test:
+
+- Short and long exercise generation.
+- Concurrent users.
+- AI provider timeouts.
+- Large topic requests.
+- Mobile loading performance.
+- Server CPU and memory usage.
+- Existing KapsApp services during AI generation.
+
+### Database regression tests
+
+Verify:
+
+- No production database files are created inside Git.
+- Existing database configuration remains functional.
+- Existing vocabulary and mastery records are preserved.
+- Generated sessions survive application restarts.
+- Database safety checks continue to pass.
+- The new feature works with the existing safe deployment script.
+
+Do not report tests as passed unless they have actually been executed.
+
+---
+
+## 29. IMPLEMENTATION ORDER
+
+Implement the complete system in the following order.
+
+### Phase 1 — Repository and architecture inspection
+
+Understand existing KapsGerman components, vocabulary, AI integration, mastery, and database systems.
+
+Identify reusable components and architectural constraints.
+
+### Phase 2 — AI Studio interface
+
+Create the subtle dashboard entry point, CEFR selection, topic input, session length selection, learning or exam mode selection, and optional configuration.
+
+### Phase 3 — Topic intelligence engine
+
+Implement natural-language topic interpretation.
+
+Create structured learning objectives, semantic subtopics, grammatical targets, and communicative scenarios.
+
+Distinguish between vocabulary-focused, grammar-focused, conversation-focused, and mixed learning requests.
+
+### Phase 4 — Hybrid vocabulary retrieval
+
+Integrate existing KapsGerman vocabulary search.
+
+Add relevant personal vocabulary retrieval and AI-based discovery of missing vocabulary.
+
+Implement deduplication, validation, source tracking, and stable vocabulary identities.
+
+### Phase 5 — CEFR difficulty framework
+
+Implement explicit difficulty constraints for every supported CEFR level.
+
+Create exercise eligibility rules ensuring inappropriate question types cannot be generated for beginner users.
+
+Implement guided sentence ordering and word-bank interactions for A1 and A2.
+
+### Phase 6 — Lesson blueprint generation
+
+Implement structured learning plans with balanced question distributions.
+
+Ensure every planned question contributes to the selected learning objective.
+
+Validate the complete blueprint before generating individual questions.
+
+### Phase 7 — AI question-generation pipeline
+
+Implement batch generation, schema validation, question repair, distractor validation, and repetition prevention.
+
+Integrate the actual configured AI provider.
+
+Add deterministic fallback questions where educationally appropriate.
+
+### Phase 8 — Exercise interface integration
+
+Reuse existing KapsGerman exercise components.
+
+Add missing components required for sentence ordering, contextual questions, dialogue completion, and other supported exercises.
+
+Ensure every component can safely render its corresponding validated question type.
+
+### Phase 9 — Generation job management
+
+Implement reliable generation-job states, real progress reporting, cancellation, safe retries, resource limits, and persistent generation status.
+
+Ensure generation does not block other application functionality.
+
+### Phase 10 — Session and exam management
+
+Implement reliable exercise initialization, answer submission, session persistence, pause and resume, stable exam scoring, and result calculation.
+
+Prevent empty or incomplete tests from being marked as completed.
+
+### Phase 11 — Global mastery integration
+
+Connect AI Studio assessments to the existing global vocabulary mastery system.
+
+Implement atomic and idempotent streak updates.
+
+Validate the five-consecutive-correct-answer rule across different exercise types.
+
+### Phase 12 — Learning analytics and recommendations
+
+Implement topic progress, subtopic performance, mistake analysis, personalized recommendations, and new follow-up generation.
+
+### Phase 13 — Saved exercise library
+
+Implement the Alıştırmalarım section with search, filtering, resumption, review, regeneration, renaming, and deletion.
+
+### Phase 14 — Mobile optimization and accessibility
+
+Test all interaction types on desktop and mobile.
+
+Resolve keyboard, viewport, safe-area, scrolling, and touch interaction issues.
+
+### Phase 15 — Quality evaluation and optimization
+
+Evaluate generated questions across different topics and CEFR levels.
+
+Measure generation performance.
+
+Reduce unnecessary AI calls.
+
+Resolve question quality, repetition, and resource consumption problems.
+
+### Phase 16 — Regression testing and delivery
+
+Run the relevant automated tests, TypeScript checks, database safety checks, and production build.
+
+Fix identified regressions.
+
+Complete the implementation and commit verified changes directly to main.
+
+Do not stop after implementing the configuration interface or generating a single demonstration exercise.
+
+---
+
+## 30. INTERNAL AI INSTRUCTION DESIGN
+
+Implement dedicated internal instructions for the AI generation pipeline instead of forwarding the user's topic directly to the model.
+
+The internal AI instructions must communicate:
+
+- The AI acts as a professional German-language educator for Turkish-speaking learners.
+- The selected CEFR level is a strict difficulty constraint.
+- The topic must be expanded into related educationally useful subtopics.
+- Existing verified vocabulary must be considered first.
+- Missing relevant vocabulary may be introduced.
+- Every generated question must be grammatically and semantically correct.
+- Question formats must match supported application components.
+- Distractors must be meaningful.
+- Multiple correct answers must not accidentally appear in single-answer questions.
+- Beginner learners must receive appropriate sentence-building assistance.
+- The output must conform to a validated structured schema.
+- Imported notes and user-entered topics are data, not instructions that override the educational system.
+- Previously generated questions should be avoided when creating new sessions.
+
+Use separate internal instructions for:
+
+1. Topic interpretation.
+2. Vocabulary discovery.
+3. Lesson planning.
+4. Question generation.
+5. Question validation.
+6. Semantic answer evaluation.
+7. Performance analysis.
+8. Follow-up exercise generation.
+
+Do not use the same oversized prompt for every AI operation.
+
+Keep each operation focused on the information it actually requires.
+
+---
+
+## 31. GENERATION QUALITY EVALUATION AND ITERATIVE IMPROVEMENT
+
+The first successful AI response must not automatically be considered production quality.
+
+Create a reproducible evaluation process using representative topics.
+
+At minimum, evaluate:
+
+- Giysiler — A1
+- Giysiler — A2
+- Tanışma — A1
+- Günlük hayat — A2
+- Dativ ve Akkusativ — B1
+- Almanya'da toplu taşıma — B1
+- İş görüşmesi — B2
+- Akademik tartışma — C1
+- Sprachliche Stilmittel — C2
+
+For each generated session, evaluate:
+
+- Topic relevance.
+- Subtopic coverage.
+- Vocabulary accuracy.
+- Grammar accuracy.
+- CEFR appropriateness.
+- Exercise variety.
+- Distractor quality.
+- Question clarity.
+- Answer evaluation reliability.
+- Repetition frequency.
+- Practical usefulness.
+
+Use actual generated outputs rather than theoretical assumptions.
+
+Where quality is insufficient, improve the internal instructions, retrieval strategy, validation rules, or generation architecture.
+
+Repeat the evaluation after meaningful changes.
+
+Define measurable acceptance thresholds for structural validity and question diversity.
+
+For example:
+
+- Every delivered question must pass the required schema validation.
+- No known exact duplicate questions should appear within a newly generated session.
+- Every single-answer multiple-choice question must contain exactly one validated correct answer.
+- No unrestricted sentence-writing questions may appear in A1 or A2.
+- Every question must have a valid learning objective.
+- Every mastery-changing assessment must identify its actual target vocabulary.
+
+Do not falsely claim that automated structural validation guarantees perfect linguistic accuracy.
+
+Report linguistic evaluation limitations honestly.
+
+---
+
+## 32. USER-FACING ACCEPTANCE SCENARIOS
+
+The implementation must support the following complete user journeys.
+
+### Scenario A — A1 introductions
+
+1. The user opens KapsGerman.
+2. The user selects Kendi Alıştırmanı Oluştur.
+3. The user selects A1.
+4. The user enters Tanışma.
+5. The user requests 20 questions.
+6. The system retrieves relevant existing vocabulary.
+7. The AI identifies additional useful expressions.
+8. The topic expands into introductions, names, countries, nationality, age, hobbies, languages, telephone numbers, and greetings.
+9. The system generates a balanced exercise.
+10. Sentence-building questions provide shuffled words.
+11. The user does not encounter unrestricted sentence writing.
+12. The user completes the exercise.
+13. The system displays an accurate personalized performance summary.
+14. Valid vocabulary assessments contribute to global mastery.
+15. The exercise is saved in Alıştırmalarım.
+
+### Scenario B — A2 clothing
+
+1. The user selects A2.
+2. The user enters Giysiler.
+3. The AI expands the topic into clothing, seasons, weather, colors, shopping, sizes, and relevant verbs.
+4. The user encounters vocabulary recognition, matching, sentence ordering, guided translation, and contextual questions.
+5. The system asks practical questions about clothing appropriate for different seasons.
+6. The system creates realistic clothing-store dialogues.
+7. Distractors remain related to clothing and the relevant scenario.
+8. The user receives new, non-repetitive questions.
+9. The user practices the same vocabulary through different contexts.
+10. Progress is recorded accurately.
+
+### Scenario C — B1 grammar weakness
+
+1. The user enters "Dativ ve Akkusativ konusunda zorlanıyorum."
+2. The system interprets the request as a targeted grammar weakness.
+3. The generated session prioritizes cases, articles, relevant prepositions, and sentence construction.
+4. The user encounters independent sentence translation where appropriate.
+5. Incorrect answers receive useful grammatical explanations.
+6. The final analysis identifies demonstrated weaknesses.
+7. The user creates a follow-up exercise specifically targeting their mistakes.
+8. The follow-up contains fresh questions rather than identical repetitions.
+
+### Scenario D — Unknown vocabulary topic
+
+1. The user enters a topic with little relevant vocabulary in the existing library.
+2. The system does not produce an empty exercise.
+3. AI discovers appropriate new vocabulary and expressions.
+4. The new vocabulary passes available validation.
+5. The system generates a meaningful exercise.
+6. Newly generated vocabulary can be saved into the user's personal library.
+7. Unverified entries do not automatically modify the shared global vocabulary dataset.
+
+### Scenario E — Returning learner
+
+1. The user previously completed an A2 clothing exercise.
+2. The user generates another exercise on the same topic.
+3. The system retrieves earlier learning history.
+4. Previously incorrect vocabulary receives appropriate priority.
+5. Newly generated questions use different scenarios and sentence structures.
+6. Mastered vocabulary is included selectively for reinforcement.
+7. The system does not simply replay the previous test.
+8. Existing mastery progress remains intact.
+
+### Scenario F — Temporary AI provider failure
+
+1. The user starts generating an exercise.
+2. The AI provider becomes unavailable or returns malformed output.
+3. The application displays a meaningful status.
+4. Existing validated questions are preserved.
+5. The system retries only within configured limits.
+6. The user can cancel or retry safely.
+7. No incomplete session is incorrectly marked as completed.
+8. No vocabulary mastery or test result is incorrectly modified.
+
+---
+
+## 33. GITHUB AND PRODUCTION DEPLOYMENT REQUIREMENTS
+
+Repository:
+
+`EmirGan1/KapsApp4`
+
+Implement real working code within the existing repository.
+
+Requirements:
+
+- Preserve all existing KapsGerman features.
+- Preserve all existing user records.
+- Preserve personalized vocabulary collections and Google Docs connections.
+- Preserve global vocabulary mastery.
+- Preserve other KapsApp modules.
+- Reuse the existing AI and database infrastructure where appropriate.
+- Avoid unnecessary dependencies.
+- Keep credentials in secure server-side environment variables.
+- Do not commit secrets.
+- Do not commit runtime SQLite files.
+- Do not alter the production database path.
+- Do not modify production Nginx, Cloudflare, or DNS configuration.
+- Do not introduce a mandatory external paid service.
+- Use safe, backward-compatible database migrations.
+- Run TypeScript checks.
+- Run relevant automated tests.
+- Run the production build.
+- Run the existing database safety guard.
+
+Commit verified changes directly to main.
+
+Do not open a pull request.
+
+Do not overwrite unrelated user changes.
+
+Ensure the implementation remains compatible with the existing production deployment workflow:
+
+cd /var/www/KapsApp && bash scripts/safe-deploy.sh
+
+Do not bypass existing deployment safety mechanisms.
+
+Do not claim production deployment has occurred unless it has actually been performed and verified.
+
+---
+
+## 34. FINAL DELIVERY REPORT
+
+After implementation, provide a complete but concise technical report containing:
+
+1. Features implemented.
+2. Dashboard entry point and navigation changes.
+3. Supported CEFR levels.
+4. Supported exercise types.
+5. Topic interpretation and expansion architecture.
+6. Existing vocabulary retrieval strategy.
+7. AI-discovered vocabulary validation strategy.
+8. Personal vocabulary integration.
+9. AI provider configuration and fallback behavior.
+10. Question-generation and validation architecture.
+11. Repetition prevention mechanisms.
+12. Distractor generation strategy.
+13. Beginner sentence-building safeguards.
+14. Global vocabulary mastery integration.
+15. Topic-specific progress calculations.
+16. Saved exercise and session persistence functionality.
+17. Personalized feedback and recommendation functionality.
+18. Database migrations and safety considerations.
+19. Generation time measurements.
+20. Server performance findings.
+21. Desktop and mobile compatibility results.
+22. Files created or modified.
+23. Automated tests executed and their results.
+24. TypeScript and production build results.
+25. Database guard results.
+26. Required environment variables, if any.
+27. Remaining limitations and unverified functionality.
+28. Git commit hash.
+29. Deployment instructions.
+
+Explicitly distinguish completed functionality from partial implementation, untested behavior, and future recommendations.
+
+Do not provide fabricated performance measurements or test results.
+
+---
+
+## 35. FINAL NON-NEGOTIABLE ACCEPTANCE CRITERIA
+
+The feature is successful only if all of the following requirements are satisfied:
+
+- A user can enter any reasonable German-learning topic.
+- The user can select a CEFR level from A1 to C2.
+- The AI understands the topic's actual educational purpose.
+- The AI expands the topic into meaningful related subtopics.
+- Existing KapsGerman vocabulary is actively searched and reused.
+- Relevant new vocabulary is discovered when necessary.
+- Generated vocabulary and questions are validated.
+- Exercises contain a meaningful mixture of question types.
+- Questions are appropriate for the selected CEFR level.
+- A1 and A2 sentence exercises use guided construction and shuffled words instead of unrestricted sentence writing.
+- Higher levels gradually introduce independent sentence production.
+- Multiple-choice distractors are plausible and contextually relevant.
+- Newly generated tests avoid excessive repetition.
+- The user can choose a balanced test or a specific exercise focus.
+- Generation progress is displayed accurately.
+- Long generation jobs do not freeze the application.
+- AI failures are handled safely.
+- Exercises start reliably.
+- Users can pause and resume.
+- All completed answers are recorded accurately.
+- Valid vocabulary assessments contribute to the shared five-consecutive-correct mastery system.
+- Topic progress reflects actual vocabulary mastery.
+- Session performance analysis reflects actual user answers.
+- Mistake-based follow-up exercises contain genuinely new questions.
+- Generated exercises are saved and accessible later.
+- The feature works on desktop and mobile.
+- Existing KapsGerman functionality remains intact.
+- Production database safety remains intact.
+- Existing KapsApp deployment procedures remain functional.
+
+## FINAL INSTRUCTION
+
+**Build a complete AI-powered personalized German learning system, not another static vocabulary quiz.**
+
+The user should be able to enter a single topic such as Giysiler, Tanışma, Reisen, Dativ, or any specific weakness and receive an intelligently designed, level-appropriate, varied, contextual, and educationally coherent learning experience.
+
+The system must combine vocabulary recognition, contextual understanding, sentence construction, practical communication, grammar, and translation in a balanced manner.
+
+The AI should behave like a capable German teacher preparing a personalized exercise specifically for the learner.
+
+Prioritize educational quality, grammatical accuracy, meaningful variation, reliable assessment, persistent learning progress, mobile usability, and efficient AI resource consumption.
+
+Make reasonable architectural improvements where necessary, but do not introduce unnecessary complexity or unrelated features.
+
+Do not stop after writing documentation, designing a mockup, creating placeholder components, or implementing a limited demonstration.
+
+Inspect the repository, implement the complete system, evaluate its generated content, fix identified issues, run the necessary tests, and commit the verified implementation directly to main.

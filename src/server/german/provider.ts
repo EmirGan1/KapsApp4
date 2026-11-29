@@ -9,6 +9,7 @@ export type GermanAIQueueName =
   | "audit"
   | "card"
   | "pronunciation"
+  | "studio"
   | "default";
 
 export type GermanAIProviderName = "groq" | "ollama" | "mock";
@@ -72,6 +73,7 @@ const QUEUE_LIMITS: Record<
   audit: { concurrency: 1, maxQueued: 20, defaultTimeoutMs: 30000 },
   card: { concurrency: 2, maxQueued: 24, defaultTimeoutMs: 24000 },
   pronunciation: { concurrency: 2, maxQueued: 20, defaultTimeoutMs: 20000 },
+  studio: { concurrency: 2, maxQueued: 18, defaultTimeoutMs: 38000 },
   default: { concurrency: 2, maxQueued: 20, defaultTimeoutMs: 35000 },
 };
 

@@ -33,10 +33,14 @@ import { ProgressDashboardView } from "./ProgressDashboardView";
 import type { GermanTab, OverviewResponse } from "./types";
 import { PersonalLearningView } from "./PersonalLearningView";
 import { VocabularyLibraryView } from "./VocabularyLibraryView";
+import { KapsGermanStudio } from "./studio/KapsGermanStudio";
 import "./german.css";
 
 function normalizeTab(raw: string | null): GermanTab {
   switch (raw) {
+    case "studio":
+    case "ai-studio":
+      return "studio";
     case "practice":
     case "goethe":
       return "practice";
@@ -57,13 +61,14 @@ function normalizeTab(raw: string | null): GermanTab {
   }
 }
 
-const NAV_ITEMS: Array<{ id: GermanTab; label: string; mobileLabel?: string; icon: any }> = [
+const NAV_ITEMS: Array<{ id: GermanTab; label: string; mobileLabel?: string; icon: any; desktopOnly?: boolean }> = [
   { id: "learn", label: "Öğren", icon: Compass },
+  { id: "studio", label: "AI Studio", mobileLabel: "Studio", icon: Sparkles },
   { id: "practice", label: "Pratik", icon: Dumbbell },
   { id: "personal", label: "Kişisel Çalışma", mobileLabel: "Kişisel", icon: NotebookPen },
   { id: "words", label: "Kelimeler", icon: BookOpen },
   { id: "progress", label: "İlerleme", icon: BarChart3 },
-  { id: "profile", label: "Profil", icon: User },
+  { id: "profile", label: "Profil", icon: User, desktopOnly: true },
 ];
 
 export default function KapsGerman() {
@@ -304,7 +309,7 @@ function KapsGermanContent() {
             </span>
             <div className="kg-brand-text">
               <span className="kg-brand-title">Kaps German</span>
-              <span className="kg-brand-sub">CEFR A1–C1 Almanca</span>
+              <span className="kg-brand-sub">CEFR A1–C2 Almanca</span>
             </div>
           </div>
         </div>
@@ -338,6 +343,18 @@ function KapsGermanContent() {
                 <Sparkles size={15} />
                 {overview.stats.totalXp} XP
               </span>
+              <button
+                type="button"
+                onClick={() => goTab("profile")}
+                aria-label="Profil ve Ayarlar"
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition md:hidden ${
+                  activeTab === "profile"
+                    ? "border-[var(--kg-blue)] bg-[var(--kg-blue-soft)] text-[var(--kg-blue-ink)]"
+                    : "border-[var(--kg-border)] bg-[var(--kg-surface-soft)] text-[var(--kg-ink-muted)]"
+                }`}
+              >
+                <User size={16} />
+              </button>
             </>
           )}
         </div>
@@ -368,8 +385,15 @@ function KapsGermanContent() {
                 onChangeLevels={handleChangeLevels}
                 onStartSession={(opts) => void handleStartSession(opts)}
                 onOpenProgress={() => goTab("progress")}
+                onOpenStudio={() => goTab("studio")}
                 busy={busy}
               />
+            )}
+
+            {activeTab === "studio" && (
+              <div className="kg-container">
+                <KapsGermanStudio onGlobalProgressChanged={() => void refreshOverview()} />
+              </div>
             )}
 
             {activeTab === "practice" && (
@@ -445,7 +469,7 @@ function KapsGermanContent() {
 
       {/* Mobile Bottom Tab Bar */}
       <nav className="kg-mobile-nav" aria-label="Kaps German mobil menüsü">
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.filter((item) => !item.desktopOnly).map((item) => {
           const Icon = item.icon;
           return (
             <button
