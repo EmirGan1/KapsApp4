@@ -22,10 +22,12 @@ import type {
 } from "../../../shared/germanStudio";
 import { speakGermanWithStatus, stopGermanSpeech } from "../api";
 import { studioApi } from "./studioApi";
+import { StudioVisualCard } from "./StudioVisualCard";
 
 const GERMAN_CHARS = ["ä", "ö", "ü", "ß", "Ä", "Ö", "Ü"];
 
 const REPORT_REASONS = [
+  { id: "unrelated_to_topic", label: "Bu soru seçtiğim konuyla alakalı değil." },
   { id: "wrong_answer", label: "Cevap anahtarı hatalı" },
   { id: "ambiguous", label: "Birden fazla doğru seçenek var" },
   { id: "my_answer_valid", label: "Benim cevabım da doğru sayılmalıydı" },
@@ -73,12 +75,14 @@ export const StudioExerciseRunner: React.FC<Props> = ({
   const [explaining, setExplaining] = useState(false);
   const [explanation, setExplanation] = useState<StudioExplainResponse | null>(null);
 
-  // Report modal state
+  // Report & single-question replacement state
   const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState("wrong_answer");
+  const [reportReason, setReportReason] = useState("unrelated_to_topic");
   const [reportComment, setReportComment] = useState("");
   const [reportSending, setReportSending] = useState(false);
   const [reportMessage, setReportMessage] = useState<string | null>(null);
+  const [canReplaceReported, setCanReplaceReported] = useState(false);
+  const [replacing, setReplacing] = useState(false);
 
   // Pending evaluation retry state
   const [retryingEval, setRetryingEval] = useState(false);
@@ -102,8 +106,10 @@ export const StudioExerciseRunner: React.FC<Props> = ({
     setErrorMsg(null);
     setExplanation(null);
     setReportOpen(false);
+    setReportReason("unrelated_to_topic");
     setReportComment("");
     setReportMessage(null);
+    setCanReplaceReported(false);
     setAudioFailed(false);
     setPlayCount(0);
   }, [question?.id]);
@@ -165,6 +171,7 @@ export const StudioExerciseRunner: React.FC<Props> = ({
       case "flip":
         return { answer: "İncelendi" };
       case "choice":
+      case "visual_choice":
       case "true_false":
       case "article":
         if (!selectedChoice) return null;
@@ -277,6 +284,7 @@ export const StudioExerciseRunner: React.FC<Props> = ({
   const handleReport = async () => {
     if (!question || reportSending) return;
     setReportSending(true);
+    setErrorMsg(null);
     try {
       const res = await studioApi.reportQuestion(session.sessionId, {
         questionId: question.id,
@@ -284,15 +292,47 @@ export const StudioExerciseRunner: React.FC<Props> = ({
         comment: reportComment,
       });
       setReportMessage(res.messageTr);
+      setCanReplaceReported(Boolean(res.canReplace));
       setReportOpen(false);
       onSessionChange({
         ...session,
-        questions: session.questions.map((q) => (q.id === question.id ? { ...q, reported: true } : q)),
+        questions: session.questions.map((q) =>
+          q.id === question.id
+            ? {
+                ...q,
+                reported: true,
+                excludedFromScoring: res.excludedFromScoring ? true : q.excludedFromScoring,
+              }
+            : q,
+        ),
       });
     } catch (err: any) {
       setErrorMsg(err?.message || "Bildirim gönderilemedi.");
     } finally {
       setReportSending(false);
+    }
+  };
+
+  const handleReplaceQuestion = async () => {
+    if (!question || replacing) return;
+    setReplacing(true);
+    setErrorMsg(null);
+    try {
+      const res = await studioApi.replaceQuestion(session.sessionId, question.id);
+      onSessionChange(res.session);
+      setReportMessage(null);
+      setCanReplaceReported(false);
+      // In Exam Mode, replacement is appended at the end so scoring history remains transparent
+      const replacementIdx = res.session.questions.findIndex(
+        (q) => q.id === res.replacementQuestion.id,
+      );
+      if (replacementIdx >= 0) {
+        setCurrentIndex(replacementIdx);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Soru değiştirilemedi. Lütfen tekrar dene.");
+    } finally {
+      setReplacing(false);
     }
   };
 
@@ -394,14 +434,32 @@ export const StudioExerciseRunner: React.FC<Props> = ({
       <div className="rounded-2xl border border-[var(--kg-border)] bg-[var(--kg-surface)] p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--kg-ink-muted)]">
           <span>{question.typeLabelTr}</span>
-          <span>
-            {question.type === "flashcard"
-              ? "Hazırlık kartı (ustalık puanı vermez)"
-              : question.type === "matching"
-                ? `1 eşleştirme sorusu · ${question.assessedVocabCount} kelime değerlendirilir`
-                : "Ustalık takibine dahil"}
-          </span>
+          <div className="flex items-center gap-2.5">
+            <span>
+              {question.type === "flashcard"
+                ? "Hazırlık kartı (ustalık puanı vermez)"
+                : question.type === "matching"
+                  ? `1 eşleştirme sorusu · ${question.assessedVocabCount} kelime değerlendirilir`
+                  : "Ustalık takibine dahil"}
+            </span>
+            <button
+              type="button"
+              disabled={Boolean(question.reported)}
+              onClick={() => setReportOpen((o) => !o)}
+              title="Bu soruyu bildir"
+              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[var(--kg-border)] bg-[var(--kg-surface-soft)] px-2 text-[11px] font-semibold text-[var(--kg-ink-muted)] transition hover:text-[var(--kg-ink)] disabled:opacity-50"
+            >
+              <Flag className="h-3 w-3" />
+              <span className="hidden sm:inline">{question.reported ? "Bildirildi" : "Soruyu Bildir"}</span>
+            </button>
+          </div>
         </div>
+
+        {question.excludedFromScoring && (
+          <div className="mt-3 rounded-xl border border-[var(--kg-gold)] bg-[var(--kg-gold-soft)]/50 px-3.5 py-2 text-xs font-semibold text-[var(--kg-gold-ink)]">
+            Bu soru konu dışı olarak işaretlendi ve puanlamadan çıkarıldı.
+          </div>
+        )}
 
         {/* Context / Scenario */}
         {question.contextTr && (
@@ -456,6 +514,13 @@ export const StudioExerciseRunner: React.FC<Props> = ({
         <h3 className="mt-4 whitespace-pre-line text-base font-bold leading-snug text-[var(--kg-ink)] sm:text-lg">
           {question.promptTr}
         </h3>
+
+        {/* Verified Deterministic Visual Card */}
+        {question.visual && (
+          <div className="mt-4 flex justify-center">
+            <StudioVisualCard visual={question.visual} size="lg" />
+          </div>
+        )}
 
         {/* German Target Prompt */}
         {question.promptDe && question.type !== "flashcard" && (
@@ -638,6 +703,49 @@ export const StudioExerciseRunner: React.FC<Props> = ({
                 })}
               </div>
             )}
+
+          {/* 2b. Visual Choice (Word -> Image) */}
+          {question.inputMode === "visual_choice" && question.visualOptions && (
+            <div className="grid grid-cols-2 gap-3">
+              {question.visualOptions.map((opt) => {
+                const isSelected = selectedChoice === opt.value;
+                const isCorrectOpt =
+                  feedback && feedback.correctAnswer.toLowerCase() === opt.value.toLowerCase();
+                const isWrongSelected =
+                  feedback &&
+                  feedback.isCorrect === false &&
+                  feedback.userAnswer.toLowerCase() === opt.value.toLowerCase();
+
+                let stateCls =
+                  "border-[var(--kg-border)] bg-[var(--kg-surface-soft)] hover:border-[var(--kg-blue)]";
+                if (feedback) {
+                  if (isCorrectOpt) {
+                    stateCls = "border-[var(--kg-green)] bg-[var(--kg-green-soft)]";
+                  } else if (isWrongSelected) {
+                    stateCls = "border-[var(--kg-red)] bg-[var(--kg-red-soft)]";
+                  }
+                } else if (isSelected) {
+                  stateCls = "border-[var(--kg-blue)] bg-[var(--kg-blue-soft)]";
+                }
+
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={isAnswered}
+                    onClick={() => setSelectedChoice(opt.value)}
+                    aria-label={opt.visual.accessibleDescTr}
+                    className={`flex flex-col items-center justify-center gap-2 rounded-2xl border-2 p-3 transition ${stateCls}`}
+                  >
+                    <StudioVisualCard visual={opt.visual} size="md" />
+                    {feedback && (
+                      <span className="text-xs font-bold text-[var(--kg-ink)]">{opt.value}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* 3. Touch-Friendly Word Tiles (Sentence Ordering & Guided Translation) */}
           {question.inputMode === "word_tiles" && question.wordBank && (
@@ -1003,51 +1111,64 @@ export const StudioExerciseRunner: React.FC<Props> = ({
                 )}
               </div>
             )}
+          </div>
+        )}
 
-            {/* Report Question Drawer */}
-            {reportOpen && (
-              <div className="mt-3 space-y-2.5 rounded-xl border border-[var(--kg-border)] bg-[var(--kg-surface)] p-3.5 text-xs">
-                <div className="font-bold text-[var(--kg-ink)]">Soru Hatasını Bildir</div>
-                <select
-                  value={reportReason}
-                  onChange={(e) => setReportReason(e.target.value)}
-                  className="min-h-[40px] w-full rounded-lg border border-[var(--kg-border)] bg-[var(--kg-surface-soft)] px-3 text-xs text-[var(--kg-ink)]"
-                >
-                  {REPORT_REASONS.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.label}
-                    </option>
-                  ))}
-                </select>
-                <textarea
-                  rows={2}
-                  value={reportComment}
-                  onChange={(e) => setReportComment(e.target.value)}
-                  placeholder="İsteğe bağlı kısa açıklama..."
-                  className="w-full rounded-lg border border-[var(--kg-border)] bg-[var(--kg-surface-soft)] p-2.5 text-xs text-[var(--kg-ink)]"
-                />
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setReportOpen(false)}
-                    className="min-h-[36px] rounded-lg border border-[var(--kg-border)] px-3 font-semibold text-[var(--kg-ink-muted)]"
-                  >
-                    Vazgeç
-                  </button>
-                  <button
-                    type="button"
-                    disabled={reportSending}
-                    onClick={() => void handleReport()}
-                    className="min-h-[36px] rounded-lg bg-[var(--kg-blue)] px-3.5 font-bold text-white"
-                  >
-                    {reportSending ? "Gönderiliyor..." : "Bildirimi Gönder"}
-                  </button>
-                </div>
-              </div>
-            )}
+        {/* Report Question Drawer (available before & after answering and in Exam Mode) */}
+        {reportOpen && (
+          <div className="mt-4 space-y-2.5 rounded-xl border border-[var(--kg-border)] bg-[var(--kg-surface-soft)] p-3.5 text-xs">
+            <div className="font-bold text-[var(--kg-ink)]">Soru Hatasını Bildir</div>
+            <select
+              value={reportReason}
+              onChange={(e) => setReportReason(e.target.value)}
+              className="min-h-[40px] w-full rounded-lg border border-[var(--kg-border)] bg-[var(--kg-surface)] px-3 text-xs text-[var(--kg-ink)]"
+            >
+              {REPORT_REASONS.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+            <textarea
+              rows={2}
+              value={reportComment}
+              onChange={(e) => setReportComment(e.target.value)}
+              placeholder="İsteğe bağlı kısa açıklama..."
+              className="w-full rounded-lg border border-[var(--kg-border)] bg-[var(--kg-surface)] p-2.5 text-xs text-[var(--kg-ink)]"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReportOpen(false)}
+                className="min-h-[36px] rounded-lg border border-[var(--kg-border)] bg-[var(--kg-surface)] px-3 font-semibold text-[var(--kg-ink-muted)]"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                disabled={reportSending}
+                onClick={() => void handleReport()}
+                className="min-h-[36px] rounded-lg bg-[var(--kg-blue)] px-3.5 font-bold text-white"
+              >
+                {reportSending ? "Gönderiliyor..." : "Bildirimi Gönder"}
+              </button>
+            </div>
+          </div>
+        )}
 
-            {reportMessage && (
-              <p className="mt-2 text-xs font-semibold text-[var(--kg-green-ink)]">{reportMessage}</p>
+        {reportMessage && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--kg-green)]/50 bg-[var(--kg-green-soft)]/50 px-3.5 py-2.5 text-xs font-semibold text-[var(--kg-green-ink)]">
+            <span>{reportMessage}</span>
+            {canReplaceReported && !question.replacedByQuestionId && (
+              <button
+                type="button"
+                disabled={replacing}
+                onClick={() => void handleReplaceQuestion()}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[var(--kg-blue)] px-3 text-xs font-bold text-white transition hover:bg-[var(--kg-blue-dark)] disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${replacing ? "animate-spin" : ""}`} />
+                {replacing ? "Değiştiriliyor..." : "Yeni Alakalı Soru ile Değiştir"}
+              </button>
             )}
           </div>
         )}

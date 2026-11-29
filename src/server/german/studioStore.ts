@@ -11,10 +11,14 @@ import type {
   StudioMiniLesson,
   StudioMode,
   StudioPerformanceSummary,
+  StudioRelevanceCategory,
   StudioSavedExerciseSummary,
   StudioSessionLengthPreset,
   StudioTopicPlan,
   StudioTopicProgressSummary,
+  StudioVisualOption,
+  StudioVisualSpec,
+  StudioVisualVariant,
   StudioVocabItem,
 } from "../../shared/germanStudio";
 import {
@@ -25,6 +29,19 @@ import {
 } from "./personalStore";
 import { masteryToMemory } from "./learning";
 import { resolvePronunciation } from "./pronunciation";
+
+export interface StudioQuestionRelevanceMeta {
+  primaryTopic: string;
+  secondaryTopics?: string[];
+  subtopicId: string;
+  targetVocabKeys: string[];
+  targetGrammar?: string | null;
+  learningObjective: string;
+  context?: string | null;
+  relevanceJustification: string;
+  relevanceCategory: StudioRelevanceCategory;
+  relevanceReasons?: string[];
+}
 
 export interface StoredStudioQuestion {
   id: string;
@@ -43,6 +60,9 @@ export interface StoredStudioQuestion {
   matchingPairs?: Array<{ id: string; vocabId: string; left: string; right: string }> | null;
   matchingLeft?: Array<{ id: string; text: string }> | null;
   matchingRight?: Array<{ id: string; text: string }> | null;
+  visualVariant?: StudioVisualVariant | null;
+  visual?: StudioVisualSpec | null;
+  visualOptions?: StudioVisualOption[] | null;
   correctAnswer: string;
   acceptedAnswers: string[];
   explanationTr: string;
@@ -67,6 +87,9 @@ export interface StoredStudioQuestion {
   stemTokens: string[];
   isAdaptiveReinforcement?: boolean;
   reinforcementReasonTr?: string | null;
+  relevanceMeta?: StudioQuestionRelevanceMeta | null;
+  excludedFromScoring?: boolean;
+  replacedByQuestionId?: string | null;
 }
 
 export function normalizeTopicKey(raw: string, cefrLevel: StudioCefrLevel): string {
@@ -315,6 +338,65 @@ export async function initGermanStudioSchema(db: Client): Promise<void> {
 
   for (const sql of stmts) {
     await db.execute(sql);
+  }
+
+  // Additive upgrade columns for unrelated-question reporting & replacement tracking
+  const alterCols = [
+    "ALTER TABLE german_studio_reports ADD COLUMN topic_prompt TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE german_studio_reports ADD COLUMN relevance_meta_json TEXT",
+    "ALTER TABLE german_studio_reports ADD COLUMN replacement_question_id TEXT",
+    "ALTER TABLE german_studio_reports ADD COLUMN excluded_from_scoring INTEGER NOT NULL DEFAULT 0",
+  ];
+  for (const alterSql of alterCols) {
+    try {
+      await db.execute(alterSql);
+    } catch (err: any) {
+      if (!/duplicate column|already exists/i.test(String(err?.message || ""))) {
+        throw err;
+      }
+    }
+  }
+}
+
+/**
+ * Safely clears an unfair incorrect mastery penalty if a question is confirmed unrelated/invalid.
+ * Never deletes user history; decrements total_incorrect by at most 1 where applicable.
+ */
+export async function revertInvalidQuestionMasteryPenalty(
+  db: Client,
+  userId: number,
+  vocabIds: string[],
+): Promise<void> {
+  if (vocabIds.length === 0) return;
+  for (const vid of vocabIds) {
+    const res = await db.execute({
+      sql: `SELECT consecutive_correct, total_correct, total_incorrect, mastery_status
+            FROM german_mastery
+            WHERE user_id = ? AND word_id = ?`,
+      args: [userId, vid],
+    });
+    if (res.rows.length === 0) continue;
+    const row = res.rows[0];
+    const currStreak = Number(row.consecutive_correct || 0);
+    const totalCorrect = Number(row.total_correct || 0);
+    const totalIncorrect = Number(row.total_incorrect || 0);
+    const nextIncorrect = Math.max(0, totalIncorrect - 1);
+    // If the invalid off-topic question wiped out an existing streak, restore conservatively
+    const restoredStreak =
+      currStreak === 0 && totalCorrect > 0 ? Math.min(4, totalCorrect) : currStreak;
+    const nextStatus =
+      String(row.mastery_status) === "mastered"
+        ? "mastered"
+        : masteryStatusFromStreak(restoredStreak);
+
+    await db.execute({
+      sql: `UPDATE german_mastery
+            SET total_incorrect = ?,
+                consecutive_correct = ?,
+                mastery_status = ?
+            WHERE user_id = ? AND word_id = ?`,
+      args: [nextIncorrect, restoredStreak, nextStatus, userId, vid],
+    });
   }
 }
 

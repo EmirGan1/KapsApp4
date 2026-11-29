@@ -9,6 +9,8 @@ import {
   getStudioHubData,
   getStudioJobProgress,
   getStudioSessionDetail,
+  previewStudioTopic,
+  replaceStudioQuestion,
   reportStudioQuestion,
   retryPendingStudioEvaluation,
   retryStudioJob,
@@ -63,6 +65,17 @@ export function registerGermanStudioRoutes(router: Router, db: Client): void {
       res.json({ items });
     } catch (err: any) {
       res.status(err?.status || 500).json({ error: err?.message || "Alıştırmalar yüklenemedi." });
+    }
+  });
+
+  // Lightweight Topic Focus Preview before committing to full generation
+  router.post("/studio/preview", async (req: any, res) => {
+    try {
+      const userId = getUserId(req, res);
+      const preview = await previewStudioTopic(db, userId, req.body || {});
+      res.json(preview);
+    } catch (err: any) {
+      res.status(err?.status || 400).json({ error: err?.message || "Konu önizlemesi hazırlanamadı." });
     }
   });
 
@@ -252,7 +265,7 @@ export function registerGermanStudioRoutes(router: Router, db: Client): void {
     }
   });
 
-  // Report flawed question ("Bu Soruda Hata Var")
+  // Report flawed or off-topic question ("Bu Soruda Hata Var" / "Bu soru seçtiğim konuyla alakalı değil")
   router.post("/studio/sessions/:sessionId/report", async (req: any, res) => {
     try {
       const userId = getUserId(req, res);
@@ -268,6 +281,19 @@ export function registerGermanStudioRoutes(router: Router, db: Client): void {
       res.json(result);
     } catch (err: any) {
       res.status(err?.status || 400).json({ error: err?.message || "Soru bildirimi kaydedilemedi." });
+    }
+  });
+
+  // Lightweight single-question replacement for reported unrelated/flawed questions
+  router.post("/studio/sessions/:sessionId/replace-question", async (req: any, res) => {
+    try {
+      const userId = getUserId(req, res);
+      const questionId = String(req.body?.questionId || "");
+      if (!questionId) return res.status(400).json({ error: "Soru kimliği gerekli." });
+      const result = await replaceStudioQuestion(db, userId, String(req.params.sessionId), questionId);
+      res.json(result);
+    } catch (err: any) {
+      res.status(err?.status || 400).json({ error: err?.message || "Soru değiştirilemedi." });
     }
   });
 

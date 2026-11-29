@@ -132,6 +132,50 @@ export type StudioTopicCategory =
   | "communication"
   | "mixed";
 
+export type StudioTopicScope = "strict" | "related_subtopics";
+
+export type StudioRequestKind =
+  | "narrow_vocab"
+  | "broad_vocab"
+  | "combined"
+  | "communication"
+  | "grammar"
+  | "weakness"
+  | "abstract_academic";
+
+export type StudioRelevanceCategory =
+  | "directly_relevant"
+  | "contextually_relevant"
+  | "supporting_practice"
+  | "unrelated"
+  | "uncertain";
+
+export type StudioVisualVariant =
+  | "image_to_word"
+  | "word_to_image"
+  | "visual_attribute"
+  | "visual_sentence_completion"
+  | "visual_sentence_ordering"
+  | "visual_contextual";
+
+export interface StudioVisualSpec {
+  assetId: string;
+  objectKey: string;
+  domain: string;
+  colorKey?: string | null;
+  colorHex?: string | null;
+  secondaryColorHex?: string | null;
+  sceneVariant?: "single" | "swatch" | "scene";
+  /** Accessible Turkish visual hint that NEVER reveals the German answer */
+  accessibleDescTr: string;
+}
+
+export interface StudioVisualOption {
+  id: string;
+  value: string;
+  visual: StudioVisualSpec;
+}
+
 export type StudioFocusArea =
   | "vocabulary"
   | "articles"
@@ -141,7 +185,8 @@ export type StudioFocusArea =
   | "reading"
   | "dialogues"
   | "translation"
-  | "error_correction";
+  | "error_correction"
+  | "visual";
 
 export const STUDIO_EXERCISE_TYPES = [
   "flashcard",
@@ -162,6 +207,7 @@ export const STUDIO_EXERCISE_TYPES = [
   "listening",
   "reading_comprehension",
   "practical_communication",
+  "visual_recognition",
 ] as const;
 
 export type StudioExerciseType = (typeof STUDIO_EXERCISE_TYPES)[number];
@@ -342,6 +388,15 @@ export const STUDIO_EXERCISE_META: Record<StudioExerciseType, StudioExerciseType
     isUnrestrictedFreeWriting: false, // Guided response for A1-A2; open written response allowed B1+
     examAllowed: true,
   },
+  visual_recognition: {
+    type: "visual_recognition",
+    labelTr: "Görsel Alıştırma",
+    shortLabelTr: "Görsel",
+    countsTowardMastery: true,
+    minLevel: "A1",
+    isUnrestrictedFreeWriting: false,
+    examAllowed: true,
+  },
 };
 
 export function cefrRank(level: StudioCefrLevel): number {
@@ -390,6 +445,8 @@ export interface StudioConfigInput {
   topicPrompt: string;
   lengthPreset: StudioSessionLengthPreset;
   mode: StudioMode;
+  topicScope?: StudioTopicScope;
+  selectedSubtopicIds?: string[];
   focusAreas?: StudioFocusArea[];
   includeMiniLesson?: boolean;
   includeNewVocab?: boolean;
@@ -422,6 +479,32 @@ export interface StudioTopicPlan {
   grammarFocuses: string[];
   scenarioContextsTr: string[];
   expandedFromBroadTopic: boolean;
+  /** Structured topic-grounding blueprint (v2) */
+  primaryTopic?: string;
+  secondaryTopics?: string[];
+  combinedRelationshipTr?: string | null;
+  requestKind?: StudioRequestKind;
+  topicScope?: StudioTopicScope;
+  coreVocabCategoriesTr?: string[];
+  relevantExpressionsTr?: string[];
+  permittedSupportingVocab?: string[];
+  excludedTopicsTr?: string[];
+  eligibleExerciseTypes?: StudioExerciseType[];
+  visualSuitability?: {
+    suitable: boolean;
+    domain?: string | null;
+    reasonTr?: string;
+  };
+  blueprintVersion?: string;
+}
+
+export interface StudioTopicPreviewResponse {
+  plan: StudioTopicPlan;
+  plannedExerciseTypes: Array<{ type: StudioExerciseType; labelTr: string }>;
+  visualEnabled: boolean;
+  visualReasonTr?: string;
+  sampleVocab?: Array<{ de: string; tr: string; pos: string }>;
+  usedAI: boolean;
 }
 
 export interface StudioVocabItem {
@@ -492,6 +575,7 @@ export interface StudioMatchingPair {
 export type StudioInputMode =
   | "flip"
   | "choice"
+  | "visual_choice"
   | "matching"
   | "true_false"
   | "article"
@@ -521,6 +605,9 @@ export interface StudioQuestionPublic {
   wordBank?: string[] | null;
   matchingLeft?: Array<{ id: string; text: string }> | null;
   matchingRight?: Array<{ id: string; text: string }> | null;
+  visualVariant?: StudioVisualVariant | null;
+  visual?: StudioVisualSpec | null;
+  visualOptions?: StudioVisualOption[] | null;
   audioText?: string | null;
   /** Transcript is hidden until answered for listening questions */
   transcriptDe?: string | null;
@@ -540,6 +627,8 @@ export interface StudioQuestionPublic {
   targetVocabIds: string[];
   isAdaptiveReinforcement?: boolean;
   reinforcementReasonTr?: string | null;
+  excludedFromScoring?: boolean;
+  replacedByQuestionId?: string | null;
   answered: boolean;
   reported?: boolean;
   feedback?: StudioAnswerFeedback | null;

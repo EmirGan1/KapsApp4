@@ -10,6 +10,7 @@ import type {
   StudioQuestionPublic,
   StudioSavedExerciseSummary,
   StudioSessionDetail,
+  StudioTopicPreviewResponse,
   StudioTopicProgressSummary,
 } from "../../../shared/germanStudio";
 
@@ -71,6 +72,12 @@ export const studioApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return studioFetch<{ items: StudioSavedExerciseSummary[] }>(`/studio/library${suffix}`);
   },
+
+  previewTopic: (config: Partial<StudioConfigInput>) =>
+    studioFetch<StudioTopicPreviewResponse>("/studio/preview", {
+      method: "POST",
+      body: config,
+    }),
 
   startJob: (config: StudioConfigInput) =>
     studioFetch<StudioJobProgress>("/studio/jobs", {
@@ -165,13 +172,28 @@ export const studioApi = {
     }),
 
   reportQuestion: (sessionId: string, payload: { questionId: string; reason: string; comment?: string }) =>
-    studioFetch<{ ok: boolean; reportId: string; messageTr: string }>(
-      `/studio/sessions/${encodeURIComponent(sessionId)}/report`,
-      {
-        method: "POST",
-        body: payload,
-      },
-    ),
+    studioFetch<{
+      ok: boolean;
+      reportId: string;
+      messageTr: string;
+      confirmedUnrelated?: boolean;
+      excludedFromScoring?: boolean;
+      canReplace?: boolean;
+    }>(`/studio/sessions/${encodeURIComponent(sessionId)}/report`, {
+      method: "POST",
+      body: payload,
+    }),
+
+  replaceQuestion: (sessionId: string, questionId: string) =>
+    studioFetch<{
+      ok: boolean;
+      replacedQuestionId: string;
+      replacementQuestion: StudioQuestionPublic;
+      session: StudioSessionDetail;
+    }>(`/studio/sessions/${encodeURIComponent(sessionId)}/replace-question`, {
+      method: "POST",
+      body: { questionId },
+    }),
 
   renameSession: (sessionId: string, titleTr: string) =>
     studioFetch<{ ok: boolean; titleTr: string }>(`/studio/sessions/${encodeURIComponent(sessionId)}`, {

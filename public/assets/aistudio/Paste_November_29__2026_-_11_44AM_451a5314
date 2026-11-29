@@ -1,0 +1,896 @@
+# KapsGerman AI Studio — Fix Topic Relevance, Contextual Accuracy, and Exercise Generation Quality
+
+## 1. PRIMARY OBJECTIVE
+
+Repository: `EmirGan1/KapsApp4`
+
+The existing KapsGerman AI Studio is functional, but its AI-generated exercises have a significant educational quality problem.
+
+Users select a specific topic, yet the system frequently generates unrelated vocabulary, generic translation exercises, irrelevant sentences, and questions that do not meaningfully assess the requested subject.
+
+This problem affects the entire topic-generation system, not just individual topics.
+
+**Completely fix the topic interpretation, vocabulary retrieval, lesson planning, question generation, and question validation pipelines to ensure that every generated exercise remains directly relevant to the user's requested topic.**
+
+Do not implement hardcoded fixes for individual example topics. Implement a universal topic-grounding architecture that works for any reasonable German-learning request.
+
+## 2. INVESTIGATE THE ROOT CAUSE
+
+Inspect the current AI Studio implementation and identify why unrelated questions are being generated.
+
+Investigate:
+
+- Internal AI system instructions.
+- Topic interpretation logic.
+- Vocabulary retrieval and ranking.
+- Topic expansion behavior.
+- Exercise blueprint generation.
+- Question-generation templates.
+- Cached questions.
+- Generic fallback questions.
+- Question-type distribution.
+- AI context construction.
+- Question validation.
+- Existing vocabulary selection.
+- Previously generated question reuse.
+
+Determine whether unrelated questions originate from the AI itself, incorrectly retrieved vocabulary, overly broad topic expansion, generic templates, fallback behavior, or missing relevance validation.
+
+Fix the underlying architecture rather than applying superficial prompt changes alone.
+
+## 3. STRICT TOPIC GROUNDING
+
+Introduce a mandatory topic-grounding system.
+
+Every generated exercise must directly serve the educational objective expressed in the user's input.
+
+Before generating any questions, the system must establish:
+
+- The exact requested topic.
+- The user's intended learning objective.
+- The selected CEFR level.
+- Relevant vocabulary categories.
+- Relevant communicative situations.
+- Permitted supporting vocabulary.
+- Relevant grammatical structures.
+- The boundaries of acceptable topic expansion.
+- Unrelated content that must be excluded.
+
+The requested topic must remain the central subject throughout the entire session.
+
+**A question is not relevant merely because it is a German-language exercise.**
+
+A grammatically correct German translation question must still be rejected if it does not meaningfully assess the requested topic.
+
+For example, if a user requests a specific vocabulary category, unrelated sentences about daily routines, school, transportation, food, or other subjects must not appear unless they directly support the requested learning objective.
+
+## 4. DISTINGUISH TOPIC EXPANSION FROM TOPIC DRIFT
+
+The existing system must expand topics intelligently without losing focus.
+
+There is an important difference between:
+
+**Relevant expansion:** Exploring practical situations, expressions, grammatical structures, and vocabulary directly associated with the requested topic.
+
+**Topic drift:** Introducing unrelated educational content simply because it is appropriate for the selected German level.
+
+Relevant expansion is encouraged.
+
+Topic drift is prohibited.
+
+For narrow topics, keep the exercises narrow.
+
+For broad topics, explore their meaningful subtopics.
+
+For communication-focused topics, include the natural stages of the relevant conversation.
+
+For grammar-focused topics, ensure the requested grammatical structure is the actual assessment objective.
+
+Do not automatically introduce generic daily-life questions into every generated session.
+
+## 5. HANDLE SINGLE AND COMBINED TOPICS CORRECTLY
+
+The topic interpretation engine must distinguish between individual topics, combined topics, contextual restrictions, and specific learning objectives.
+
+### Single-topic requests
+
+When a user enters a single, narrow topic, focus on that topic.
+
+For example, a request about colors should primarily assess:
+
+- Color vocabulary.
+- Color recognition.
+- German–Turkish color meanings.
+- Identifying colors.
+- Describing the color of an object.
+- Using color adjectives in appropriate sentences.
+
+Supporting nouns may appear when necessary, but those nouns must not become the independent assessment objective.
+
+### Combined-topic requests
+
+When a user enters two or more connected topics, intelligently identify their relationship.
+
+For example, a request combining colors and clothing should generate questions involving:
+
+- The colors of clothes.
+- Describing clothing.
+- Identifying colored garments.
+- Asking about clothing colors.
+- Choosing a garment of a particular color.
+- Constructing sentences about colored clothing.
+
+Do not interpret combined topics as permission to generate two completely unrelated collections of questions.
+
+When the requested topics naturally intersect, prioritize exercises that assess their relationship.
+
+If the user's wording explicitly requests separate practice of several topics, create appropriate sections covering each topic.
+
+### Communication-focused requests
+
+When the user requests a communicative topic, expand it into the practical conversation associated with that topic.
+
+For example, greetings and introductions may naturally involve:
+
+- Greeting another person.
+- Asking and giving names.
+- Asking where someone comes from.
+- Asking where someone lives.
+- Asking about nationality.
+- Asking about languages.
+- Introducing another person.
+- Giving basic personal information.
+- Saying goodbye.
+
+These are meaningful communicative extensions, not unrelated topic expansion.
+
+Apply this principle dynamically to all topics rather than hardcoding these examples.
+
+## 6. INTRODUCE A STRUCTURED TOPIC BLUEPRINT
+
+Before generating questions, create a structured topic blueprint.
+
+The blueprint should contain:
+
+- Primary topic.
+- Secondary topics, if explicitly requested.
+- Learning intent.
+- CEFR level.
+- Core vocabulary targets.
+- Relevant expressions.
+- Permitted supporting vocabulary.
+- Approved subtopics.
+- Communicative learning objectives.
+- Grammar objectives where relevant.
+- Eligible exercise types.
+- Visual exercise opportunities.
+- Explicit topic exclusions.
+
+All subsequent question-generation requests must receive this blueprint.
+
+Do not allow individual question-generation batches to independently reinterpret the user's topic.
+
+The blueprint must remain consistent throughout the session.
+
+Allow a new blueprint to be generated when the user deliberately changes or expands the topic.
+
+## 7. FIX VOCABULARY RETRIEVAL
+
+Audit how AI Studio retrieves words from the existing KapsGerman vocabulary library.
+
+The system must not randomly select words merely because they match the selected CEFR level.
+
+Vocabulary selection must prioritize:
+
+1. Direct relevance to the requested topic.
+2. Relevance to approved subtopics.
+3. Practical contextual usefulness.
+4. CEFR appropriateness.
+5. Previously demonstrated weaknesses within the requested topic.
+6. Existing vocabulary mastery status.
+
+Topic relevance must take priority over general learning history.
+
+For example, if a user struggles with transportation vocabulary but currently requests a clothing exercise, unrelated transportation words must not be inserted merely because they require review.
+
+### AI-discovered vocabulary
+
+When the existing vocabulary library lacks sufficient relevant words, instruct the AI to discover additional topic-specific vocabulary.
+
+Do not fill missing vocabulary slots with unrelated existing words.
+
+Validate newly discovered vocabulary for correct German spelling, Turkish meaning, grammatical properties, and CEFR appropriateness.
+
+If the selected topic is narrow, generate deeper and more varied exercises using its relevant vocabulary rather than artificially broadening the topic.
+
+## 8. EVERY QUESTION MUST HAVE A DIRECT LEARNING OBJECTIVE
+
+Every generated question must be linked to at least one explicit learning objective from the approved topic blueprint.
+
+Store appropriate metadata for each question, including:
+
+- Primary topic.
+- Relevant subtopic.
+- Target vocabulary.
+- Target grammatical structure, if applicable.
+- Learning objective.
+- Exercise type.
+- CEFR level.
+- Context.
+- Relevance justification.
+
+The relevance justification must explain how the question actually assesses the requested topic.
+
+This metadata is primarily for internal validation and debugging. It does not need to be displayed to the learner.
+
+Do not accept a question merely because its metadata claims it is relevant.
+
+Validate the actual question, answer, options, target vocabulary, and explanation.
+
+For example, a sentence containing a color word is not automatically a valid color exercise if the actual question only assesses an unrelated verb conjugation.
+
+**The requested topic must be central to what the user is being tested on, not merely mentioned somewhere in the sentence.**
+
+## 9. FIX GENERIC TRANSLATION QUESTIONS
+
+Translation exercises must never become generic filler content.
+
+Every translation question must be specifically designed around the requested topic.
+
+The sentence being translated must:
+
+- Contain relevant target vocabulary or expressions.
+- Represent a meaningful topic-specific situation.
+- Assess the requested learning objective.
+- Match the selected CEFR level.
+- Avoid unnecessarily difficult supporting vocabulary.
+
+For vocabulary-focused topics, ensure that knowing the target vocabulary is genuinely necessary to answer correctly.
+
+For grammar-focused topics, ensure that the requested grammatical structure is necessary to produce the correct answer.
+
+Do not generate random sentences just to satisfy the desired number of translation questions.
+
+If independent sentence translation is inappropriate for the topic or selected level, replace it with a more useful exercise type.
+
+Preserve the existing beginner-level restriction:
+
+- A1 and A2: guided sentence construction, shuffled words, word banks, and structured translation.
+- B1 and above: progressively introduce independent sentence production.
+
+## 10. ADAPT EXERCISE TYPES TO THE TOPIC
+
+Do not blindly distribute all exercise types across every topic.
+
+The exercise planner must determine which formats are educationally useful for the requested subject.
+
+Available formats may include:
+
+- German–Turkish vocabulary recognition.
+- Turkish–German vocabulary recognition.
+- Matching.
+- Flashcards.
+- True or false.
+- Spelling.
+- Article selection.
+- Sentence ordering.
+- Guided translation.
+- Independent translation.
+- Fill in the blank.
+- Dialogue completion.
+- Contextual questions.
+- Listening comprehension.
+- Reading comprehension.
+- Grammar application.
+- Error correction.
+- Visual recognition.
+
+Select a balanced mixture of appropriate exercise types.
+
+However, **topic relevance is more important than exercise-type variety.**
+
+Do not force a translation, article, grammar, or reading exercise into a session when it cannot meaningfully assess the requested topic.
+
+If a topic is especially suitable for visual recognition and vocabulary practice, prioritize those formats.
+
+If a topic concerns practical conversations, prioritize dialogues, contextual responses, listening, and sentence construction.
+
+If a topic concerns a specific grammatical weakness, prioritize grammar application, sentence transformation, contextual completion, and error correction.
+
+## 11. ADD VISUAL AND IMAGE-BASED QUESTIONS
+
+Introduce image-based questions where they provide genuine educational value.
+
+This feature should integrate with the existing exercise engine rather than becoming a separate incompatible system.
+
+Suitable topics may include:
+
+- Colors.
+- Clothing.
+- Animals.
+- Food and drinks.
+- Fruits and vegetables.
+- Household objects.
+- Furniture.
+- Transportation.
+- Body parts.
+- Buildings and places.
+- Weather.
+- Occupations.
+- Everyday activities.
+- Other visually identifiable vocabulary.
+
+### Visual exercise types
+
+Support appropriate formats such as:
+
+**Image-to-word recognition**
+
+Display an image and ask the learner to identify the corresponding German word.
+
+**Word-to-image matching**
+
+Display a German word and several images. Ask the learner to select the correct image.
+
+**Visual attribute identification**
+
+Display an object and ask about a specific visible attribute, such as its color.
+
+**Visual sentence completion**
+
+Display an image and ask the learner to complete a relevant German sentence describing it.
+
+**Visual sentence ordering**
+
+Display a meaningful scene and ask the learner to arrange provided German words into a correct description.
+
+**Visual contextual questions**
+
+Display a relevant everyday situation and ask a level-appropriate question about it.
+
+### Image sourcing and rendering
+
+Use a practical, reliable, and cost-efficient visual asset system.
+
+Prefer:
+
+- Existing licensed application assets.
+- Curated open-license illustrations.
+- Reusable SVG illustrations.
+- Deterministically rendered colored objects.
+- Appropriate icon libraries.
+- Properly licensed online educational images.
+
+Use actual asset availability and licensing checks.
+
+Do not depend on a paid image-generation API.
+
+For simple visual concepts, such as identifying the color of a shirt, use deterministic illustrations with explicitly controlled object and color metadata.
+
+This allows the application to know the correct answer reliably without requiring an image-generation request.
+
+### Visual validation
+
+Every visual question must have verified image metadata.
+
+Ensure:
+
+- The image actually depicts the intended object or situation.
+- The correct answer agrees with visible content.
+- Colors are clearly distinguishable.
+- The question is not visually ambiguous.
+- Distractor images are meaningfully different.
+- Images load reliably.
+- Images remain readable on mobile.
+- The answer is not accidentally revealed through filenames or visible labels.
+
+When asking about a particular object's color, make the target object unmistakable.
+
+Avoid images containing several conflicting colors unless the question clearly specifies which part or object is being assessed.
+
+If a visual asset fails to load, provide an equivalent topic-relevant alternative without penalizing the user.
+
+Do not add visual questions to topics where images would provide no meaningful educational benefit.
+
+## 12. MEANINGFUL CONTEXTUAL QUESTION GENERATION
+
+The AI must generate questions that teach the practical use of the requested vocabulary.
+
+Do not limit topic-focused exercises to isolated word memorization.
+
+For each topic, identify realistic situations in which the relevant vocabulary or expressions are naturally used.
+
+Generate varied exercises using:
+
+- Everyday situations.
+- Short dialogues.
+- Practical questions.
+- Appropriate descriptions.
+- Contextual vocabulary selection.
+- Topic-specific sentence construction.
+- Relevant listening exercises.
+- Meaningful reading passages.
+
+Supporting context must remain subordinate to the requested learning objective.
+
+Do not allow the context itself to become an unrelated subject.
+
+For example, an object may be used to help assess its color, but the question must not unexpectedly become a test of unrelated object vocabulary.
+
+## 13. STRICT QUESTION RELEVANCE VALIDATOR
+
+Implement a mandatory validation stage before any generated question is delivered to the user.
+
+The validator must evaluate:
+
+1. Is the question directly related to the requested topic?
+2. Does it assess an approved learning objective?
+3. Is the target vocabulary genuinely relevant?
+4. Is the correct answer related to the topic?
+5. Are the distractors meaningful and appropriate?
+6. Does the sentence context support the topic?
+7. Is the selected exercise type appropriate?
+8. Is the question suitable for the selected CEFR level?
+9. Does the question introduce unrelated learning requirements?
+10. Is the question educationally useful?
+
+Use a combination of:
+
+- Deterministic validation.
+- Topic and vocabulary metadata.
+- Semantic relevance analysis.
+- Existing verified vocabulary.
+- AI-assisted question review.
+- Structured schema validation.
+
+Do not rely solely on exact keyword matching.
+
+A relevant introductory dialogue may not explicitly contain the word "introduction," but can still clearly assess the requested topic.
+
+Similarly, do not accept an unrelated question merely because it contains the topic's keyword.
+
+### Relevance categories
+
+Classify each question internally as:
+
+- Directly relevant.
+- Contextually relevant.
+- Supporting practice.
+- Unrelated.
+- Uncertain.
+
+Directly relevant and genuinely contextually relevant questions may be accepted.
+
+Supporting practice must be accepted only when necessary to achieve the requested objective.
+
+Unrelated questions must always be rejected.
+
+Uncertain questions must undergo additional validation or be regenerated.
+
+Use explicit acceptance criteria rather than relying only on an AI-generated numerical relevance score.
+
+**Do not allow unrelated questions into a session under any circumstances.**
+
+## 14. AUTOMATIC REGENERATION OF INVALID QUESTIONS
+
+When a question fails topic relevance validation:
+
+1. Reject the question.
+2. Identify the reason for rejection.
+3. Generate a replacement using the original topic blueprint.
+4. Validate the replacement.
+5. Preserve the requested question count.
+
+Use bounded retry limits.
+
+Do not repeatedly regenerate the entire session because one question is invalid.
+
+Regenerate only the affected questions or batches.
+
+If an exercise type repeatedly produces irrelevant questions for a particular topic, replace it with a more appropriate exercise type.
+
+Never bypass the topic relevance validator simply because generation takes longer than expected.
+
+If the system cannot generate enough valid questions, clearly report the limitation rather than filling the session with unrelated content.
+
+## 15. FIX FALLBACK QUESTIONS AND CACHED CONTENT
+
+Inspect all fallback behavior.
+
+A potential cause of unrelated questions is that the system may use generic predefined questions whenever AI generation fails or returns insufficient content.
+
+This behavior must be eliminated.
+
+Fallback questions must be generated from the approved topic blueprint and its validated vocabulary.
+
+If suitable topic-specific fallback content is unavailable, report the generation issue honestly.
+
+Do not silently insert generic German exercises.
+
+Also audit question caching.
+
+Cached questions must be compatible with:
+
+- The current topic.
+- The current CEFR level.
+- The selected learning objective.
+- The requested exercise focus.
+- The current topic blueprint.
+- The updated question-validation rules.
+
+Introduce appropriate cache versioning so previously generated low-quality questions are not automatically reused.
+
+Preserve historical exercise results and user progress.
+
+Do not delete existing learning records simply to invalidate outdated question-generation caches.
+
+## 16. PREVENT REPETITION WITHOUT INTRODUCING IRRELEVANCE
+
+The system should generate varied questions, but variety must never come at the expense of topic relevance.
+
+For narrow topics, achieve variety through:
+
+- Different exercise formats.
+- Different translation directions.
+- Different relevant objects.
+- Different contextual situations.
+- Different sentence structures.
+- Different combinations of relevant vocabulary.
+- Visual recognition.
+- Listening.
+- Meaningful spelling practice.
+- Appropriate grammatical variations.
+
+Do not introduce unrelated vocabulary merely to avoid repeating the same target words.
+
+Repeated exposure to relevant vocabulary is desirable.
+
+Repeated exposure to identical questions is undesirable.
+
+Maintain meaningful variation while staying inside the approved topic boundaries.
+
+## 17. IMPROVE DISTRACTOR QUALITY
+
+Distractors must also remain relevant to the requested topic and question.
+
+For vocabulary questions, prefer alternatives belonging to the same semantic category.
+
+For contextual questions, use plausible alternative responses.
+
+For grammar questions, use realistic learner mistakes.
+
+Avoid unrelated distractors that make the correct answer obvious.
+
+Ensure single-answer questions contain exactly one defensibly correct answer.
+
+For visual questions, distractor images must correspond to their underlying metadata.
+
+Do not confuse semantic plausibility with ambiguity.
+
+## 18. PRESERVE CEFR APPROPRIATENESS
+
+Topic relevance and CEFR suitability must be validated independently.
+
+A question can be relevant but too difficult.
+
+A question can be level-appropriate but irrelevant.
+
+Both conditions must be satisfied.
+
+For A1 and A2:
+
+- Use simple vocabulary.
+- Use short sentences.
+- Prioritize recognition and guided production.
+- Provide shuffled words for sentence construction.
+- Avoid unrestricted sentence writing.
+- Avoid unnecessarily advanced supporting vocabulary.
+- Use visual exercises where beneficial.
+
+For B1 and above:
+
+- Gradually introduce independent production.
+- Increase contextual complexity.
+- Include more advanced dialogues.
+- Introduce relevant grammar.
+- Assess practical language usage.
+
+Do not increase difficulty by adding unrelated or unnecessarily obscure content.
+
+## 19. ADD TOPIC FOCUS PREVIEW
+
+Before starting the generated exercise, optionally display a compact preview of its intended coverage.
+
+For example:
+
+**Bu alıştırmada çalışacağın konular**
+
+- Core topic.
+- Relevant subtopics.
+- Important vocabulary categories.
+- Planned exercise types.
+
+Keep this preview short and understandable.
+
+Allow the user to adjust unwanted subtopics before starting, especially when the original request is broad or ambiguous.
+
+Consider an optional topic scope setting:
+
+- **Sadece Bu Konu:** Strictly focus on the entered subject.
+- **İlgili Alt Konular Dahil:** Include natural, directly related extensions.
+
+Default to carefully controlled relevant expansion.
+
+Neither setting may permit unrelated questions.
+
+Do not add unnecessary configuration steps to the normal exercise creation process.
+
+## 20. IMPROVE QUESTION REPORTING AND REGENERATION
+
+Add or extend the existing question-reporting feature.
+
+Include a specific report reason:
+
+**Bu soru seçtiğim konuyla alakalı değil.**
+
+When a user reports an unrelated question:
+
+- Record the selected topic.
+- Record the question and its relevance metadata.
+- Re-evaluate its actual relevance.
+- Exclude it from scoring if confirmed invalid.
+- Prevent incorrect vocabulary mastery penalties.
+- Generate a suitable replacement where appropriate.
+- Use the report to improve future generation and validation.
+
+Do not require users to abandon an entire exercise because one question is irrelevant.
+
+Consider a lightweight option to replace an inappropriate question with another relevant question.
+
+In Exam Mode, preserve the original scoring structure and record invalid-question replacements transparently.
+
+## 21. INTERNAL AI PROMPT IMPROVEMENTS
+
+Rewrite the internal AI instructions to enforce strict topic grounding.
+
+The internal question-generation instructions must clearly communicate:
+
+"You are creating German-learning exercises specifically for the user's requested topic.
+
+Every question must directly assess that topic or a clearly approved contextual learning objective.
+
+Do not generate generic German exercises.
+
+Do not introduce unrelated vocabulary simply because it matches the selected CEFR level.
+
+Do not use unrelated translation sentences to fill question quotas.
+
+Do not interpret topic expansion as permission to change the subject.
+
+For combined topics, assess the meaningful relationship between those topics when appropriate.
+
+Supporting vocabulary may be used only to enable meaningful practice of the requested objective.
+
+If an exercise type cannot naturally assess the requested topic, choose a more suitable exercise type.
+
+The requested topic must be central to the question's actual assessment objective, not merely mentioned in its wording.
+
+Generate fresh, educationally meaningful, contextually appropriate questions.
+
+Reject or regenerate any question that does not satisfy these requirements."
+
+Use separate focused instructions for:
+
+- Topic interpretation.
+- Topic expansion.
+- Vocabulary retrieval.
+- Exercise planning.
+- Question generation.
+- Relevance validation.
+- Question regeneration.
+
+Do not attempt to solve the entire issue by adding one generic instruction to an existing oversized prompt.
+
+Implement the corresponding server-side validation and generation logic.
+
+## 22. PERFORMANCE AND GENERATION RELIABILITY
+
+Preserve the existing working AI Studio infrastructure.
+
+Avoid introducing unnecessary generation delays.
+
+Use:
+
+- Batched question generation.
+- Efficient semantic vocabulary retrieval.
+- Structured AI outputs.
+- Lightweight deterministic checks.
+- Targeted regeneration.
+- Bounded validation retries.
+- Appropriate caching.
+- Existing generation progress indicators.
+
+Do not make an unnecessary AI request for every simple vocabulary question.
+
+Use deterministic generation when the topic, vocabulary, and correct answer are already known.
+
+Keep CPU and memory consumption compatible with KapsApp's existing VDS.
+
+Do not allow AI Studio generation to interfere with messaging, voice chat, notifications, or KapsGO multiplayer functionality.
+
+## 23. REQUIRED UNIVERSAL TESTING
+
+Do not test the solution only with colors or other example topics mentioned in this request.
+
+Create a representative test suite covering different categories of learning requests.
+
+Test:
+
+- Narrow vocabulary topics.
+- Broad vocabulary topics.
+- Combined topics.
+- Practical conversation topics.
+- Grammar-specific topics.
+- User-described weaknesses.
+- Abstract topics.
+- Advanced academic topics.
+- Topics with insufficient existing vocabulary.
+- Topics suitable for visual exercises.
+- Topics unsuitable for visual exercises.
+
+Representative examples may include colors, clothing, greetings, introductions, food, transportation, school, furniture, travel, weather, grammatical cases, verb conjugation, and subordinate clauses.
+
+However, also test topics that were not explicitly mentioned in the implementation instructions.
+
+The system must generalize successfully.
+
+### Required test conditions
+
+For each representative topic:
+
+1. Generate multiple independent sessions.
+2. Test different CEFR levels.
+3. Inspect every generated question.
+4. Inspect the actual correct answers.
+5. Check vocabulary relevance.
+6. Check contextual relevance.
+7. Check distractor quality.
+8. Check exercise-type suitability.
+9. Check question repetition.
+10. Check combined-topic interpretation where applicable.
+
+Include negative tests containing deliberately unrelated questions.
+
+Verify that the validator rejects them even if they are grammatically correct and level-appropriate.
+
+Also include questions that superficially mention the topic but actually assess unrelated vocabulary.
+
+Verify that these are rejected as well.
+
+### Acceptance targets
+
+- 100% of delivered questions must pass structural validation.
+- No known unrelated questions may appear in the evaluated sessions.
+- Every delivered question must have an approved topic-specific learning objective.
+- Combined-topic requests must correctly preserve the relationship between the requested subjects where applicable.
+- Visual questions must have verified and unambiguous answers.
+- A1 and A2 sentence exercises must remain appropriately guided.
+- Generic fallback questions must not bypass topic validation.
+- Newly generated sessions must preserve meaningful variety.
+
+Do not claim universal linguistic or semantic perfection based solely on automated testing.
+
+Report any remaining limitations honestly.
+
+## 24. PRESERVE EXISTING FEATURES AND USER DATA
+
+This task is an improvement to the existing AI Studio, not a replacement of the entire KapsGerman module.
+
+Preserve:
+
+- Existing exercise interface.
+- User-generated exercises.
+- Saved sessions.
+- Personal vocabulary.
+- Google Docs integration.
+- Learning history.
+- Global vocabulary mastery.
+- The five-consecutive-correct-answer mastery rule.
+- Existing AI integrations.
+- Existing CEFR selection.
+- Progress analytics.
+- Personalized recommendations.
+- Mobile compatibility.
+
+Ensure that rejected, invalid, or technically failed questions do not incorrectly affect mastery records.
+
+Do not reset user progress.
+
+Use the existing canonical production database configuration.
+
+Never create or commit runtime SQLite files inside the Git repository.
+
+Preserve the current database safety mechanisms and safe deployment workflow.
+
+## 25. IMPLEMENTATION ORDER
+
+Complete the work in the following order:
+
+1. Investigate the current root cause of topic drift.
+2. Implement structured topic interpretation.
+3. Establish explicit topic boundaries.
+4. Improve combined-topic understanding.
+5. Fix vocabulary retrieval and relevance ranking.
+6. Improve topic-specific lesson blueprints.
+7. Adapt exercise-type distribution to the requested subject.
+8. Rewrite internal question-generation instructions.
+9. Implement mandatory semantic relevance validation.
+10. Implement targeted question regeneration.
+11. Fix generic fallback behavior and cache compatibility.
+12. Add appropriate visual question support.
+13. Improve distractor quality.
+14. Add unrelated-question reporting.
+15. Run universal topic-generation tests.
+16. Fix identified quality and performance issues.
+17. Run regression tests and the production build.
+
+Do not stop after rewriting a single AI prompt.
+
+The solution must include real architectural improvements wherever necessary.
+
+## 26. GITHUB AND DELIVERY REQUIREMENTS
+
+Repository: `EmirGan1/KapsApp4`
+
+- Implement actual working fixes.
+- Preserve the existing KapsGerman AI Studio.
+- Do not introduce hardcoded topic-specific patches.
+- Avoid unnecessary dependencies.
+- Preserve all existing user data.
+- Preserve the external production database.
+- Do not modify unrelated KapsApp features.
+- Run TypeScript checks.
+- Run relevant automated tests.
+- Run the production build.
+- Run the existing database safety guard.
+- Commit verified changes directly to `main`.
+- Do not open a pull request.
+
+Provide a final report explaining:
+
+- The actual root cause of unrelated questions.
+- Files modified.
+- Topic interpretation improvements.
+- Vocabulary retrieval improvements.
+- Relevance validation architecture.
+- Invalid-question regeneration behavior.
+- Visual exercise implementation.
+- Cache and fallback corrections.
+- Representative generated exercise examples.
+- Test results.
+- Remaining limitations.
+- Git commit hash.
+
+## FINAL NON-NEGOTIABLE INSTRUCTION
+
+**The user's requested topic must control the entire learning experience.**
+
+If a user requests a specific subject, every generated exercise must teach, assess, or meaningfully reinforce that subject.
+
+If the user combines subjects, intelligently understand their relationship and generate exercises accordingly.
+
+If the user requests a conversation topic, include its natural communicative extensions.
+
+If the user requests a grammatical weakness, assess that grammatical weakness directly.
+
+Use supporting vocabulary and contextual situations only when they strengthen the requested learning objective.
+
+Never generate unrelated questions merely to fill the requested exercise length, achieve artificial question-type diversity, or compensate for insufficient relevant vocabulary.
+
+Do not solve this problem through a handful of hardcoded examples.
+
+**Build a universal, context-aware, strictly topic-grounded German exercise-generation system that behaves like a professional teacher preparing a focused lesson about exactly what the learner requested.**
+
+Prioritize topic relevance, educational usefulness, grammatical accuracy, meaningful variation, appropriate difficulty, and reliable visual and contextual learning.
+
+Inspect the existing implementation, fix the underlying problem, validate the results across diverse topics, and commit the verified solution directly to `main`.

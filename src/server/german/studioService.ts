@@ -22,7 +22,9 @@ import {
   type StudioSessionDetail,
   type StudioSessionLengthPreset,
   type StudioTopicPlan,
+  type StudioTopicPreviewResponse,
   type StudioTopicProgressSummary,
+  type StudioTopicScope,
   type StudioVocabItem,
 } from "../../shared/germanStudio";
 import { getGermanAIStatus, buildAICacheKey, runGermanAI } from "./provider";
@@ -46,10 +48,12 @@ import {
   buildStudioBlueprint,
   generateAIQuestionBatch,
   gradeStudioAnswer,
+  regenerateInvalidStudioQuestion,
   sanitizeQuestionForClient,
-  validateStudioQuestion,
+  validateStudioQuestionWithRelevance,
   type BlueprintSlot,
 } from "./studioQuestions";
+import { auditQuestionRelevanceWithAI } from "./studioRelevance";
 import {
   attachMasteryAndPronunciationToVocab,
   computeStudioTopicProgress,
@@ -60,6 +64,7 @@ import {
   mapJobRowToProgress,
   recordStudioAttemptAndApplyMastery,
   recordStudioQuestionHistory,
+  revertInvalidQuestionMasteryPenalty,
   saveStudioSessionRecord,
   updateStudioJobRecord,
   upsertStudioTopic,
@@ -98,12 +103,19 @@ export function normalizeStudioConfig(raw: Partial<StudioConfigInput>): StudioCo
   const lengthPreset: StudioSessionLengthPreset =
     raw.lengthPreset && raw.lengthPreset in STUDIO_LENGTH_PRESETS ? raw.lengthPreset : "standard";
   const mode: StudioMode = raw.mode === "exam" ? "exam" : "learning";
+  const topicScope: StudioTopicScope = raw.topicScope === "strict" ? "strict" : "related_subtopics";
+  const selectedSubtopicIds =
+    Array.isArray(raw.selectedSubtopicIds) && raw.selectedSubtopicIds.length > 0
+      ? raw.selectedSubtopicIds.map((s) => String(s).trim()).filter(Boolean).slice(0, 6)
+      : undefined;
 
   return {
     cefrLevel,
     topicPrompt,
     lengthPreset,
     mode,
+    topicScope,
+    selectedSubtopicIds,
     focusAreas: Array.isArray(raw.focusAreas) ? raw.focusAreas.slice(0, 5) : undefined,
     includeMiniLesson: raw.includeMiniLesson !== false,
     includeNewVocab: raw.includeNewVocab !== false,
@@ -112,6 +124,49 @@ export function normalizeStudioConfig(raw: Partial<StudioConfigInput>): StudioCo
     includedTypes: Array.isArray(raw.includedTypes) && raw.includedTypes.length > 0 ? raw.includedTypes : undefined,
     excludedTypes: Array.isArray(raw.excludedTypes) && raw.excludedTypes.length > 0 ? raw.excludedTypes : undefined,
     customTitle: typeof raw.customTitle === "string" && raw.customTitle.trim() ? raw.customTitle.trim().slice(0, 100) : undefined,
+  };
+}
+
+/**
+ * Lightweight Topic Focus Preview ("Bu alıştırmada çalışacağın konular")
+ * Returns structured blueprint, toggleable subtopics, core vocab preview, and visual suitability
+ * before committing to full question generation.
+ */
+export async function previewStudioTopic(
+  db: Client,
+  userId: number,
+  rawConfig: Partial<StudioConfigInput>,
+): Promise<StudioTopicPreviewResponse> {
+  const config = normalizeStudioConfig(rawConfig);
+  const interpret = await interpretAndExpandTopic(db, userId, config);
+  const plan = interpret.plan;
+
+  let vocab: StudioVocabItem[] = [];
+  let vocabAI = false;
+  try {
+    const disc = await discoverStudioVocabulary(db, userId, config, plan, interpret.searchKeywords);
+    vocab = disc.vocab;
+    vocabAI = disc.usedAI;
+  } catch {
+    // Allow preview to still show the structured plan even if offline & exotic topic has 0 local vocab
+    vocab = [];
+  }
+
+  const eligible = (plan.eligibleExerciseTypes || ["mc_de_tr", "mc_tr_de", "fill_blank", "sentence_ordering"]).slice(0, 10);
+  const plannedExerciseTypes = eligible.map((t) => ({
+    type: t,
+    labelTr: STUDIO_EXERCISE_META[t]?.labelTr || t,
+  }));
+
+  return {
+    plan,
+    plannedExerciseTypes,
+    visualEnabled: Boolean(plan.visualSuitability?.suitable),
+    visualReasonTr:
+      plan.visualSuitability?.reasonTr ||
+      "Bu konu için metin, kelime ve bağlam soruları planlandı.",
+    sampleVocab: vocab.slice(0, 6).map((v) => ({ de: v.de, tr: v.tr, pos: v.pos })),
+    usedAI: interpret.usedAI || vocabAI,
   };
 }
 
@@ -274,8 +329,9 @@ async function executeStudioGenerationPipeline(params: {
       const batchSlots = batches[bIdx];
       const aiSlots = batchSlots.filter((s) => s.preferAI);
 
+      const aiIsAvailable = await checkGermanAIAvailable();
       let aiGeneratedMap = new Map<number, StoredStudioQuestion>();
-      if (aiSlots.length > 0 && (await checkGermanAIAvailable())) {
+      if (aiSlots.length > 0 && aiIsAvailable) {
         const aiRes = await generateAIQuestionBatch({
           db,
           userId,
@@ -289,49 +345,50 @@ async function executeStudioGenerationPipeline(params: {
         aiGeneratedMap = aiRes.questions;
       }
 
-      // Validate each slot in batch; repair or fallback deterministically if any item fails checks
+      // Mandatory structural + topic-relevance validation gate with bounded targeted regeneration!
+      // NEVER accepts an off-topic question even if grammatically correct.
       for (const slot of batchSlots) {
         let candidate = aiGeneratedMap.get(slot.index);
         let accepted: StoredStudioQuestion | null = null;
+        let rejectionReason = "Konu odaklı doğrulama gerekli";
+        let shouldSwapType = false;
 
         if (candidate) {
-          const check = validateStudioQuestion(
-            candidate,
-            config.cefrLevel,
-            config.mode,
+          const check = validateStudioQuestionWithRelevance({
+            question: candidate,
+            plan,
+            vocab,
+            cefrLevel: config.cefrLevel,
+            mode: config.mode,
             seenFingerprints,
             seenTokenSets,
-          );
+          });
           if (check.valid) {
             accepted = candidate;
+          } else {
+            rejectionReason = check.reason || rejectionReason;
+            shouldSwapType = Boolean(check.relevance?.shouldSwapExerciseType);
           }
         }
 
-        // Deterministic fallback & duplicate-avoidance retry across alternative vocab items
+        // Targeted invalid-question regeneration / topic-grounded deterministic construction
         if (!accepted) {
-          for (let attempt = 0; attempt < 6; attempt++) {
-            const shiftedVocab =
-              attempt === 0 || slot.type === "matching"
-                ? slot.targetVocab
-                : [vocab[(slot.index + attempt * 3) % Math.max(1, vocab.length)]];
-            const det = buildDeterministicStudioQuestion(
-              { ...slot, targetVocab: shiftedVocab },
-              plan,
-              vocab,
-              attempt,
-            );
-            const check = validateStudioQuestion(
-              det,
-              config.cefrLevel,
-              config.mode,
-              seenFingerprints,
-              seenTokenSets,
-            );
-            if (check.valid || attempt === 5) {
-              accepted = det;
-              break;
-            }
-          }
+          accepted = await regenerateInvalidStudioQuestion({
+            db,
+            userId,
+            slot,
+            plan,
+            allVocab: vocab,
+            cefrLevel: config.cefrLevel,
+            mode: config.mode,
+            rejectionReason,
+            shouldSwapType,
+            aiAvailable: aiIsAvailable,
+            avoidPrompts,
+            seenFingerprints,
+            seenTokenSets,
+            signal,
+          });
         }
 
         if (accepted) {
@@ -437,11 +494,15 @@ async function executeStudioGenerationPipeline(params: {
       return;
     }
 
+    const friendlyError =
+      typeof err?.message === "string" && err.message.trim().length >= 8
+        ? err.message.trim().slice(0, 240)
+        : "Alıştırma hazırlanamadı. Lütfen tekrar dene.";
     await updateStudioJobRecord(db, jobId, {
       status: "failed",
       stageKey: "failed",
       stageMessageTr: "Alıştırma oluşturulurken bir sorun oluştu.",
-      errorMessageTr: "Alıştırma hazırlanamadı. Lütfen tekrar dene.",
+      errorMessageTr: friendlyError,
       finished: true,
     });
   } finally {
@@ -482,7 +543,8 @@ export async function startStudioGenerationJob(
         existingCfg.topicPrompt === config.topicPrompt &&
         existingCfg.cefrLevel === config.cefrLevel &&
         existingCfg.lengthPreset === config.lengthPreset &&
-        existingCfg.mode === config.mode
+        existingCfg.mode === config.mode &&
+        (existingCfg.topicScope || "related_subtopics") === (config.topicScope || "related_subtopics")
       ) {
         return mapJobRowToProgress(activeRes.rows[0] as Record<string, unknown>, config.mode);
       }
@@ -779,10 +841,21 @@ export async function submitStudioAnswer(
           preferAI: false,
         };
         const extraQ = buildDeterministicStudioQuestion(newSlot, topicPlan, vocab, questions.length + 7);
-        extraQ.isAdaptiveReinforcement = true;
-        extraQ.reinforcementReasonTr = `${MISTAKE_CATEGORY_LABELS_TR[graded.mistakeCategory] || "Zorlandığın alan"} için ek pekiştirme sorusu`;
-        questions.push(extraQ);
-        adaptiveAddedPublic = sanitizeQuestionForClient(extraQ, mode, false, null, false);
+        const relCheck = validateStudioQuestionWithRelevance({
+          question: extraQ,
+          plan: topicPlan,
+          vocab,
+          cefrLevel: topicPlan.cefrLevel,
+          mode,
+          seenFingerprints: new Set(questions.map((q) => q.fingerprint)),
+          seenTokenSets: questions.map((q) => new Set(q.stemTokens)),
+        });
+        if (relCheck.valid) {
+          extraQ.isAdaptiveReinforcement = true;
+          extraQ.reinforcementReasonTr = `${MISTAKE_CATEGORY_LABELS_TR[graded.mistakeCategory] || "Zorlandığın alan"} için ek pekiştirme sorusu`;
+          questions.push(extraQ);
+          adaptiveAddedPublic = sanitizeQuestionForClient(extraQ, mode, false, null, false);
+        }
       }
     }
   }
@@ -968,15 +1041,27 @@ export async function reportStudioQuestion(
   userId: number,
   sessionId: string,
   payload: { questionId: string; reason: string; comment?: string },
-): Promise<{ ok: boolean; reportId: string; messageTr: string }> {
+): Promise<{
+  ok: boolean;
+  reportId: string;
+  messageTr: string;
+  confirmedUnrelated?: boolean;
+  excludedFromScoring?: boolean;
+  canReplace?: boolean;
+}> {
   const res = await db.execute({
-    sql: `SELECT questions_json, answers_json FROM german_studio_sessions WHERE id = ? AND user_id = ? LIMIT 1`,
+    sql: `SELECT mode, questions_json, answers_json, topic_plan_json, vocab_json
+          FROM german_studio_sessions WHERE id = ? AND user_id = ? LIMIT 1`,
     args: [sessionId, userId],
   });
   if (res.rows.length === 0) throw new Error("Oturum bulunamadı.");
 
-  const questions = safeJson<StoredStudioQuestion[]>(res.rows[0].questions_json, []);
-  const answers = safeJson<Record<string, StudioAnswerFeedback>>(res.rows[0].answers_json, {});
+  const row = res.rows[0];
+  const mode = String(row.mode || "learning") as StudioMode;
+  const questions = safeJson<StoredStudioQuestion[]>(row.questions_json, []);
+  const answers = safeJson<Record<string, StudioAnswerFeedback>>(row.answers_json, {});
+  const topicPlan = safeJson<StudioTopicPlan>(row.topic_plan_json, {} as StudioTopicPlan);
+  const vocab = safeJson<StudioVocabItem[]>(row.vocab_json, []);
   const question = questions.find((q) => q.id === payload.questionId);
   if (!question) throw new Error("Bildirilecek soru bulunamadı.");
 
@@ -985,11 +1070,38 @@ export async function reportStudioQuestion(
   const comment = String(payload.comment || "").trim().slice(0, 500);
   const userAnswer = answers[question.id]?.userAnswer || "";
 
+  let confirmedUnrelated = false;
+  let excludedFromScoring = false;
+  let reportStatus = "open";
+
+  if (reason === "unrelated_to_topic") {
+    const audit = await auditQuestionRelevanceWithAI({
+      db,
+      userId,
+      question,
+      plan: topicPlan,
+      vocab,
+      mode,
+    });
+    if (!audit.accepted || audit.category === "unrelated" || audit.category === "uncertain") {
+      confirmedUnrelated = true;
+      excludedFromScoring = true;
+      reportStatus = "confirmed_unrelated";
+      question.excludedFromScoring = true;
+      await revertInvalidQuestionMasteryPenalty(db, userId, question.targetVocabIds || []);
+      await db.execute({
+        sql: `UPDATE german_studio_sessions SET questions_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?`,
+        args: [JSON.stringify(questions), sessionId, userId],
+      });
+    }
+  }
+
   await db.execute({
     sql: `INSERT INTO german_studio_reports (
             id, user_id, session_id, question_id, reason, comment,
-            question_snapshot_json, user_answer, status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
+            question_snapshot_json, user_answer, topic_prompt, relevance_meta_json,
+            excluded_from_scoring, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       reportId,
       userId,
@@ -999,13 +1111,134 @@ export async function reportStudioQuestion(
       comment,
       JSON.stringify(question),
       userAnswer,
+      topicPlan.originalPrompt || topicPlan.titleTr || "",
+      question.relevanceMeta ? JSON.stringify(question.relevanceMeta) : null,
+      excludedFromScoring ? 1 : 0,
+      reportStatus,
     ],
   });
+
+  const messageTr = confirmedUnrelated
+    ? "Haklısın — bu soru konunla doğrudan örtüşmediği için puanlamadan çıkarıldı ve varsa ustalık cezası geri alındı. İstersen hemen yeni bir soruyla değiştirebilirsin."
+    : reason === "unrelated_to_topic"
+      ? "Bildirimin kaydedildi. İstersen bu soruyu konuna uygun yeni bir soruyla değiştirebilirsin."
+      : "Bildirimin kaydedildi. Soruyu inceleme listesine aldık, teşekkürler!";
 
   return {
     ok: true,
     reportId,
-    messageTr: "Bildirimin kaydedildi. Soruyu inceleme listesine aldık, teşekkürler!",
+    messageTr,
+    confirmedUnrelated,
+    excludedFromScoring,
+    canReplace: reason === "unrelated_to_topic",
+  };
+}
+
+/**
+ * Lightweight single-question replacement for a reported unrelated/flawed question.
+ * - Reverts any incorrect mastery penalty on the old question
+ * - Marks old question `excludedFromScoring = true` (preserving Exam Mode transparency)
+ * - Generates a fresh, strictly relevance-validated replacement question on the exact requested topic
+ */
+export async function replaceStudioQuestion(
+  db: Client,
+  userId: number,
+  sessionId: string,
+  questionId: string,
+): Promise<{
+  ok: boolean;
+  replacedQuestionId: string;
+  replacementQuestion: ReturnType<typeof sanitizeQuestionForClient>;
+  session: StudioSessionDetail;
+}> {
+  const res = await db.execute({
+    sql: `SELECT * FROM german_studio_sessions WHERE id = ? AND user_id = ? LIMIT 1`,
+    args: [sessionId, userId],
+  });
+  if (res.rows.length === 0) throw new Error("Oturum bulunamadı.");
+
+  const row = res.rows[0];
+  const mode = String(row.mode || "learning") as StudioMode;
+  const completed = String(row.status) === "completed";
+  const questions = safeJson<StoredStudioQuestion[]>(row.questions_json, []);
+  const topicPlan = safeJson<StudioTopicPlan>(row.topic_plan_json, {} as StudioTopicPlan);
+  const vocab = safeJson<StudioVocabItem[]>(row.vocab_json, []);
+
+  const targetIdx = questions.findIndex((q) => q.id === questionId);
+  if (targetIdx === -1) throw new Error("Değiştirilecek soru bulunamadı.");
+  const oldQ = questions[targetIdx];
+
+  const seenFingerprints = new Set<string>(questions.map((q) => q.fingerprint));
+  const seenTokenSets = questions.map((q) => new Set(q.stemTokens));
+  const aiAvailable = await checkGermanAIAvailable();
+
+  const replacement = await regenerateInvalidStudioQuestion({
+    db,
+    userId,
+    slot: {
+      index: oldQ.index,
+      type: oldQ.type,
+      subtopicId: oldQ.subtopicId,
+      subtopicTitleTr: oldQ.subtopicTitleTr,
+      targetVocab: vocab.length > 0 ? [vocab[(targetIdx + 1) % vocab.length]] : [],
+      preferAI: false,
+    },
+    plan: topicPlan,
+    allVocab: vocab,
+    cefrLevel: topicPlan.cefrLevel,
+    mode,
+    rejectionReason: "Kullanıcı soruyu seçilen konuyla alakasız olarak bildirdi; doğrudan konuyu ölçen taze soru üret.",
+    shouldSwapType: true,
+    aiAvailable,
+    avoidPrompts: questions.map((q) => q.promptDe || q.correctAnswer),
+    seenFingerprints,
+    seenTokenSets,
+  });
+
+  if (!replacement) {
+    throw new Error("Bu konu için şu an yeni soru üretilemedi. Lütfen tekrar dene.");
+  }
+
+  // Revert any mastery penalty from the invalidated question
+  await revertInvalidQuestionMasteryPenalty(db, userId, oldQ.targetVocabIds || []);
+
+  oldQ.excludedFromScoring = true;
+  oldQ.replacedByQuestionId = replacement.id;
+
+  if (mode === "exam") {
+    // Exam Mode: preserve original slot transparently as excluded and append validated replacement
+    replacement.index = questions.length;
+    questions.push(replacement);
+  } else {
+    // Learning Mode: replace cleanly right in the active slot so the learner continues seamlessly
+    replacement.index = targetIdx;
+    questions[targetIdx] = replacement;
+  }
+
+  await db.execute({
+    sql: `UPDATE german_studio_sessions
+          SET questions_json = ?, target_count = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND user_id = ?`,
+    args: [JSON.stringify(questions), questions.filter((q) => !q.excludedFromScoring).length, sessionId, userId],
+  });
+
+  await db.execute({
+    sql: `UPDATE german_studio_reports
+          SET replacement_question_id = ?, excluded_from_scoring = 1, status = 'replaced'
+          WHERE user_id = ? AND session_id = ? AND question_id = ?`,
+    args: [replacement.id, userId, sessionId, oldQ.id],
+  });
+
+  await recordStudioQuestionHistory(db, userId, topicPlan.normalizedTopicKey, sessionId, [replacement]);
+
+  const session = await getStudioSessionDetail(db, userId, sessionId);
+  if (!session) throw new Error("Güncellenmiş oturum yüklenemedi.");
+
+  return {
+    ok: true,
+    replacedQuestionId: oldQ.id,
+    replacementQuestion: sanitizeQuestionForClient(replacement, mode, completed, null, false),
+    session,
   };
 }
 
@@ -1040,6 +1273,9 @@ export async function completeStudioSession(
   const newlyMasteredMap = new Map<string, { vocabId: string; de: string; tr: string }>();
 
   for (const q of questions) {
+    if (q.excludedFromScoring) {
+      continue;
+    }
     if (q.type === "flashcard") {
       flashcardCount++;
       continue;
@@ -1303,10 +1539,11 @@ export async function extendAdaptiveStudioSession(
     prioritizeVocabIds: prioritizeIds,
   });
 
+  const aiAvailable = await checkGermanAIAvailable();
   const newQuestions: StoredStudioQuestion[] = [];
   const aiSlots = slots.filter((s) => s.preferAI);
   let aiMap = new Map<number, StoredStudioQuestion>();
-  if (aiSlots.length > 0 && (await checkGermanAIAvailable())) {
+  if (aiSlots.length > 0 && aiAvailable) {
     const aiRes = await generateAIQuestionBatch({
       db,
       userId,
@@ -1321,25 +1558,41 @@ export async function extendAdaptiveStudioSession(
   for (const slot of slots) {
     let candidate = aiMap.get(slot.index);
     let accepted: StoredStudioQuestion | null = null;
-    if (candidate && validateStudioQuestion(candidate, config.cefrLevel, config.mode, seenFingerprints, seenTokenSets).valid) {
-      accepted = candidate;
+    let rejectionReason = "Konu odaklı doğrulama gerekli";
+    let shouldSwapType = false;
+
+    if (candidate) {
+      const check = validateStudioQuestionWithRelevance({
+        question: candidate,
+        plan: topicPlan,
+        vocab,
+        cefrLevel: config.cefrLevel,
+        mode: config.mode,
+        seenFingerprints,
+        seenTokenSets,
+      });
+      if (check.valid) accepted = candidate;
+      else {
+        rejectionReason = check.reason || rejectionReason;
+        shouldSwapType = Boolean(check.relevance?.shouldSwapExerciseType);
+      }
     }
     if (!accepted) {
-      for (let attempt = 0; attempt < 6; attempt++) {
-        const det = buildDeterministicStudioQuestion(
-          {
-            ...slot,
-            targetVocab: attempt === 0 ? slot.targetVocab : [vocab[(questions.length + slot.index + attempt * 2) % vocab.length]],
-          },
-          topicPlan,
-          vocab,
-          questions.length + attempt,
-        );
-        if (validateStudioQuestion(det, config.cefrLevel, config.mode, seenFingerprints, seenTokenSets).valid || attempt === 5) {
-          accepted = det;
-          break;
-        }
-      }
+      accepted = await regenerateInvalidStudioQuestion({
+        db,
+        userId,
+        slot,
+        plan: topicPlan,
+        allVocab: vocab,
+        cefrLevel: config.cefrLevel,
+        mode: config.mode,
+        rejectionReason,
+        shouldSwapType,
+        aiAvailable,
+        avoidPrompts: questions.slice(-16).map((q) => q.promptDe || q.correctAnswer),
+        seenFingerprints,
+        seenTokenSets,
+      });
     }
     if (accepted) {
       accepted.index = questions.length + newQuestions.length;

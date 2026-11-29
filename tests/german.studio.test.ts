@@ -14,6 +14,8 @@ import {
   getStudioHubData,
   getStudioJobProgress,
   getStudioSessionDetail,
+  previewStudioTopic,
+  replaceStudioQuestion,
   reportStudioQuestion,
   retryPendingStudioEvaluation,
   startFollowUpStudioSession,
@@ -21,6 +23,9 @@ import {
   submitStudioAnswer,
   waitForStudioJob,
 } from "../src/server/german/studioService";
+import { validateStudioQuestionRelevance } from "../src/server/german/studioRelevance";
+import { interpretAndExpandTopic, discoverStudioVocabulary } from "../src/server/german/studioEngine";
+import { verifyVisualQuestion } from "../src/server/german/studioVisuals";
 import {
   computeStudioTopicProgress,
   saveStudioVocabToPersonalLibrary,
@@ -506,9 +511,505 @@ test("KapsGerman AI Studio — Express HTTP API auth, isolation, and end-to-end 
       body: JSON.stringify({ titleTr: "Restoran Pratiğim" }),
     });
     assert.equal(renameRes.status, 200);
+
+    // Preview endpoint via HTTP
+    const previewRes = await fetch(`${base}/studio/preview`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer user1-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        cefrLevel: "A1",
+        topicPrompt: "Renkler ve Giysiler",
+        topicScope: "related_subtopics",
+      }),
+    });
+    assert.equal(previewRes.status, 200);
+    const previewJson = (await previewRes.json()) as any;
+    assert.equal(previewJson.visualEnabled, true);
+    assert.equal(previewJson.plan.requestKind, "combined");
+    assert.ok(previewJson.plan.subtopics.length >= 2);
   } finally {
     server.close();
     setGermanAITransportForTests(null);
     db.close();
   }
 });
+
+test("KapsGerman AI Studio — Universal topic grounding across narrow, broad, combined, grammar, weakness, and abstract topics + visual verification", async () => {
+  const db = await createTestDb();
+  setGermanAITransportForTests(async () => {
+    throw new Error("Offline deterministic");
+  });
+
+  // 1. Narrow visual vocabulary topic: "Renkler"
+  const colorsJob = await startStudioGenerationJob(
+    db,
+    1,
+    { cefrLevel: "A1", topicPrompt: "Renkler", lengthPreset: "standard", mode: "learning", topicScope: "strict" },
+    { awaitCompletion: true },
+  );
+  assert.equal(colorsJob.status, "ready");
+  const colorsSession = await getStudioSessionDetail(db, 1, colorsJob.sessionId!);
+  assert.ok(colorsSession);
+  assert.equal(colorsSession.questions.length, 20);
+  assert.equal(colorsSession.topicPlan.visualSuitability?.suitable, true, "Renkler must be visually suitable");
+  assert.equal(
+    colorsSession.questions.some((q) => q.type === "article"),
+    false,
+    "Pure color adjectives must NOT generate noun article questions",
+  );
+  const colorVisuals = colorsSession.questions.filter((q) => q.type === "visual_recognition");
+  assert.ok(colorVisuals.length >= 2, "Renkler must emit verified visual_recognition questions");
+  for (const vq of colorVisuals) {
+    assert.ok(vq.visual || (vq.visualOptions && vq.visualOptions.length >= 4), "Visual question must include verified visual spec or visual options");
+    // Ensure zero German color leak inside accessibleDescTr
+    if (vq.visual) {
+      assert.equal(/\b(rot|blau|grün|gelb|schwarz|weiß|braun|orange|lila|rosa|grau)\b/i.test(vq.visual.accessibleDescTr), false, "Visual alt text must never leak German color word");
+    }
+  }
+  // Ensure ZERO off-topic drift words inside Renkler
+  for (const q of colorsSession.questions) {
+    const blob = `${q.promptTr} ${q.promptDe || ""} ${q.passageDe || ""}`;
+    assert.equal(/\b(Bahnhof|Gleis|Fahrkarte|Kellner|Rechnung|Bewerbung|Stilmittel)\b/i.test(blob), false, `Off-topic drift detected in Renkler: ${blob}`);
+  }
+
+  // 2. Combined topic: "Renkler ve Giysiler"
+  const combinedJob = await startStudioGenerationJob(
+    db,
+    1,
+    { cefrLevel: "A1", topicPrompt: "Renkler ve Giysiler", lengthPreset: "standard", mode: "learning" },
+    { awaitCompletion: true },
+  );
+  assert.equal(combinedJob.status, "ready");
+  const combinedSession = await getStudioSessionDetail(db, 1, combinedJob.sessionId!);
+  assert.ok(combinedSession);
+  assert.equal(combinedSession.topicPlan.requestKind, "combined");
+  assert.ok((combinedSession.topicPlan.secondaryTopics?.length || 0) >= 1);
+  assert.ok(combinedSession.topicPlan.combinedRelationshipTr, "Combined topic must explain relationship");
+  const combinedVocabDe = combinedSession.vocab.map((v) => v.de.toLowerCase());
+  assert.ok(combinedVocabDe.some((w) => /\b(rot|blau|grün|gelb|schwarz|weiß)\b/.test(w)), "Combined vocab must include colors");
+  assert.ok(combinedVocabDe.some((w) => /jacke|hemd|hose|mantel|kleid|pullover|schuh/.test(w)), "Combined vocab must include clothing");
+  const combinedVisuals = combinedSession.questions.filter((q) => q.type === "visual_recognition");
+  assert.ok(combinedVisuals.length >= 2, "Combined visual topic must include visual_recognition questions");
+
+  // 3. Broad & narrow concrete visual topics: Hayvanlar, Mobilyalar, Hava durumu, Okul
+  for (const topic of ["Hayvanlar", "Mobilyalar", "Hava durumu", "Okul"]) {
+    const j = await startStudioGenerationJob(
+      db,
+      1,
+      { cefrLevel: "A1", topicPrompt: topic, lengthPreset: "quick", mode: "learning" },
+      { awaitCompletion: true },
+    );
+    assert.equal(j.status, "ready", `${topic} should succeed`);
+    const s = await getStudioSessionDetail(db, 1, j.sessionId!);
+    assert.ok(s && s.questions.length === 10, `${topic} should produce 10 questions`);
+    assert.equal(s.topicPlan.visualSuitability?.suitable, true, `${topic} should enable visual exercises`);
+    assert.ok(s.questions.some((q) => q.type === "visual_recognition"), `${topic} should contain visual_recognition`);
+  }
+
+  // 4. Grammar & Weakness topics
+  const weaknessJob = await startStudioGenerationJob(
+    db,
+    1,
+    {
+      cefrLevel: "B1",
+      topicPrompt: "Dativ ve Akkusativ edatlarını sürekli karıştırıyorum",
+      lengthPreset: "quick",
+      mode: "learning",
+    },
+    { awaitCompletion: true },
+  );
+  assert.equal(weaknessJob.status, "ready");
+  const weaknessSession = await getStudioSessionDetail(db, 1, weaknessJob.sessionId!);
+  assert.equal(weaknessSession?.topicPlan.requestKind, "weakness");
+  assert.equal(weaknessSession?.questions.length, 10);
+
+  const subClauseJob = await startStudioGenerationJob(
+    db,
+    1,
+    { cefrLevel: "B1", topicPrompt: "Yan cümleler ve weil/obwohl", lengthPreset: "quick", mode: "learning" },
+    { awaitCompletion: true },
+  );
+  assert.equal(subClauseJob.status, "ready");
+  const subClauseSession = await getStudioSessionDetail(db, 1, subClauseJob.sessionId!);
+  assert.equal(subClauseSession?.questions.length, 10);
+  assert.equal(
+    subClauseSession?.questions.some((q) => q.type === "visual_recognition"),
+    false,
+    "Pure grammar topic must NOT force irrelevant visual_recognition questions",
+  );
+
+  // 5. Abstract/Academic topics MUST NOT emit visual_recognition
+  for (const absTopic of ["Akademik tartışma ve argümantasyon", "Edebi dil ve Stilmittel"]) {
+    const absJob = await startStudioGenerationJob(
+      db,
+      1,
+      { cefrLevel: "C1", topicPrompt: absTopic, lengthPreset: "quick", mode: "learning" },
+      { awaitCompletion: true },
+    );
+    assert.equal(absJob.status, "ready");
+    const absSession = await getStudioSessionDetail(db, 1, absJob.sessionId!);
+    assert.equal(absSession?.topicPlan.visualSuitability?.suitable, false, `${absTopic} must NOT be visually suitable`);
+    assert.equal(
+      absSession?.questions.some((q) => q.type === "visual_recognition"),
+      false,
+      `${absTopic} must NEVER include visual_recognition`,
+    );
+  }
+
+  // 6. Unknown obscure topic offline must FAIL HONESTLY instead of polluting with random A1 words!
+  const unknownJob = await startStudioGenerationJob(
+    db,
+    1,
+    {
+      cefrLevel: "A1",
+      topicPrompt: "Kvantum mekaniği felsefesi",
+      lengthPreset: "quick",
+      mode: "learning",
+    },
+    { awaitCompletion: true },
+  );
+  assert.equal(unknownJob.status, "failed", "Offline unknown topic with zero grounded vocab must fail honestly instead of polluting");
+  assert.ok(unknownJob.errorMessageTr && unknownJob.errorMessageTr.length > 10);
+
+  // Print real representative generated examples for verification
+  console.log(
+    "[Representative Grounded Examples]",
+    JSON.stringify({
+      colors: colorsSession.questions.slice(0, 3).map((q) => ({
+        type: q.type,
+        visualVariant: q.visualVariant,
+        promptTr: q.promptTr,
+        promptDe: q.promptDe,
+        options: q.options,
+        visual: q.visual ? { objectKey: q.visual.objectKey, colorKey: q.visual.colorKey, colorHex: q.visual.colorHex } : null,
+      })),
+      combined: combinedSession.questions
+        .filter((q) => q.type === "visual_recognition")
+        .slice(0, 2)
+        .map((q) => ({
+          type: q.type,
+          visualVariant: q.visualVariant,
+          promptTr: q.promptTr,
+          promptDe: q.promptDe,
+          options: q.options,
+          visual: q.visual ? { objectKey: q.visual.objectKey, colorKey: q.visual.colorKey, colorHex: q.visual.colorHex } : null,
+        })),
+    }),
+  );
+
+  setGermanAITransportForTests(null);
+  db.close();
+});
+
+test("KapsGerman AI Studio — Negative relevance rejection (off-topic, superficial keyword mention, hardcoded drift) & AI repair", async () => {
+  const db = await createTestDb();
+  setGermanAITransportForTests(async () => {
+    throw new Error("Offline deterministic");
+  });
+
+  const colorsConfig = {
+    cefrLevel: "A1" as const,
+    topicPrompt: "Renkler",
+    lengthPreset: "quick" as const,
+    mode: "learning" as const,
+    topicScope: "strict" as const,
+  };
+  const { plan: colorsPlan, searchKeywords: colorsKw } = await interpretAndExpandTopic(db, 1, colorsConfig);
+  const { vocab: colorsVocab } = await discoverStudioVocabulary(db, 1, colorsConfig, colorsPlan, colorsKw);
+
+  // A. Grammatically valid German train question inside "Renkler" -> MUST BE REJECTED
+  const offTopicTrainQ: StoredStudioQuestion = {
+    id: "neg_train",
+    index: 0,
+    type: "fill_blank",
+    cefrLevel: "A1",
+    subtopicId: colorsPlan.subtopics[0].id,
+    subtopicTitleTr: colorsPlan.subtopics[0].titleTr,
+    promptTr: "Boşluğu doğru kelimeyle doldur:",
+    promptDe: "Der Zug ___ pünktlich am Bahnhof an.",
+    options: ["kommt", "fährt", "liest", "trinkt"],
+    correctAnswer: "kommt",
+    acceptedAnswers: ["kommt"],
+    explanationTr: "Tren istasyona zamanında gelir.",
+    countsTowardMastery: true,
+    targetVocabIds: [colorsVocab[0].id],
+    fingerprint: "fp_neg_train",
+    stemTokens: ["zug", "bahnhof"],
+  };
+  const trainAudit = validateStudioQuestionRelevance({
+    question: offTopicTrainQ,
+    plan: colorsPlan,
+    vocab: colorsVocab,
+    mode: "learning",
+  });
+  assert.equal(trainAudit.accepted, false, "Train question inside Renkler MUST fail relevance validation");
+  assert.equal(trainAudit.category, "unrelated");
+
+  // B. Superficial keyword mention ("blauen" is just window-dressing while blank tests verb "fährt") -> MUST BE REJECTED
+  const superficialQ: StoredStudioQuestion = {
+    id: "neg_superficial",
+    index: 1,
+    type: "fill_blank",
+    cefrLevel: "A1",
+    subtopicId: colorsPlan.subtopics[0].id,
+    subtopicTitleTr: colorsPlan.subtopics[0].titleTr,
+    promptTr: "Boşluğu doğru fiille doldur:",
+    promptDe: "Der Mann ___ mit dem blauen Zug nach Berlin.",
+    options: ["fährt", "schläft", "kocht", "singt"],
+    correctAnswer: "fährt",
+    acceptedAnswers: ["fährt"],
+    explanationTr: "fährt = gider.",
+    countsTowardMastery: true,
+    targetVocabIds: [colorsVocab[0].id],
+    fingerprint: "fp_neg_superficial",
+    stemTokens: ["mann", "blauen", "zug"],
+  };
+  const superficialAudit = validateStudioQuestionRelevance({
+    question: superficialQ,
+    plan: colorsPlan,
+    vocab: colorsVocab,
+    mode: "learning",
+  });
+  assert.equal(superficialAudit.accepted, false, "Superficial color mention testing unrelated verb MUST be rejected");
+
+  // C. Generic hardcoded weather filler inside "Giysiler" -> MUST BE REJECTED
+  const clothesConfig = {
+    cefrLevel: "A1" as const,
+    topicPrompt: "Giysiler",
+    lengthPreset: "quick" as const,
+    mode: "learning" as const,
+  };
+  const { plan: clothesPlan, searchKeywords: clothesKw } = await interpretAndExpandTopic(db, 1, clothesConfig);
+  const { vocab: clothesVocab } = await discoverStudioVocabulary(db, 1, clothesConfig, clothesPlan, clothesKw);
+  const genericWeatherQ: StoredStudioQuestion = {
+    id: "neg_weather",
+    index: 2,
+    type: "sentence_ordering",
+    cefrLevel: "A1",
+    subtopicId: clothesPlan.subtopics[0].id,
+    subtopicTitleTr: clothesPlan.subtopics[0].titleTr,
+    promptTr: "Kelimeleri doğru sıraya diz:",
+    wordBank: ["Das", "Wetter", "ist", "heute", "sehr", "warm."],
+    correctAnswer: "Das Wetter ist heute sehr warm.",
+    acceptedAnswers: ["Das Wetter ist heute sehr warm."],
+    explanationTr: "Hava bugün çok sıcak.",
+    countsTowardMastery: true,
+    targetVocabIds: [clothesVocab[0].id],
+    fingerprint: "fp_neg_weather",
+    stemTokens: ["wetter", "heute", "warm"],
+  };
+  const weatherAudit = validateStudioQuestionRelevance({
+    question: genericWeatherQ,
+    plan: clothesPlan,
+    vocab: clothesVocab,
+    mode: "learning",
+  });
+  assert.equal(weatherAudit.accepted, false, "Hardcoded weather sentence inside Giysiler MUST fail relevance validation");
+
+  // D. Visual answer leak verification
+  const leakyVisual = verifyVisualQuestion({
+    id: "q_leaky_vis",
+    index: 0,
+    type: "visual_recognition",
+    cefrLevel: "A1",
+    subtopicId: colorsPlan.subtopics[0].id,
+    subtopicTitleTr: colorsPlan.subtopics[0].titleTr,
+    visualVariant: "image_to_word",
+    visual: {
+      assetId: "color_rot",
+      objectKey: "color_swatch",
+      domain: "colors",
+      colorKey: "rot",
+      colorHex: "#EF4444",
+      accessibleDescTr: "Bu renk rot",
+    },
+    correctAnswer: "rot",
+    acceptedAnswers: ["rot"],
+    promptTr: "Bu renk nedir?",
+    explanationTr: "rot = kırmızı",
+    countsTowardMastery: true,
+    targetVocabIds: [colorsVocab[0].id],
+    fingerprint: "fp_leaky_vis",
+    stemTokens: ["renk"],
+  });
+  assert.equal(leakyVisual.valid, false, "Visual alt text leaking the German answer must be rejected");
+
+  // E. Mock AI returning an off-topic batch must be caught by validator & replaced with relevant questions
+  setGermanAITransportForTests(async () => ({
+    text: JSON.stringify({
+      questions: [
+        {
+          slotIndex: 0,
+          type: "mc_de_tr",
+          promptTr: "Aşağıdaki kelimenin Türkçesi nedir?",
+          promptDe: "der Bahnhof",
+          options: ["istasyon", "tren", "bilet", "yolcu"],
+          correctAnswer: "istasyon",
+          explanationTr: "der Bahnhof = istasyon",
+        },
+      ],
+    }),
+  }));
+  const guardedJob = await startStudioGenerationJob(
+    db,
+    1,
+    { cefrLevel: "A1", topicPrompt: "Renkler", lengthPreset: "quick", mode: "learning", topicScope: "strict" },
+    { awaitCompletion: true },
+  );
+  assert.equal(guardedJob.status, "ready");
+  const guardedSession = await getStudioSessionDetail(db, 1, guardedJob.sessionId!);
+  assert.ok(guardedSession);
+  assert.equal(
+    guardedSession.questions.some((q) => /Bahnhof/i.test(`${q.promptDe || ""} ${q.promptTr}`)),
+    false,
+    "Off-topic AI question must be rejected and replaced with relevant Renkler question",
+  );
+
+  setGermanAITransportForTests(null);
+  db.close();
+});
+
+test("KapsGerman AI Studio — Topic preview, topicScope, unrelated-question report (exclusion + mastery revert) & replacement", async () => {
+  const db = await createTestDb();
+  setGermanAITransportForTests(async () => {
+    throw new Error("Offline deterministic");
+  });
+
+  // 1. Preview topic with strict vs related_subtopics scope
+  const previewRelated = await previewStudioTopic(db, 1, {
+    cefrLevel: "A1",
+    topicPrompt: "Renkler",
+    topicScope: "related_subtopics",
+  });
+  const previewStrict = await previewStudioTopic(db, 1, {
+    cefrLevel: "A1",
+    topicPrompt: "Renkler",
+    topicScope: "strict",
+  });
+  assert.equal(previewRelated.visualEnabled, true);
+  assert.equal(previewStrict.plan.topicScope, "strict");
+  assert.ok(previewStrict.plan.subtopics.length <= previewRelated.plan.subtopics.length);
+
+  // 2. Learning Mode: report an injected off-topic question -> confirmedUnrelated, excluded, mastery penalty reverted, single-question replacement
+  const learnJob = await startStudioGenerationJob(
+    db,
+    1,
+    { cefrLevel: "A1", topicPrompt: "Renkler", lengthPreset: "quick", mode: "learning", topicScope: "strict" },
+    { awaitCompletion: true },
+  );
+  const learnSessionId = learnJob.sessionId!;
+
+  // Inject one deliberately off-topic question at index 0 to test real detection + mastery penalty reversion
+  const rawLearn = await db.execute({
+    sql: `SELECT questions_json, vocab_json FROM german_studio_sessions WHERE id = ?`,
+    args: [learnSessionId],
+  });
+  const storedQs = JSON.parse(String(rawLearn.rows[0].questions_json)) as StoredStudioQuestion[];
+  const storedVocab = JSON.parse(String(rawLearn.rows[0].vocab_json)) as Array<{ id: string }>;
+  const targetVocabId = storedVocab[0].id;
+
+  // Give user an existing 2-streak on targetVocabId before answering the off-topic question wrong
+  await db.execute({
+    sql: `INSERT OR REPLACE INTO german_mastery (user_id, word_id, cefr_level, consecutive_correct, total_correct, total_incorrect, mastery_status)
+          VALUES (1, ?, 'A1', 2, 2, 0, 'learning')`,
+    args: [targetVocabId],
+  });
+
+  storedQs[0] = {
+    ...storedQs[0],
+    id: "q_injected_offtopic",
+    type: "fill_blank",
+    promptTr: "Boşluğu doldur:",
+    promptDe: "Der Zug ___ am Bahnhof.",
+    options: ["hält", "liest", "kocht", "singt"],
+    correctAnswer: "hält",
+    acceptedAnswers: ["hält"],
+    targetVocabIds: [targetVocabId],
+    countsTowardMastery: true,
+  };
+  await db.execute({
+    sql: `UPDATE german_studio_sessions SET questions_json = ? WHERE id = ?`,
+    args: [JSON.stringify(storedQs), learnSessionId],
+  });
+
+  // User answers the off-topic question wrong -> mastery drops from 2 to 0
+  await submitStudioAnswer(db, 1, learnSessionId, {
+    questionId: "q_injected_offtopic",
+    answer: "kocht",
+    idempotencyKey: "offtopic_wrong_1",
+  });
+  const mAfterWrong = await db.execute({
+    sql: `SELECT consecutive_correct FROM german_mastery WHERE user_id = 1 AND word_id = ?`,
+    args: [targetVocabId],
+  });
+  assert.equal(Number(mAfterWrong.rows[0]?.consecutive_correct || 0), 0);
+
+  // User reports it as unrelated_to_topic -> re-evaluated, confirmed unrelated, excluded from scoring, mastery penalty reverted!
+  const reportRes = await reportStudioQuestion(db, 1, learnSessionId, {
+    questionId: "q_injected_offtopic",
+    reason: "unrelated_to_topic",
+    comment: "Renklerle ilgisi yok",
+  });
+  assert.equal(reportRes.ok, true);
+  assert.equal(reportRes.confirmedUnrelated, true);
+  assert.equal(reportRes.excludedFromScoring, true);
+  assert.equal(reportRes.canReplace, true);
+
+  const mAfterRevert = await db.execute({
+    sql: `SELECT consecutive_correct FROM german_mastery WHERE user_id = 1 AND word_id = ?`,
+    args: [targetVocabId],
+  });
+  assert.ok(Number(mAfterRevert.rows[0]?.consecutive_correct || 0) >= 1, "Invalid question penalty must be reverted");
+
+  // Single-question replacement replaces it in-place in Learning Mode with a relevant Renkler question
+  const replacedLearn = await replaceStudioQuestion(db, 1, learnSessionId, "q_injected_offtopic");
+  assert.equal(replacedLearn.ok, true);
+  assert.notEqual(replacedLearn.replacementQuestion.id, "q_injected_offtopic");
+  assert.equal(
+    /Bahnhof|Zug/i.test(`${replacedLearn.replacementQuestion.promptDe || ""} ${replacedLearn.replacementQuestion.promptTr}`),
+    false,
+    "Replacement question must be relevant to Renkler",
+  );
+  assert.equal(replacedLearn.session.questions.length, storedQs.length);
+
+  // 3. Exam Mode: unrelated report excludes question & replacement appends transparently without altering history
+  const examJob = await startStudioGenerationJob(
+    db,
+    1,
+    { cefrLevel: "A1", topicPrompt: "Renkler", lengthPreset: "quick", mode: "exam", topicScope: "strict" },
+    { awaitCompletion: true },
+  );
+  const examId = examJob.sessionId!;
+  const examDetailBefore = await getStudioSessionDetail(db, 1, examId);
+  const firstExamQId = examDetailBefore!.questions[0].id;
+
+  const examReport = await reportStudioQuestion(db, 1, examId, {
+    questionId: firstExamQId,
+    reason: "unrelated_to_topic",
+  });
+  assert.equal(examReport.ok, true);
+  assert.equal(examReport.canReplace, true);
+
+  const examReplaced = await replaceStudioQuestion(db, 1, examId, firstExamQId);
+  assert.equal(examReplaced.ok, true);
+  assert.equal(examReplaced.session.questions.length, examDetailBefore!.questions.length + 1, "Exam Mode appends replacement transparently");
+  const markedOriginal = examReplaced.session.questions.find((q) => q.id === firstExamQId);
+  assert.equal(markedOriginal?.excludedFromScoring, true);
+  assert.equal(markedOriginal?.replacedByQuestionId, examReplaced.replacementQuestion.id);
+
+  // Verify completeStudioSession excludes excludedFromScoring questions from graded denominator
+  const completedExam = await completeStudioSession(db, 1, examId);
+  assert.ok(completedExam.performanceSummary);
+  assert.equal(
+    completedExam.performanceSummary!.gradedQuestions <= examReplaced.session.questions.length - 1,
+    true,
+    "Excluded question must not count toward graded exam denominator",
+  );
+
+  setGermanAITransportForTests(null);
+  db.close();
+});
+

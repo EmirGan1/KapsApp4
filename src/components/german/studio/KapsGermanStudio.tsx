@@ -36,6 +36,8 @@ import {
   type StudioMode,
   type StudioSessionDetail,
   type StudioSessionLengthPreset,
+  type StudioTopicPreviewResponse,
+  type StudioTopicScope,
 } from "../../../shared/germanStudio";
 import { studioApi } from "./studioApi";
 import { StudioExerciseRunner } from "./StudioExerciseRunner";
@@ -54,7 +56,10 @@ type StudioScreen =
   | "library";
 
 const QUICK_TOPIC_EXAMPLES = [
+  "Renkler",
   "Giysiler",
+  "Renkler ve Giysiler",
+  "Hayvanlar",
   "Tanışma",
   "Restoranda yemek siparişi verme",
   "Almanya'da toplu taşıma",
@@ -66,6 +71,7 @@ const QUICK_TOPIC_EXAMPLES = [
 
 const FOCUS_AREA_OPTIONS: Array<{ id: StudioFocusArea; labelTr: string }> = [
   { id: "vocabulary", labelTr: "Kelime Bilgisi" },
+  { id: "visual", labelTr: "Görsel Alıştırmalar" },
   { id: "articles", labelTr: "Artikeller (der/die/das)" },
   { id: "grammar", labelTr: "Dil Bilgisi" },
   { id: "sentence_building", labelTr: "Cümle Kurma" },
@@ -123,6 +129,10 @@ export const KapsGermanStudio: React.FC<Props> = ({
   // Creator form state
   const [cefrLevel, setCefrLevel] = useState<StudioCefrLevel>("A1");
   const [topicPrompt, setTopicPrompt] = useState("");
+  const [topicScope, setTopicScope] = useState<StudioTopicScope>("related_subtopics");
+  const [topicPreview, setTopicPreview] = useState<StudioTopicPreviewResponse | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [selectedSubtopicIds, setSelectedSubtopicIds] = useState<string[]>([]);
   const [lengthPreset, setLengthPreset] = useState<StudioSessionLengthPreset>("standard");
   const [mode, setMode] = useState<StudioMode>("learning");
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -252,6 +262,45 @@ export const KapsGermanStudio: React.FC<Props> = ({
     return () => window.clearTimeout(t);
   }, [screen, activeSession]);
 
+  // Reset stale preview when core topic parameters change
+  useEffect(() => {
+    setTopicPreview(null);
+    setSelectedSubtopicIds([]);
+  }, [topicPrompt, cefrLevel, topicScope]);
+
+  const handlePreviewTopic = async () => {
+    const trimmed = topicPrompt.trim();
+    if (trimmed.length < 2 || previewLoading) return;
+    setPreviewLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await studioApi.previewTopic({
+        cefrLevel,
+        topicPrompt: trimmed,
+        topicScope,
+        mode,
+        focusAreas: focusAreas.length > 0 ? focusAreas : undefined,
+        excludedTypes: excludedTypes.length > 0 ? excludedTypes : undefined,
+      });
+      setTopicPreview(res);
+      setSelectedSubtopicIds(res.plan.subtopics.map((st) => st.id));
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Konu önizlemesi alınamadı.");
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const togglePreviewSubtopic = (id: string) => {
+    setSelectedSubtopicIds((prev) => {
+      if (prev.includes(id)) {
+        // Keep at least one subtopic selected
+        return prev.length > 1 ? prev.filter((x) => x !== id) : prev;
+      }
+      return [...prev, id];
+    });
+  };
+
   const handleStartCreation = async (overrideConfig?: Partial<StudioConfigInput>) => {
     if (creating) return;
     const finalTopic = (overrideConfig?.topicPrompt ?? topicPrompt).trim();
@@ -263,11 +312,19 @@ export const KapsGermanStudio: React.FC<Props> = ({
     setCreating(true);
     setErrorMsg(null);
     try {
+      const hasCustomSubtopics =
+        !overrideConfig?.topicPrompt &&
+        topicPreview !== null &&
+        selectedSubtopicIds.length > 0 &&
+        selectedSubtopicIds.length < topicPreview.plan.subtopics.length;
+
       const payload: StudioConfigInput = {
         cefrLevel: overrideConfig?.cefrLevel ?? cefrLevel,
         topicPrompt: finalTopic,
         lengthPreset: overrideConfig?.lengthPreset ?? lengthPreset,
         mode: overrideConfig?.mode ?? mode,
+        topicScope: overrideConfig?.topicScope ?? topicScope,
+        selectedSubtopicIds: hasCustomSubtopics ? selectedSubtopicIds : undefined,
         focusAreas: focusAreas.length > 0 ? focusAreas : undefined,
         includeMiniLesson,
         includeNewVocab,
@@ -488,10 +545,23 @@ export const KapsGermanStudio: React.FC<Props> = ({
             {activeSession.topicPlan.summaryTr}
           </p>
 
+          {activeSession.topicPlan.combinedRelationshipTr && (
+            <div className="mt-3 rounded-xl border border-[var(--kg-border)] bg-[var(--kg-blue-soft)]/45 px-3.5 py-2.5 text-xs font-semibold text-[var(--kg-blue-ink)]">
+              {activeSession.topicPlan.combinedRelationshipTr}
+            </div>
+          )}
+
           {activeSession.topicPlan.subtopics.length > 0 && (
             <div className="mt-4 space-y-1.5 border-t border-[var(--kg-border)] pt-4">
-              <div className="text-xs font-bold uppercase tracking-wide text-[var(--kg-ink-muted)]">
-                Kapsanan Alt Konular
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold uppercase tracking-wide text-[var(--kg-ink-muted)]">
+                  Bu alıştırmada çalışacağın konular
+                </div>
+                {activeSession.topicPlan.visualSuitability?.suitable && (
+                  <span className="rounded-md border border-[var(--kg-border)] bg-[var(--kg-surface-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--kg-blue-ink)]">
+                    Görsel sorular aktif
+                  </span>
+                )}
               </div>
               <ul className="space-y-1 text-sm text-[var(--kg-ink)]">
                 {activeSession.topicPlan.subtopics.map((st) => (
@@ -781,6 +851,115 @@ export const KapsGermanStudio: React.FC<Props> = ({
                 </button>
               ))}
             </div>
+
+            {/* Topic Scope Selector & Optional Focus Preview */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="inline-flex rounded-xl border border-[var(--kg-border)] bg-[var(--kg-surface-soft)] p-1">
+                <button
+                  type="button"
+                  onClick={() => setTopicScope("related_subtopics")}
+                  className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold transition ${
+                    topicScope === "related_subtopics"
+                      ? "bg-[var(--kg-surface)] text-[var(--kg-blue-ink)] shadow-sm"
+                      : "text-[var(--kg-ink-muted)] hover:text-[var(--kg-ink)]"
+                  }`}
+                >
+                  İlgili Alt Konular Dahil
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTopicScope("strict")}
+                  className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold transition ${
+                    topicScope === "strict"
+                      ? "bg-[var(--kg-surface)] text-[var(--kg-blue-ink)] shadow-sm"
+                      : "text-[var(--kg-ink-muted)] hover:text-[var(--kg-ink)]"
+                  }`}
+                >
+                  Sadece Bu Konu
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={previewLoading || topicPrompt.trim().length < 2}
+                onClick={() => void handlePreviewTopic()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--kg-border)] bg-[var(--kg-surface)] px-3 text-xs font-semibold text-[var(--kg-blue-ink)] transition hover:border-[var(--kg-blue)] disabled:opacity-45"
+              >
+                {previewLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Target className="h-3.5 w-3.5" />
+                )}
+                Konu Odağını Önizle
+              </button>
+            </div>
+
+            {topicPreview && (
+              <div className="rounded-xl border border-[var(--kg-blue)]/40 bg-[var(--kg-surface-soft)] p-4 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wide text-[var(--kg-blue-ink)]">
+                      Bu alıştırmada çalışacağın konular
+                    </div>
+                    <div className="mt-0.5 text-sm font-bold text-[var(--kg-ink)]">
+                      {topicPreview.plan.titleTr}{" "}
+                      <span className="font-normal text-[var(--kg-ink-muted)]">
+                        ({topicPreview.plan.titleDe})
+                      </span>
+                    </div>
+                  </div>
+                  {topicPreview.visualEnabled && (
+                    <span className="rounded-lg border border-[var(--kg-border)] bg-[var(--kg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--kg-blue-ink)]">
+                      Görsel sorular aktif
+                    </span>
+                  )}
+                </div>
+
+                {topicPreview.plan.combinedRelationshipTr && (
+                  <p className="text-xs font-medium text-[var(--kg-ink)]">
+                    {topicPreview.plan.combinedRelationshipTr}
+                  </p>
+                )}
+
+                {topicPreview.plan.subtopics.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-[var(--kg-ink-muted)]">
+                      Alt konular (istediğini açıp kapatabilirsin):
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {topicPreview.plan.subtopics.map((st) => {
+                        const checked = selectedSubtopicIds.includes(st.id);
+                        return (
+                          <label
+                            key={st.id}
+                            className={`flex min-h-[38px] cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                              checked
+                                ? "border-[var(--kg-blue)]/60 bg-[var(--kg-surface)] text-[var(--kg-ink)]"
+                                : "border-[var(--kg-border)] bg-transparent text-[var(--kg-ink-muted)] opacity-70"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => togglePreviewSubtopic(st.id)}
+                              className="h-3.5 w-3.5 accent-[var(--kg-blue)]"
+                            />
+                            <span className="truncate">{st.titleTr}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {topicPreview.plannedExerciseTypes.length > 0 && (
+                  <div className="text-[11px] text-[var(--kg-ink-muted)]">
+                    <strong className="text-[var(--kg-ink)]">Soru türleri: </strong>
+                    {topicPreview.plannedExerciseTypes.map((t) => t.labelTr).join(" · ")}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Step 3: Session Length */}
