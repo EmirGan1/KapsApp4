@@ -671,7 +671,7 @@ export async function recordStudioAttemptAndApplyMastery(
         // Keep legacy german_memory JSON synchronized with KapsGerman spaced repetition
         const nextMemory = masteryToMemory({
           wordId: item.vocabId,
-          cefrLevel: item.cefrLevel,
+          cefrLevel: item.cefrLevel === "C2" ? "C1" : item.cefrLevel,
           consecutiveCorrect: nextStreak,
           totalCorrect: nextCorrect,
           totalIncorrect: nextIncorrect,

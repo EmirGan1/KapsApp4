@@ -61,7 +61,7 @@ try {
         await check();
         await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
         await check();
-        await shortDvh.evaluate(e => e.remove());
+        await shortDvh.evaluate(e => (e as Element).remove());
       }
       // iOS may keep stale JS viewport dimensions while CSS 100dvh is full size.
       // This is a measurement simulation, not physical iOS/PWA verification.

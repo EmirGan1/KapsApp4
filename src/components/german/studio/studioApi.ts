@@ -1,4 +1,4 @@
-import { germanRequest } from "../api";
+import { getApiUrl, getAuthHeaders } from "../../../utils/api";
 import type {
   StudioAnswerFeedback,
   StudioCefrLevel,
@@ -13,42 +13,93 @@ import type {
   StudioTopicProgressSummary,
 } from "../../../shared/germanStudio";
 
+async function studioFetch<T = any>(
+  path: string,
+  options?: {
+    method?: "GET" | "POST" | "PATCH" | "DELETE";
+    body?: unknown;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  },
+): Promise<T> {
+  const method = options?.method ?? (options?.body !== undefined ? "POST" : "GET");
+  const timeoutSignal = AbortSignal.timeout(options?.timeoutMs ?? 45000);
+  const signal = options?.signal
+    ? AbortSignal.any([options.signal, timeoutSignal])
+    : timeoutSignal;
+
+  const hasBody = options?.body !== undefined;
+  const headers = getAuthHeaders(hasBody ? { "Content-Type": "application/json" } : undefined);
+
+  let response: Response;
+  try {
+    response = await fetch(getApiUrl(`/api/kaps-german${path}`), {
+      method,
+      headers,
+      body: hasBody ? JSON.stringify(options!.body) : undefined,
+      cache: "no-store",
+      signal,
+    });
+  } catch (err: any) {
+    if (err?.name === "AbortError") throw err;
+    if (err?.name === "TimeoutError") {
+      throw new Error("İstek zaman aşımına uğradı. Alıştırma arka planda devam ediyorsa birazdan Alıştırmalarım bölümünde görünecektir.");
+    }
+    throw new Error("Sunucuya bağlanılamadı. Lütfen internet bağlantını kontrol edip tekrar dene.");
+  }
+
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    throw new Error(
+      payload?.error ??
+        (response.status === 403
+          ? "Kaps German modülüne erişim iznin bulunmuyor."
+          : "İşlem tamamlanamadı. Lütfen tekrar dene."),
+    );
+  }
+
+  return response.json();
+}
+
 export const studioApi = {
-  getHub: () => germanRequest<StudioHubResponse>("/studio/hub"),
+  getHub: () => studioFetch<StudioHubResponse>("/studio/hub"),
 
   getLibrary: (params?: { search?: string; level?: StudioCefrLevel | "all" }) => {
     const qs = new URLSearchParams();
     if (params?.search) qs.set("search", params.search);
     if (params?.level && params.level !== "all") qs.set("level", params.level);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return germanRequest<{ items: StudioSavedExerciseSummary[] }>(`/studio/library${suffix}`);
+    return studioFetch<{ items: StudioSavedExerciseSummary[] }>(`/studio/library${suffix}`);
   },
 
   startJob: (config: StudioConfigInput) =>
-    germanRequest<StudioJobProgress>("/studio/jobs", {
+    studioFetch<StudioJobProgress>("/studio/jobs", {
       method: "POST",
-      body: JSON.stringify(config),
+      body: config,
     }),
 
   getJob: (jobId: string) =>
-    germanRequest<StudioJobProgress>(`/studio/jobs/${encodeURIComponent(jobId)}`),
+    studioFetch<StudioJobProgress>(`/studio/jobs/${encodeURIComponent(jobId)}`),
 
   cancelJob: (jobId: string) =>
-    germanRequest<StudioJobProgress>(`/studio/jobs/${encodeURIComponent(jobId)}/cancel`, {
+    studioFetch<StudioJobProgress>(`/studio/jobs/${encodeURIComponent(jobId)}/cancel`, {
       method: "POST",
+      body: {},
     }),
 
   retryJob: (jobId: string) =>
-    germanRequest<StudioJobProgress>(`/studio/jobs/${encodeURIComponent(jobId)}/retry`, {
+    studioFetch<StudioJobProgress>(`/studio/jobs/${encodeURIComponent(jobId)}/retry`, {
       method: "POST",
+      body: {},
     }),
 
   getSession: (sessionId: string) =>
-    germanRequest<StudioSessionDetail>(`/studio/sessions/${encodeURIComponent(sessionId)}`),
+    studioFetch<StudioSessionDetail>(`/studio/sessions/${encodeURIComponent(sessionId)}`),
 
   markMiniLessonComplete: (sessionId: string) =>
-    germanRequest<{ ok: boolean }>(`/studio/sessions/${encodeURIComponent(sessionId)}/mini-lesson-complete`, {
+    studioFetch<{ ok: boolean }>(`/studio/sessions/${encodeURIComponent(sessionId)}/mini-lesson-complete`, {
       method: "POST",
+      body: {},
     }),
 
   submitAnswer: (
@@ -61,7 +112,7 @@ export const studioApi = {
       nextIndex?: number;
     },
   ) =>
-    germanRequest<{
+    studioFetch<{
       ok: boolean;
       questionId: string;
       examModeHidden: boolean;
@@ -71,74 +122,77 @@ export const studioApi = {
       totalQuestions: number;
     }>(`/studio/sessions/${encodeURIComponent(sessionId)}/answer`, {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: payload,
     }),
 
   retryPendingEvaluation: (sessionId: string, questionId: string) =>
-    germanRequest<{ ok: boolean; feedback: StudioAnswerFeedback }>(
+    studioFetch<{ ok: boolean; feedback: StudioAnswerFeedback }>(
       `/studio/sessions/${encodeURIComponent(sessionId)}/retry-evaluation`,
       {
         method: "POST",
-        body: JSON.stringify({ questionId }),
+        body: { questionId },
       },
     ),
 
   pauseSession: (sessionId: string, currentIndex?: number) =>
-    germanRequest<{ ok: boolean }>(`/studio/sessions/${encodeURIComponent(sessionId)}/pause`, {
+    studioFetch<{ ok: boolean }>(`/studio/sessions/${encodeURIComponent(sessionId)}/pause`, {
       method: "POST",
-      body: JSON.stringify({ currentIndex }),
+      body: { currentIndex },
     }),
 
   completeSession: (sessionId: string) =>
-    germanRequest<StudioSessionDetail>(`/studio/sessions/${encodeURIComponent(sessionId)}/complete`, {
+    studioFetch<StudioSessionDetail>(`/studio/sessions/${encodeURIComponent(sessionId)}/complete`, {
       method: "POST",
+      body: {},
     }),
 
   extendAdaptiveSession: (sessionId: string) =>
-    germanRequest<StudioSessionDetail>(`/studio/sessions/${encodeURIComponent(sessionId)}/extend`, {
+    studioFetch<StudioSessionDetail>(`/studio/sessions/${encodeURIComponent(sessionId)}/extend`, {
       method: "POST",
+      body: {},
     }),
 
   startFollowUp: (sessionId: string, kind: StudioFollowUpKind) =>
-    germanRequest<StudioJobProgress>(`/studio/sessions/${encodeURIComponent(sessionId)}/followup`, {
+    studioFetch<StudioJobProgress>(`/studio/sessions/${encodeURIComponent(sessionId)}/followup`, {
       method: "POST",
-      body: JSON.stringify({ kind }),
+      body: { kind },
     }),
 
   explainQuestion: (sessionId: string, questionId: string) =>
-    germanRequest<StudioExplainResponse>(`/studio/sessions/${encodeURIComponent(sessionId)}/explain`, {
+    studioFetch<StudioExplainResponse>(`/studio/sessions/${encodeURIComponent(sessionId)}/explain`, {
       method: "POST",
-      body: JSON.stringify({ questionId }),
+      body: { questionId },
     }),
 
   reportQuestion: (sessionId: string, payload: { questionId: string; reason: string; comment?: string }) =>
-    germanRequest<{ ok: boolean; reportId: string; messageTr: string }>(
+    studioFetch<{ ok: boolean; reportId: string; messageTr: string }>(
       `/studio/sessions/${encodeURIComponent(sessionId)}/report`,
       {
         method: "POST",
-        body: JSON.stringify(payload),
+        body: payload,
       },
     ),
 
   renameSession: (sessionId: string, titleTr: string) =>
-    germanRequest<{ ok: boolean; titleTr: string }>(`/studio/sessions/${encodeURIComponent(sessionId)}`, {
+    studioFetch<{ ok: boolean; titleTr: string }>(`/studio/sessions/${encodeURIComponent(sessionId)}`, {
       method: "PATCH",
-      body: JSON.stringify({ titleTr }),
+      body: { titleTr },
     }),
 
   deleteSession: (sessionId: string) =>
-    germanRequest<{ ok: boolean }>(`/studio/sessions/${encodeURIComponent(sessionId)}`, {
+    studioFetch<{ ok: boolean }>(`/studio/sessions/${encodeURIComponent(sessionId)}`, {
       method: "DELETE",
     }),
 
   saveVocabToPersonal: (vocabId: string) =>
-    germanRequest<{ ok: boolean; personalVocabId: string; alreadySaved: boolean; de: string; tr: string }>(
+    studioFetch<{ ok: boolean; personalVocabId: string; alreadySaved: boolean; de: string; tr: string }>(
       `/studio/vocab/${encodeURIComponent(vocabId)}/save-personal`,
       {
         method: "POST",
+        body: {},
       },
     ),
 
   getTopicProgress: (topicId: string) =>
-    germanRequest<StudioTopicProgressSummary>(`/studio/topics/${encodeURIComponent(topicId)}/progress`),
+    studioFetch<StudioTopicProgressSummary>(`/studio/topics/${encodeURIComponent(topicId)}/progress`),
 };
