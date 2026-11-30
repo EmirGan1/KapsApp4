@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { Socket } from "socket.io-client";
 import { ArrowRight, Gift, Lock, Sparkles, Trophy } from "lucide-react";
-import { getApiUrl } from "../utils/api";
+import { getApiUrl, getAuthHeaders } from "../utils/api";
 import {
   NEW_YEAR_DRAW_PARTICIPANTS,
   NewYearDrawPublicState,
@@ -21,10 +21,10 @@ export default function NewYearDrawHomeCard({
 
   const fetchDrawSummary = useCallback(async () => {
     try {
-      const token = localStorage.getItem("kapsapp_token");
-      if (!token) return;
+      const headers = getAuthHeaders();
+      if (!headers.has("Authorization")) return;
       const res = await fetch(getApiUrl("/api/new-year-draw/state"), {
-        headers: { Authorization: `Bearer ${token}` },
+        headers,
       });
       if (!res.ok) return;
       const data = (await res.json()) as NewYearDrawPublicState;

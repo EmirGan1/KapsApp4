@@ -8,6 +8,7 @@ import express from "express";
 import { Server as SocketIOServer } from "socket.io";
 import { io as createSocketClient, Socket as ClientSocket } from "socket.io-client";
 import { createClient, Client } from "@libsql/client";
+import { getAuthHeaders } from "../src/utils/api";
 import {
   NEW_YEAR_DRAW_KEY,
   NEW_YEAR_DRAW_PARTICIPANTS,
@@ -176,6 +177,53 @@ async function apiFetch(
   const json = await res.json().catch(() => ({}));
   return { status: res.status, json, headers: res.headers };
 }
+
+test("Draw API accepts the app's login headers and rejects unrelated or missing tokens", async () => {
+  const h = await createTestHarness();
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const stored = new Map<string, string>([["kapsapp_token", "unrelated-stale-token"]]);
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: (key: string) => stored.get(key) ?? null },
+  });
+  try {
+    for (const key of ["lan_token", "token", "auth_token"]) {
+      stored.set(key, h.emirgan.token);
+      const headers = getAuthHeaders({ "Content-Type": "application/json" });
+      const state = await fetch(`${h.baseUrl}/api/new-year-draw/state`, { headers });
+      assert.equal(state.status, 200, `${key} must authenticate the draw page and home card`);
+      assert.equal((await state.json()).viewer.canManageParticipants, true);
+      stored.delete(key);
+    }
+
+    // Read storage for every request: an account change must not retain admin access.
+    stored.set("lan_token", h.regularUsers[0].token);
+    const denied = await fetch(`${h.baseUrl}/api/new-year-draw/users`, { headers: getAuthHeaders() });
+    assert.equal(denied.status, 403);
+    stored.set("lan_token", h.emirgan.token);
+    const allowed = await fetch(`${h.baseUrl}/api/new-year-draw/users`, { headers: getAuthHeaders() });
+    assert.equal(allowed.status, 200);
+
+    // The shared header builder must preserve JSON bodies on authenticated writes.
+    const initial = await apiFetch(h.baseUrl, "/api/new-year-draw/state", h.emirgan.token);
+    const assigned = await fetch(`${h.baseUrl}/api/new-year-draw/assign`, {
+      method: "POST",
+      headers: getAuthHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ participantId: initial.json.participants[0].id, userId: h.regularUsers[0].id }),
+    });
+    assert.equal(assigned.status, 200);
+    assert.equal((await assigned.json()).assignedCount, 1);
+
+    stored.delete("lan_token");
+    const missing = await fetch(`${h.baseUrl}/api/new-year-draw/state`, { headers: getAuthHeaders() });
+    assert.equal(missing.status, 401, "An unrelated kapsapp_token must not authorize a request");
+  } finally {
+    if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+    await h.close();
+    fs.rmSync(h.tempDir, { recursive: true, force: true });
+  }
+});
 
 test("Cryptographic reciprocal pairing produces 12 unique random non-self pairs across 250 runs", () => {
   const ids = Array.from({ length: 24 }, (_, i) => i + 1);

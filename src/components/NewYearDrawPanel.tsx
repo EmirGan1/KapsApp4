@@ -26,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import Avatar from "./Avatar";
-import { getApiUrl } from "../utils/api";
+import { getApiUrl, getAuthHeaders } from "../utils/api";
 import {
   NewYearDrawAssignableUser,
   NewYearDrawParticipantPublic,
@@ -84,14 +84,6 @@ const SNOWFLAKES: readonly SnowflakeSpec[] = Array.from({ length: 24 }, (_, idx)
 /** Constant placeholder glyphs so every concealed box has identical geometry and width */
 const CONCEALED_MASK_TEXT = "••••••••••••";
 
-function getAuthHeaders(): HeadersInit {
-  const token = localStorage.getItem("kapsapp_token");
-  return {
-    "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
-
 function normalizeTr(value: string): string {
   return value.toLocaleLowerCase("tr-TR").trim();
 }
@@ -144,7 +136,7 @@ export default function NewYearDrawPanel({
     if (showSpinner) setLoading(true);
     try {
       const res = await fetch(getApiUrl("/api/new-year-draw/state"), {
-        headers: getAuthHeaders(),
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
         cache: "no-store",
       });
       const data = await res.json().catch(() => ({}));
@@ -168,7 +160,7 @@ export default function NewYearDrawPanel({
     setUsersLoading(true);
     try {
       const res = await fetch(getApiUrl("/api/new-year-draw/users"), {
-        headers: getAuthHeaders(),
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
         cache: "no-store",
       });
       const data = await res.json().catch(() => ({}));
@@ -433,7 +425,7 @@ export default function NewYearDrawPanel({
     try {
       const res = await fetch(getApiUrl("/api/new-year-draw/start"), {
         method: "POST",
-        headers: getAuthHeaders(),
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -468,7 +460,7 @@ export default function NewYearDrawPanel({
     try {
       const res = await fetch(getApiUrl("/api/new-year-draw/demo/start"), {
         method: "POST",
-        headers: getAuthHeaders(),
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -505,7 +497,7 @@ export default function NewYearDrawPanel({
     try {
       await fetch(getApiUrl("/api/new-year-draw/demo/reset"), {
         method: "POST",
-        headers: getAuthHeaders(),
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
       });
     } catch {
       // Safe to ignore reset network failure; demo is strictly ephemeral
@@ -523,7 +515,7 @@ export default function NewYearDrawPanel({
         : "/api/new-year-draw/reveal";
       const res = await fetch(getApiUrl(endpoint), {
         method: "POST",
-        headers: getAuthHeaders(),
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ participantId }),
       });
       const data = await res.json().catch(() => ({}));
@@ -558,7 +550,7 @@ export default function NewYearDrawPanel({
     try {
       const res = await fetch(getApiUrl("/api/new-year-draw/assign"), {
         method: "POST",
-        headers: getAuthHeaders(),
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ participantId, userId: assignedUserId }),
       });
       const data = await res.json().catch(() => ({}));
