@@ -124,7 +124,7 @@ export default function NewYearDrawHomeCard({
                 ? "Resmi kura tamamlandı. Kendi adının altındaki gizli kutuya dokunarak yılbaşı eşini yalnızca sen görüntüle."
                 : status === "drawing"
                 ? "Canlı kura töreni şu anda gerçekleşiyor. Sahneye geçerek sıralı eşleşme törenini anlık izle."
-                : "Canlı kura gecesinde 24 katılımcı rastgele 12 gizli çifte ayrılıyor. Sonucunu kura bitiminde yalnızca kendi hesabınla aç."}
+                : "Canlı kura gecesinde Katılımcılara kendileri dışında rastgele bir hediye alıcısı atanıyor. Sonucunu kura bitiminde yalnızca kendi hesabınla aç."}
             </p>
           </div>
 
@@ -134,7 +134,7 @@ export default function NewYearDrawHomeCard({
               {participantCount} Katılımcı
             </span>
             <span aria-hidden="true" className="text-slate-600">·</span>
-            <span>{Math.floor(participantCount / 2)} Gizli Eşleşme</span>
+            <span>{participantCount} Gizli Hediye Ataması</span>
             <span aria-hidden="true" className="text-slate-600">·</span>
             <span className="inline-flex items-center gap-1 text-slate-300">
               <Lock size={12} className="text-sky-300/90" />

@@ -647,6 +647,7 @@ export default function App() {
       try { const metadata = typeof notif.metadata === 'string' ? JSON.parse(notif.metadata) : notif.metadata; if (metadata?.kind && metadata?.target) window.dispatchEvent(new CustomEvent('open-mention', {detail:metadata})); } catch {}
       return;
     }
+    if (notif.type === "new_year_draw_result") { handleTabChange("new-year-draw"); return; }
     const postTarget = notificationPostPath(notif);
     if (postTarget) { setActiveSubject(null); setActiveTab('feed'); navigate(postTarget); return; }
     const senderId = notif.senderId || notif.sender_id;
@@ -817,12 +818,13 @@ export default function App() {
           else if (notif.type === "follow") title = "Yeni Takipçi";
           else if (notif.type === "friend_request") title = "Arkadaşlık İsteği";
           else if (notif.type === "friend_accept") title = "İstek Kabul Edildi";
+          else if (notif.type === "new_year_draw_result") title = "Yılbaşı Çekilişi";
           else if (notif.type === AI_CHECKER_RESULT_NOTIFICATION) title = "AI Dedektörü";
 
           if (!isDemoSession && notif.type !== "new_message" && notif.type !== "dm" &&
               notif.type !== AI_CHECKER_RESULT_NOTIFICATION &&
               !((notif.type === "new_group_message" || notif.type === "mention") && hasDevicePush())) {
-            void showDeviceNotification(title, notif.content, notif.id, false, undefined, false, notificationPostPath(notif) || "/");
+            void showDeviceNotification(title, notif.content, notif.id, false, undefined, false, notif.type === "new_year_draw_result" ? "/yilbasi-cekilisi" : notificationPostPath(notif) || "/");
           }
 
           const colonIdx = notif.content.indexOf(":");

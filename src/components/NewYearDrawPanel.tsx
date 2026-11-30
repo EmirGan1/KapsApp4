@@ -82,7 +82,7 @@ const SNOWFLAKES: readonly SnowflakeSpec[] = Array.from({ length: 24 }, (_, idx)
 });
 
 /** Constant placeholder glyphs so every concealed box has identical geometry and width */
-const CONCEALED_MASK_TEXT = "••••••••••••";
+const CONCEALED_MASK_TEXT = "İSİM SOYİSİM";
 
 function normalizeTr(value: string): string {
   return value.toLocaleLowerCase("tr-TR").trim();
@@ -128,6 +128,8 @@ export default function NewYearDrawPanel({
   const [manageSearch, setManageSearch] = useState<string>("");
   const [savingParticipantId, setSavingParticipantId] = useState<number | null>(null);
   const [openSelectorForId, setOpenSelectorForId] = useState<number | null>(null);
+  const [newParticipantUserId, setNewParticipantUserId] = useState("");
+  const [rosterSaving, setRosterSaving] = useState(false);
   const [selectorQuery, setSelectorQuery] = useState<string>("");
 
   const isDemoMode = demoSession !== null;
@@ -576,10 +578,26 @@ export default function NewYearDrawPanel({
   };
 
   // Filtered management list
+  const changeRoster = async (participantId?: number, included?: boolean) => {
+    setRosterSaving(true);
+    try {
+      const response = await fetch(getApiUrl(participantId === undefined
+        ? "/api/new-year-draw/participants" : `/api/new-year-draw/participants/${participantId}`), {
+        method: participantId === undefined ? "POST" : "PATCH",
+        headers: getAuthHeaders({"Content-Type":"application/json"}),
+        body: JSON.stringify(participantId === undefined ? {userId:Number(newParticipantUserId)} : {included}),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Katılımcı güncellenemedi.");
+      setDrawState(data); setNewParticipantUserId(""); await fetchAssignableUsers();
+    } catch (error) { setErrorMessage(error instanceof Error ? error.message : "Katılımcı güncellenemedi."); }
+    finally { setRosterSaving(false); }
+  };
+
   const managedParticipants: NewYearDrawParticipantPublic[] = useMemo(() => {
     if (!drawState) return [];
     const query = normalizeTr(manageSearch);
-    return [...drawState.participants]
+    return [...(drawState.managementParticipants ?? drawState.participants)]
       .sort((a, b) => a.fullName.localeCompare(b.fullName, "tr-TR"))
       .filter((p) => {
         if (manageFilter === "assigned" && !p.isAssigned) return false;
@@ -843,9 +861,9 @@ export default function NewYearDrawPanel({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-slate-300 tabular-nums">
               <span className="font-bold text-amber-300">{statusText}</span>
               <span aria-hidden="true" className="text-slate-600">·</span>
-              <span>{visibleParticipants.length || 24} Katılımcı</span>
+              <span>{visibleParticipants.length} Katılımcı</span>
               <span aria-hidden="true" className="text-slate-600">·</span>
-              <span>{Math.floor((visibleParticipants.length || 24) / 2)} Karşılıklı Eşleşme</span>
+              <span>{visibleParticipants.length} Gizli Hediye Ataması</span>
               {!isDemoMode && drawState && (
                 <>
                   <span aria-hidden="true" className="text-slate-600">·</span>
@@ -863,7 +881,7 @@ export default function NewYearDrawPanel({
                   : "Deneme çekilişi sıralı olarak ilerliyor..."
                 : effectiveStatus === "waiting"
                 ? canStartOfficial && drawState && !drawState.allAssigned
-                  ? `Resmi çekilişi başlatmadan önce tüm 24 katılımcının KapsApp hesabı eşleştirilmelidir (${drawState.assignedCount}/24 tamamlandı).`
+                  ? `Resmi çekilişi başlatmadan önce dahil edilen tüm katılımcıların hesabı eşleştirilmelidir (${drawState.assignedCount}/${drawState.participantCount} tamamlandı).`
                   : "Yetkili yönetici kura törenini başlattığında geri sayım tüm bağlı cihazlarda aynı anda başlayacaktır."
                 : effectiveStatus === "drawing"
                 ? "Kura töreni canlı olarak ilerliyor. Her katılımcının altındaki gizli sonuç kutusu sırayla mühürleniyor."
@@ -908,7 +926,7 @@ export default function NewYearDrawPanel({
                 <p className="text-xs text-slate-300">
                   {drawState.assignmentsLocked
                     ? "Resmi çekiliş tamamlandığı için hesap eşleştirmeleri kalıcı olarak kilitlenmiştir."
-                    : "Her katılımcıyı benzersiz bir KapsApp kullanıcı hesabına bağlayın. Tüm 24 kişi atanmadan resmi çekiliş başlatılamaz."}
+                    : "Her katılımcıyı benzersiz bir KapsApp kullanıcı hesabına bağlayın. Dahil edilen herkes atanmadan resmi çekiliş başlatılamaz."}
                 </p>
               </div>
               <button
@@ -921,11 +939,23 @@ export default function NewYearDrawPanel({
               </button>
             </div>
 
+            {!drawState.assignmentsLocked && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                <select aria-label="Çekilişe eklenecek hesap" value={newParticipantUserId}
+                  onChange={e => setNewParticipantUserId(e.target.value)}
+                  className="min-h-[44px] flex-1 rounded-xl bg-[#040a18] border border-white/20 px-3 text-white">
+                  <option value="">KapsApp hesabı seç...</option>
+                  {assignableUsers.filter(u => u.assignedParticipantId === null).map(u => <option key={u.id} value={u.id}>@{u.username}</option>)}
+                </select>
+                <button type="button" disabled={!newParticipantUserId || rosterSaving}
+                  onClick={() => changeRoster()} className="rounded-xl bg-amber-300 px-4 py-2 font-bold text-slate-950 disabled:opacity-40">Çekilişe Ekle</button>
+              </div>
+            )}
             {/* Filter & Search Bar */}
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
-                  { id: "all" as const, label: `Tümü (${drawState.participantCount})` },
+                  { id: "all" as const, label: `Tümü (${(drawState.managementParticipants ?? drawState.participants).length})` },
                   {
                     id: "unassigned" as const,
                     label: `Atanmamış (${drawState.participantCount - drawState.assignedCount})`,
@@ -985,6 +1015,7 @@ export default function NewYearDrawPanel({
                       <div className="min-w-0">
                         <div className="truncate text-sm font-bold text-white">
                           {participant.fullName}
+                          {participant.included === false && <span className="ml-2 text-xs text-rose-300">Çekiliş dışında</span>}
                         </div>
                         <div className="mt-0.5 flex items-center gap-1.5 text-xs">
                           {participant.isAssigned ? (
@@ -1001,7 +1032,12 @@ export default function NewYearDrawPanel({
                       </div>
 
                       {!drawState.assignmentsLocked && (
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <button type="button" disabled={rosterSaving || isSaving}
+                            onClick={() => changeRoster(participant.id, participant.included === false)}
+                            className="min-h-[38px] rounded-lg border border-amber-300/40 px-2 text-xs text-amber-200 disabled:opacity-40">
+                            {participant.included === false ? "Çekilişe Dahil Et" : "Çekilişten Çıkar"}
+                          </button>
                           <button
                             type="button"
                             disabled={isSaving}
@@ -1151,8 +1187,7 @@ export default function NewYearDrawPanel({
                     </span>
                   </div>
                   <p className="max-w-md text-sm text-slate-300">
-                    24 katılımcı için 12 benzersiz karşılıklı eşleşme kriptografik rastgelelikle
-                    hazırlandı.
+                    Her katılımcı için kendisi dışında rastgele bir hediye alıcısı belirlendi.
                   </p>
                 </div>
               </div>
@@ -1222,6 +1257,7 @@ export default function NewYearDrawPanel({
                         ) : (
                           <Eye size={14} className="shrink-0" />
                         )}
+                        <span aria-hidden="true" className="absolute w-36 select-none text-center font-mono tracking-widest blur-[7px] opacity-40">{CONCEALED_MASK_TEXT}</span>
                         <span className="relative z-10 truncate">
                           {isDemoMode ? "Deneme Eşini Gör" : "Eşini Gör"}
                         </span>
@@ -1240,15 +1276,13 @@ export default function NewYearDrawPanel({
                             <Lock size={13} className="shrink-0 text-amber-300/80" />
                             <span
                               aria-hidden="true"
-                              className="select-none font-mono text-xs tracking-[0.22em] text-amber-100/75 blur-[3.5px]"
+                              className="select-none font-mono text-xs inline-block w-36 text-center tracking-[0.22em] text-amber-100/75 blur-[7px]"
                             >
                               {CONCEALED_MASK_TEXT}
                             </span>
                           </>
                         ) : (
-                          <span className="text-[11px] font-medium text-slate-500">
-                            Kura Bekleniyor
-                          </span>
+                          <span className="text-[11px] font-medium text-slate-500">Kura Bekleniyor</span>
                         )}
                       </div>
                     )}
@@ -1278,8 +1312,8 @@ export default function NewYearDrawPanel({
             </h2>
             <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
               Bu işlem <strong className="text-white">tek seferliktir</strong> ve geri alınamaz.
-              Tüm bağlı kullanıcılarda 3 saniyelik geri sayım aynı anda başlar, 24 katılımcı için 12
-              gizli karşılıklı eşleşme kalıcı olarak kaydedilir ve katılımcı atamaları kilitlenir.
+              Tüm bağlı kullanıcılarda 3 saniyelik geri sayım aynı anda başlar, dahil edilen tüm katılımcılar için
+              gizli hediye atamaları kalıcı olarak kaydedilir ve katılımcı atamaları kilitlenir.
             </p>
 
             <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">

@@ -41,7 +41,14 @@ export const NEW_YEAR_DRAW_TIMING = {
 
 export type NewYearDrawStatus = "waiting" | "drawing" | "completed";
 
+export function getNewYearDrawTiming(count: number) {
+  return { countdownMs: NEW_YEAR_DRAW_TIMING.countdownMs,
+    stepIntervalMs: NEW_YEAR_DRAW_TIMING.stepIntervalMs,
+    totalDurationMs: NEW_YEAR_DRAW_TIMING.countdownMs + count * NEW_YEAR_DRAW_TIMING.stepIntervalMs + NEW_YEAR_DRAW_TIMING.completionBufferMs };
+}
+
 export interface NewYearDrawParticipantPublic {
+  included?: boolean;
   id: number;
   fullName: string;
   displayOrder: number;
@@ -84,6 +91,7 @@ export interface NewYearDrawPublicState {
     totalDurationMs: number;
   };
   participants: NewYearDrawParticipantPublic[];
+  managementParticipants?: NewYearDrawParticipantPublic[];
   viewer: NewYearDrawViewerInfo;
 }
 

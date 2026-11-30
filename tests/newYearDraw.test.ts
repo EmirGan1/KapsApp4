@@ -16,7 +16,7 @@ import {
   NewYearDrawRevealResult,
 } from "../src/shared/newYearDraw";
 import {
-  generateCryptographicReciprocalPairs,
+  generateCryptographicAssignments,
   initNewYearDrawTables,
   registerNewYearDrawRoutes,
 } from "../src/server/newYearDraw";
@@ -110,6 +110,7 @@ async function createTestHarness(existingDbPath?: string): Promise<TestHarness> 
     }));
   }
 
+  await client.execute(`CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,type TEXT,content TEXT,read INTEGER DEFAULT 0,created_at TEXT)`);
   await initNewYearDrawTables(client);
 
   const app = express();
@@ -117,6 +118,10 @@ async function createTestHarness(existingDbPath?: string): Promise<TestHarness> 
   const server = http.createServer(app);
   const io = new SocketIOServer(server, { cors: { origin: "*" } });
 
+  io.on("connection", socket => {
+    const user = users.find(u => u.token === socket.handshake.auth.token);
+    if (user) socket.join(`dm-user:${user.id}`);
+  });
   registerNewYearDrawRoutes(app, client, io);
 
   await new Promise<void>((resolve) => {
@@ -225,42 +230,24 @@ test("Draw API accepts the app's login headers and rejects unrelated or missing 
   }
 });
 
-test("Cryptographic reciprocal pairing produces 12 unique random non-self pairs across 250 runs", () => {
-  const ids = Array.from({ length: 24 }, (_, i) => i + 1);
-  const signatures = new Set<string>();
-
-  for (let run = 0; run < 250; run++) {
-    const pairs = generateCryptographicReciprocalPairs(ids);
-    assert.equal(pairs.length, 12, "Expected exactly 12 pairs for 24 participants");
-
-    const seen = new Set<number>();
-    const partnerMap = new Map<number, number>();
-    for (const [a, b] of pairs) {
-      assert.notEqual(a, b, "Self-pairing must never occur");
-      assert.ok(a < b, "Canonical pair ordering a < b required");
-      assert.equal(seen.has(a), false, `Duplicate participant ${a}`);
-      assert.equal(seen.has(b), false, `Duplicate participant ${b}`);
-      seen.add(a);
-      seen.add(b);
-      partnerMap.set(a, b);
-      partnerMap.set(b, a);
+test("Uniform derangements support odd counts, long cycles, and chance reciprocal assignments", () => {
+  for (const count of [2,3,5,24,27]) {
+    const ids = Array.from({length:count},(_,i)=>i+1);
+    let reciprocalSeen = false, nonReciprocalSeen = false;
+    for (let run=0;run<250;run++) {
+      const pairs = generateCryptographicAssignments(ids);
+      assert.equal(pairs.length,count);
+      assert.equal(new Set(pairs.map(p=>p[0])).size,count);
+      assert.equal(new Set(pairs.map(p=>p[1])).size,count);
+      const mapping = new Map(pairs);
+      for (const [a,b] of pairs) {
+        assert.notEqual(a,b);
+        if (mapping.get(b)===a) reciprocalSeen=true; else nonReciprocalSeen=true;
+      }
     }
-
-    assert.equal(seen.size, 24, "All 24 participants must be paired");
-    for (const id of ids) {
-      const p = partnerMap.get(id)!;
-      assert.equal(partnerMap.get(p), id, "Pairing must be strictly reciprocal");
-    }
-
-    signatures.add(
-      pairs
-        .map(([a, b]) => `${a}-${b}`)
-        .sort()
-        .join("|")
-    );
+    if(count>=4) { assert.ok(reciprocalSeen); assert.ok(nonReciprocalSeen); }
+    if(count===3) assert.ok(nonReciprocalSeen);
   }
-
-  assert.ok(signatures.size >= 240, "Pairing output must be genuinely randomized across runs");
 });
 
 test("Participant seeding, Turkish characters, randomized order, permissions, and assignment rules", async () => {
@@ -457,7 +444,7 @@ test("Demo mode is Emirgan-only, repeatable, broadcasts nothing, and never mutat
       }
     );
     assert.equal(demoRevealReciprocal.status, 200);
-    assert.equal(demoRevealReciprocal.json.partnerParticipantId, p1Id);
+    assert.notEqual(demoRevealReciprocal.json.partnerParticipantId, demoReveal1.json.partnerParticipantId);
 
     // Emirgan can restart Demo unlimited times
     const demo2 = await apiFetch(h.baseUrl, "/api/new-year-draw/demo/start", h.emirgan.token, {
@@ -525,8 +512,8 @@ test("Official draw: simultaneous Socket.IO sync, zero-leak security, private re
     }
 
     // Connect two simultaneous Socket.IO clients
-    socketA = createSocketClient(h.baseUrl, { transports: ["websocket"] });
-    socketB = createSocketClient(h.baseUrl, { transports: ["websocket"] });
+    socketA = createSocketClient(h.baseUrl, { transports: ["websocket"], auth: {token:h.emirgan.token} });
+    socketB = createSocketClient(h.baseUrl, { transports: ["websocket"], auth: {token:h.ugur.token} });
     await Promise.all([
       new Promise<void>((r) => socketA!.on("connect", () => r())),
       new Promise<void>((r) => socketB!.on("connect", () => r())),
@@ -538,6 +525,10 @@ test("Official draw: simultaneous Socket.IO sync, zero-leak security, private re
     const startedEventB = new Promise<any>((resolve) =>
       socketB!.once("new_year_draw:started", resolve)
     );
+
+    const privateNotificationsA: any[] = [], privateNotificationsB: any[] = [];
+    socketA.on("new_notification", n => privateNotificationsA.push(n));
+    socketB.on("new_notification", n => privateNotificationsB.push(n));
 
     // Ugur starts the official draw (proving ugur has start permission!)
     const startRes = await apiFetch(h.baseUrl, "/api/new-year-draw/start", h.ugur.token, {
@@ -580,7 +571,7 @@ test("Official draw: simultaneous Socket.IO sync, zero-leak security, private re
     const pastMs = Date.now() - 30_000;
     const pastIso = new Date(pastMs).toISOString();
     await h.client.execute({
-      sql: `UPDATE new_year_draw_meta SET started_at = ?, started_at_ms = ?, status = 'completed', completed_at = ? WHERE draw_key = ?`,
+      sql: `UPDATE new_year_draw_meta SET started_at = ?, started_at_ms = ?, status = 'drawing', completed_at = ? WHERE draw_key = ?`,
       args: [pastIso, pastMs, new Date().toISOString(), NEW_YEAR_DRAW_KEY],
     });
 
@@ -593,6 +584,18 @@ test("Official draw: simultaneous Socket.IO sync, zero-leak security, private re
       assert.equal(raw.includes("partner"), false, `Leaked 'partner' key to ${viewer.username}`);
       assert.equal(raw.includes("pair"), false, `Leaked 'pair' key to ${viewer.username}`);
     }
+
+    // Socket delivery goes only to each recipient account, while offline accounts
+    // already have their results stored in notifications.
+    await new Promise<void>(resolve => {
+      const deadline=Date.now()+1000;
+      const check = () => (privateNotificationsA.length && privateNotificationsB.length) || Date.now()>deadline ? resolve() : setTimeout(check,5);
+      check();
+    });
+    assert.equal(privateNotificationsA.length,1);
+    assert.equal(privateNotificationsB.length,1);
+    assert.equal(privateNotificationsA[0].user_id,h.emirgan.id);
+    assert.equal(privateNotificationsB[0].user_id,h.ugur.id);
 
     // Cross-user reveal blocked (403) — even for Emirgan and Ugur!
     const emirganOwnP = userToParticipant.get(h.emirgan.id)!;
@@ -640,15 +643,18 @@ test("Official draw: simultaneous Socket.IO sync, zero-leak security, private re
       revealedPartnerByParticipant.set(ownP.id, data.partnerParticipantId);
     }
 
-    // Verify all 24 revealed results form 12 exact reciprocal pairs
-    assert.equal(revealedPartnerByParticipant.size, 24);
-    for (const [pId, partnerId] of revealedPartnerByParticipant.entries()) {
-      assert.equal(
-        revealedPartnerByParticipant.get(partnerId),
-        pId,
-        "Revealed pairings must be strictly reciprocal"
-      );
+    assert.equal(revealedPartnerByParticipant.size,24);
+    assert.equal(new Set(revealedPartnerByParticipant.values()).size,24);
+    const notifications = await h.client.execute("SELECT * FROM notifications ORDER BY user_id");
+    assert.equal(notifications.rows.length,24);
+    for (const notification of notifications.rows) {
+      const own = userToParticipant.get(Number(notification.user_id))!;
+      const recipientId = revealedPartnerByParticipant.get(own.id)!;
+      const recipient = participants.find((p: any) => p.id === recipientId)!;
+      assert.ok(String(notification.content).endsWith(recipient.fullName));
     }
+    await apiFetch(h.baseUrl,"/api/new-year-draw/state",h.emirgan.token);
+    assert.equal(Number((await h.client.execute("SELECT COUNT(*) c FROM notifications")).rows[0].c),24);
 
     // Audit log recorded official_draw_started by ugur and private_reveal events
     const auditRows = await h.client.execute(
@@ -712,6 +718,7 @@ test("Official draw: simultaneous Socket.IO sync, zero-leak security, private re
         lateReveal.json.partnerParticipantId,
         revealedPartnerByParticipant.get(lateP.id)
       );
+      assert.equal(Number((await restarted.client.execute("SELECT COUNT(*) c FROM notifications")).rows[0].c),24,"Restart must not duplicate notifications");
     } finally {
       await restarted.close();
     }
@@ -720,4 +727,56 @@ test("Official draw: simultaneous Socket.IO sync, zero-leak security, private re
     if (socketB) socketB.disconnect();
     fs.rmSync(h.tempDir, { recursive: true, force: true });
   }
+});
+
+
+test("Roster inclusion, additions, odd participant counts, and restart persistence", async () => {
+  const h = await createTestHarness();
+  try {
+    const initial = (await apiFetch(h.baseUrl,"/api/new-year-draw/state",h.emirgan.token)).json;
+    const id = initial.participants[0].id;
+    const patch = (token: string,included: boolean) => apiFetch(h.baseUrl,`/api/new-year-draw/participants/${id}`,token,{method:"PATCH",body:JSON.stringify({included})});
+    assert.equal((await patch(h.ugur.token,false)).status,403);
+    const excluded = await patch(h.emirgan.token,false);
+    assert.equal(excluded.json.participantCount,23);
+    assert.equal(excluded.json.managementParticipants.find((p:any)=>p.id===id).included,false);
+    await initNewYearDrawTables(h.client);
+    assert.equal((await apiFetch(h.baseUrl,"/api/new-year-draw/state",h.emirgan.token)).json.participantCount,23);
+    assert.equal((await patch(h.emirgan.token,true)).json.participantCount,24);
+    const add = () => apiFetch(h.baseUrl,"/api/new-year-draw/participants",h.emirgan.token,{method:"POST",body:JSON.stringify({userId:h.regularUsers[23].id})});
+    assert.equal((await add()).json.participantCount,25);
+    assert.equal((await add()).json.participantCount,25);
+    await patch(h.emirgan.token,false);
+    const state = (await apiFetch(h.baseUrl,"/api/new-year-draw/state",h.emirgan.token)).json;
+    // Include only three people: odd rosters are valid and form a directed cycle.
+    for (const p of state.participants.slice(3)) await apiFetch(h.baseUrl,`/api/new-year-draw/participants/${p.id}`,h.emirgan.token,{method:"PATCH",body:JSON.stringify({included:false})});
+    const three = (await apiFetch(h.baseUrl,"/api/new-year-draw/state",h.emirgan.token)).json;
+    for (let i=0;i<3;i++) await apiFetch(h.baseUrl,"/api/new-year-draw/assign",h.emirgan.token,{method:"POST",body:JSON.stringify({participantId:three.participants[i].id,userId:h.regularUsers[i].id})});
+    assert.equal((await apiFetch(h.baseUrl,"/api/new-year-draw/start",h.ugur.token,{method:"POST"})).status,200);
+    const assignments=await h.client.execute("SELECT * FROM new_year_draw_recipients");
+    assert.equal(assignments.rows.length,3);
+    assert.equal((await patch(h.emirgan.token,true)).status,409);
+    assert.equal((await add()).status,409);
+    assert.equal(Number((await h.client.execute("SELECT COUNT(*) c FROM notifications")).rows[0].c),0,"No early result notification");
+  } finally { await h.close(); fs.rmSync(h.tempDir,{recursive:true,force:true}); }
+});
+
+test("Legacy completed reciprocal draws migrate without redrawing or duplicating results", async () => {
+  const h = await createTestHarness();
+  try {
+    const rows = (await apiFetch(h.baseUrl,"/api/new-year-draw/state",h.emirgan.token)).json.participants;
+    const [a,b] = [rows[0],rows[1]].sort((a:any,b:any)=>a.id-b.id);
+    for (const [participant,user] of [[a,h.emirgan],[b,h.ugur]] as const) {
+      await apiFetch(h.baseUrl,"/api/new-year-draw/assign",h.emirgan.token,{method:"POST",body:JSON.stringify({participantId:participant.id,userId:user.id})});
+    }
+    await h.client.execute({sql:"INSERT INTO new_year_draw_pairs(draw_key,participant_a_id,participant_b_id) VALUES(?,?,?)",args:[NEW_YEAR_DRAW_KEY,a.id,b.id]});
+    await h.client.execute("UPDATE new_year_draw_meta SET status='completed',assignments_locked=1");
+    await initNewYearDrawTables(h.client);
+    await initNewYearDrawTables(h.client);
+    assert.equal(Number((await h.client.execute("SELECT COUNT(*) c FROM new_year_draw_recipients")).rows[0].c),2);
+    const own = await apiFetch(h.baseUrl,"/api/new-year-draw/reveal",h.emirgan.token,{method:"POST",body:JSON.stringify({participantId:a.id})});
+    assert.equal(own.status,200);
+    assert.equal(own.json.partnerParticipantId,b.id);
+    assert.equal(Number((await h.client.execute("SELECT COUNT(*) c FROM notifications")).rows[0].c),2);
+  } finally { await h.close(); fs.rmSync(h.tempDir,{recursive:true,force:true}); }
 });
