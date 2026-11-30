@@ -29,6 +29,7 @@ import {
   BookOpen,
   Sliders,
   Sparkles,
+  Gift,
 } from "lucide-react";
 import { AppTab } from "../routes";
 import { THEME_OPTIONS, ThemeId } from "../utils/theme";
@@ -179,13 +180,26 @@ export default function CommandPalette({
         },
       },
       {
+        id: "nav-new-year-draw",
+        category: "Sayfalar & Modüller",
+        title: "Yılbaşı Çekilişi 2026",
+        subtitle: "Canlı kura sahnesi, katılımcı eşleştirme ve gizli sonuç açılışı",
+        keywords: "yılbaşı çekiliş kura hediye 2026 new year draw",
+        icon: <Gift size={16} className="text-amber-500" />,
+        badge: "2026",
+        action: () => {
+          onNavigateTab("new-year-draw");
+          onClose();
+        },
+      },
+      {
         id: "nav-ayvalik",
         category: "Sayfalar & Modüller",
-        title: "Ayvalık CAS Projesi (25–27 Kasım)",
-        subtitle: "Gezi programı, çoklu kaynak hava durumu, odalar ve galeri",
-        keywords: "ayvalık cas gezi 25 27 kasım",
-        icon: <Compass size={16} className="text-emerald-500" />,
-        badge: "25–27 Kas",
+        title: "Ayvalık CAS Gezisi — Tamamlandı",
+        subtitle: "Arşivlenmiş gezi programı, sohbet kayıtları ve medya galerisi",
+        keywords: "ayvalık cas gezi arşiv tamamlandı",
+        icon: <Compass size={16} className="text-slate-400" />,
+        badge: "Tamamlandı",
         action: () => {
           onNavigateTab("ayvalik-cas");
           onClose();

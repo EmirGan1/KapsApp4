@@ -49,7 +49,8 @@ import {
   ChevronLeft,
   Smartphone,
   BrainCircuit,
-  Sparkles
+  Sparkles,
+  Gift
 } from "lucide-react";
 import { APP_ROUTES, getTabFromPathname, getPathFromTab, AppTab } from "./routes";
 import { useSEO } from "./components/SEO";
@@ -70,6 +71,7 @@ import VoiceChat from "./components/VoiceChat";
 import LiveMap from "./components/LiveMap";
 import WeatherDashboard from "./components/WeatherDashboard";
 import AyvalikCasPanel from "./components/AyvalikCasPanel";
+import NewYearDrawPanel from "./components/NewYearDrawPanel";
 import Settings from "./components/Settings";
 import CommandPalette from "./components/CommandPalette";
 import Announcements, { AnnouncementItem } from "./components/Announcements";
@@ -1601,6 +1603,19 @@ export default function App() {
               }
               onClick={() => handleTabChange('ib-m27')} 
             />
+            <NavItem
+              to="/yilbasi-cekilisi"
+              collapsed={preferences.sidebarCollapsed}
+              icon={<Gift size={18} className="text-amber-500" />}
+              label="Yılbaşı Çekilişi 2026"
+              active={activeTab === 'new-year-draw'}
+              extraBadge={
+                <span className="text-[10px] font-mono font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">
+                  2026
+                </span>
+              }
+              onClick={() => handleTabChange('new-year-draw')}
+            />
           </div>
 
           {/* Group 1: Çalışma Alanı */}
@@ -1699,14 +1714,9 @@ export default function App() {
             <NavItem 
               to="/ayvalik-cas"
               collapsed={preferences.sidebarCollapsed}
-              icon={<Compass size={18} className="text-emerald-500" />} 
-              label="Ayvalık CAS" 
+              icon={<Compass size={18} className="text-slate-400" />} 
+              label="Ayvalık CAS Gezisi — Tamamlandı" 
               active={activeTab === 'ayvalik-cas'} 
-              extraBadge={
-                <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                  25-27 Kas
-                </span>
-              }
               onClick={() => handleTabChange('ayvalik-cas')} 
             />
             <NavItem 
@@ -2048,7 +2058,17 @@ export default function App() {
           />
         )}
 
-        {/* Ayvalık CAS 2026 Panel Tab */}
+        {/* Yılbaşı Çekilişi 2026 Tab */}
+        {activeTab === 'new-year-draw' && (
+          <NewYearDrawPanel
+            socket={socket}
+            currentUserId={currentUserId}
+            currentUsername={username}
+            onBackToMain={() => handleTabChange('dashboard')}
+          />
+        )}
+
+        {/* Ayvalık CAS 2026 Panel Tab (Arşivlendi) */}
         {activeTab === 'ayvalik-cas' && (
           <AyvalikCasPanel 
             socket={socket}

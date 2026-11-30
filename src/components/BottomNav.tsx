@@ -31,6 +31,7 @@ import {
   BrainCircuit,
   Search,
   BellOff,
+  Gift,
 } from "lucide-react";
 import { AppTab } from "../routes";
 
@@ -97,6 +98,7 @@ export default function BottomNav({
       "profile",
       "notifications",
       "announcements",
+      "new-year-draw",
       "ayvalik-cas",
       "ib-calculator",
       "kapsapp-ai",
@@ -368,8 +370,14 @@ export default function BottomNav({
                   onClick={() => navigateFromDrawer("ai-checker")}
                 />
                 <DrawerGridItem
-                  icon={<Compass size={20} className="text-emerald-500" />}
-                  label="Ayvalık CAS"
+                  icon={<Gift size={20} className="text-amber-500" />}
+                  label="Yılbaşı Çekilişi"
+                  active={activeTab === "new-year-draw"}
+                  onClick={() => navigateFromDrawer("new-year-draw")}
+                />
+                <DrawerGridItem
+                  icon={<Compass size={20} className="text-slate-400" />}
+                  label="Ayvalık CAS Gezisi — Tamamlandı"
                   active={activeTab === "ayvalik-cas"}
                   onClick={() => navigateFromDrawer("ayvalik-cas")}
                 />

@@ -1,0 +1,1385 @@
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Socket } from "socket.io-client";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Eye,
+  FlaskConical,
+  Gift,
+  Loader2,
+  Lock,
+  Maximize2,
+  Minimize2,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Trophy,
+  UserCheck,
+  Users,
+  WifiOff,
+  X,
+} from "lucide-react";
+import Avatar from "./Avatar";
+import { getApiUrl } from "../utils/api";
+import {
+  NewYearDrawAssignableUser,
+  NewYearDrawParticipantPublic,
+  NewYearDrawPublicState,
+  NewYearDrawRevealResult,
+  NewYearDrawStartedEvent,
+} from "../shared/newYearDraw";
+
+export interface NewYearDrawPanelProps {
+  socket: Socket | null;
+  currentUserId: number;
+  currentUsername: string;
+  onBackToMain: () => void;
+}
+
+interface DemoSessionLocal {
+  sessionId: string;
+  startedAtMs: number;
+  serverNowMs: number;
+  timing: {
+    countdownMs: number;
+    stepIntervalMs: number;
+    totalDurationMs: number;
+  };
+  participants: Array<{
+    id: number;
+    fullName: string;
+    displayOrder: number;
+  }>;
+}
+
+interface SnowflakeSpec {
+  id: number;
+  leftPercent: number;
+  sizePx: number;
+  durationSec: number;
+  delaySec: number;
+  driftPx: number;
+  opacity: number;
+}
+
+const SNOWFLAKES: readonly SnowflakeSpec[] = Array.from({ length: 24 }, (_, idx) => {
+  const seed = (idx * 37 + 13) % 100;
+  return {
+    id: idx,
+    leftPercent: ((idx * 4.17 + (seed % 7)) % 98) + 1,
+    sizePx: 2 + (idx % 3),
+    durationSec: 11 + (idx % 7) * 1.8,
+    delaySec: -((idx * 1.35) % 16),
+    driftPx: (idx % 2 === 0 ? 1 : -1) * (10 + (seed % 22)),
+    opacity: 0.22 + (idx % 4) * 0.1,
+  };
+});
+
+/** Constant placeholder glyphs so every concealed box has identical geometry and width */
+const CONCEALED_MASK_TEXT = "••••••••••••";
+
+function getAuthHeaders(): HeadersInit {
+  const token = localStorage.getItem("kapsapp_token");
+  return {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+function normalizeTr(value: string): string {
+  return value.toLocaleLowerCase("tr-TR").trim();
+}
+
+export default function NewYearDrawPanel({
+  socket,
+  onBackToMain,
+}: NewYearDrawPanelProps) {
+  const stageRootRef = useRef<HTMLDivElement | null>(null);
+
+  const [drawState, setDrawState] = useState<NewYearDrawPublicState | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [socketDisconnected, setSocketDisconnected] = useState<boolean>(
+    socket ? !socket.connected : false
+  );
+
+  // Clock offset to synchronize countdown & sequential reveal with server time
+  const [clockOffsetMs, setClockOffsetMs] = useState<number>(0);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  // Fullscreen presentation mode
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
+  // Official draw start confirmation & loading
+  const [showStartConfirm, setShowStartConfirm] = useState<boolean>(false);
+  const [startingOfficial, setStartingOfficial] = useState<boolean>(false);
+
+  // Demo mode (Emirgan exclusive — never touches official DB or broadcasts)
+  const [demoSession, setDemoSession] = useState<DemoSessionLocal | null>(null);
+  const [startingDemo, setStartingDemo] = useState<boolean>(false);
+
+  // Private reveal modal state (cleared immediately on close)
+  const [revealResult, setRevealResult] = useState<NewYearDrawRevealResult | null>(null);
+  const [revealingParticipantId, setRevealingParticipantId] = useState<number | null>(null);
+
+  // Emirgan participant management drawer
+  const [isManageOpen, setIsManageOpen] = useState<boolean>(false);
+  const [assignableUsers, setAssignableUsers] = useState<NewYearDrawAssignableUser[]>([]);
+  const [usersLoading, setUsersLoading] = useState<boolean>(false);
+  const [manageFilter, setManageFilter] = useState<"all" | "unassigned" | "assigned">("all");
+  const [manageSearch, setManageSearch] = useState<string>("");
+  const [savingParticipantId, setSavingParticipantId] = useState<number | null>(null);
+  const [openSelectorForId, setOpenSelectorForId] = useState<number | null>(null);
+  const [selectorQuery, setSelectorQuery] = useState<string>("");
+
+  const isDemoMode = demoSession !== null;
+
+  const fetchOfficialState = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setLoading(true);
+    try {
+      const res = await fetch(getApiUrl("/api/new-year-draw/state"), {
+        headers: getAuthHeaders(),
+        cache: "no-store",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMessage(data?.error || "Çekiliş durumu yüklenemedi.");
+        return;
+      }
+      const typed = data as NewYearDrawPublicState;
+      setDrawState(typed);
+      setClockOffsetMs(typed.serverNowMs - Date.now());
+      setNowMs(Date.now());
+      setErrorMessage(null);
+    } catch {
+      setErrorMessage("Sunucuya bağlanılamadı. Bağlantınızı kontrol edip yeniden deneyin.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const fetchAssignableUsers = useCallback(async () => {
+    setUsersLoading(true);
+    try {
+      const res = await fetch(getApiUrl("/api/new-year-draw/users"), {
+        headers: getAuthHeaders(),
+        cache: "no-store",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMessage(data?.error || "Kullanıcı listesi yüklenemedi.");
+        return;
+      }
+      setAssignableUsers(Array.isArray(data.users) ? data.users : []);
+    } catch {
+      setErrorMessage("Kullanıcı listesi alınırken bağlantı hatası oluştu.");
+    } finally {
+      setUsersLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchOfficialState(true);
+  }, [fetchOfficialState]);
+
+  // Load assignable users whenever Emirgan opens management drawer
+  useEffect(() => {
+    if (isManageOpen && drawState?.viewer.canManageParticipants) {
+      fetchAssignableUsers();
+    }
+  }, [isManageOpen, drawState?.viewer.canManageParticipants, fetchAssignableUsers]);
+
+  // Real-time Socket.IO synchronization & reconnect recovery
+  useEffect(() => {
+    if (!socket) return;
+
+    setSocketDisconnected(!socket.connected);
+
+    const handleConnect = () => {
+      setSocketDisconnected(false);
+      fetchOfficialState(false);
+    };
+
+    const handleDisconnect = () => {
+      setSocketDisconnected(true);
+    };
+
+    const handleDrawStarted = (payload: NewYearDrawStartedEvent) => {
+      // Never leak pairings (none exist in payload); sync official start timestamp immediately
+      setDrawState((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          status: payload.status || "drawing",
+          startedAt: payload.startedAt,
+          startedAtMs: payload.startedAtMs,
+          startedByUsername: payload.startedByUsername,
+          assignmentsLocked: true,
+          timing: payload.timing || prev.timing,
+        };
+      });
+      setNowMs(Date.now());
+      // Follow up with authoritative server state to align serverNowMs clock offset
+      fetchOfficialState(false);
+    };
+
+    const handleDrawCompleted = () => {
+      fetchOfficialState(false);
+    };
+
+    const handleAssignmentsUpdated = () => {
+      fetchOfficialState(false);
+      if (isManageOpen) {
+        fetchAssignableUsers();
+      }
+    };
+
+    socket.on("connect", handleConnect);
+    socket.on("disconnect", handleDisconnect);
+    socket.on("new_year_draw:started", handleDrawStarted);
+    socket.on("new_year_draw:completed", handleDrawCompleted);
+    socket.on("new_year_draw:assignments_updated", handleAssignmentsUpdated);
+
+    return () => {
+      socket.off("connect", handleConnect);
+      socket.off("disconnect", handleDisconnect);
+      socket.off("new_year_draw:started", handleDrawStarted);
+      socket.off("new_year_draw:completed", handleDrawCompleted);
+      socket.off("new_year_draw:assignments_updated", handleAssignmentsUpdated);
+    };
+  }, [socket, fetchOfficialState, fetchAssignableUsers, isManageOpen]);
+
+  // Resync when browser tab becomes visible again (e.g., mobile wake / refresh recovery)
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        fetchOfficialState(false);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [fetchOfficialState]);
+
+  // Listen to native fullscreen changes and Escape key
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (revealResult) {
+          setRevealResult(null);
+        } else if (showStartConfirm) {
+          setShowStartConfirm(false);
+        } else if (openSelectorForId !== null) {
+          setOpenSelectorForId(null);
+        } else if (isFullscreen && !document.fullscreenElement) {
+          setIsFullscreen(false);
+        }
+      }
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isFullscreen, revealResult, showStartConfirm, openSelectorForId]);
+
+  const toggleFullscreen = useCallback(async () => {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    try {
+      if (next) {
+        if (stageRootRef.current && stageRootRef.current.requestFullscreen) {
+          await stageRootRef.current.requestFullscreen();
+        }
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Fallback CSS fixed fullscreen overlay stays active cleanly
+    }
+  }, [isFullscreen]);
+
+  // Determine active ceremony timeline (Demo vs Official)
+  const activeTiming = isDemoMode
+    ? demoSession.timing
+    : drawState?.timing ?? {
+        countdownMs: 3000,
+        stepIntervalMs: 360,
+        totalDurationMs: 3000 + 24 * 360 + 900,
+      };
+
+  const activeStartedAtMs = isDemoMode
+    ? demoSession.startedAtMs
+    : drawState?.startedAtMs ?? null;
+
+  const activeOffsetMs = isDemoMode
+    ? demoSession.serverNowMs - demoSession.startedAtMs
+    : clockOffsetMs;
+
+  const effectiveStatus: "waiting" | "drawing" | "completed" = useMemo(() => {
+    if (isDemoMode) {
+      const elapsed = nowMs - demoSession.startedAtMs;
+      return elapsed >= demoSession.timing.totalDurationMs ? "completed" : "drawing";
+    }
+    if (!drawState) return "waiting";
+    if (drawState.status === "waiting") return "waiting";
+    if (drawState.status === "completed") return "completed";
+    if (drawState.startedAtMs !== null) {
+      const elapsed = nowMs + clockOffsetMs - drawState.startedAtMs;
+      if (elapsed >= drawState.timing.totalDurationMs) return "completed";
+    }
+    return "drawing";
+  }, [isDemoMode, demoSession, drawState, nowMs, clockOffsetMs]);
+
+  // High-frequency animation clock ONLY while a draw is actively animating
+  const isAnimating = effectiveStatus === "drawing";
+  useEffect(() => {
+    if (!isAnimating) return;
+    let frameId = 0;
+    const tick = () => {
+      setNowMs(Date.now());
+      frameId = window.requestAnimationFrame(tick);
+    };
+    frameId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [isAnimating]);
+
+  // Sync authoritative state right after official animation ends
+  const officialFinishedSyncRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (
+      !isDemoMode &&
+      drawState?.status === "drawing" &&
+      effectiveStatus === "completed" &&
+      !officialFinishedSyncRef.current
+    ) {
+      officialFinishedSyncRef.current = true;
+      fetchOfficialState(false);
+    }
+    if (drawState?.status !== "drawing") {
+      officialFinishedSyncRef.current = false;
+    }
+  }, [isDemoMode, drawState?.status, effectiveStatus, fetchOfficialState]);
+
+  const elapsedMs = useMemo(() => {
+    if (activeStartedAtMs === null) return 0;
+    if (isDemoMode) {
+      return Math.max(0, nowMs - activeStartedAtMs);
+    }
+    return Math.max(0, nowMs + activeOffsetMs - activeStartedAtMs);
+  }, [activeStartedAtMs, isDemoMode, nowMs, activeOffsetMs]);
+
+  const countdownSecondsLeft = useMemo(() => {
+    if (effectiveStatus !== "drawing") return 0;
+    if (elapsedMs >= activeTiming.countdownMs) return 0;
+    return Math.max(1, Math.ceil((activeTiming.countdownMs - elapsedMs) / 1000));
+  }, [effectiveStatus, elapsedMs, activeTiming.countdownMs]);
+
+  const visibleParticipants: Array<{
+    id: number;
+    fullName: string;
+    displayOrder: number;
+    isAssigned: boolean;
+    isCurrentUser: boolean;
+    assignedUsername?: string | null;
+  }> = useMemo(() => {
+    if (isDemoMode) {
+      return [...demoSession.participants]
+        .sort((a, b) => a.displayOrder - b.displayOrder)
+        .map((p) => ({
+          id: p.id,
+          fullName: p.fullName,
+          displayOrder: p.displayOrder,
+          isAssigned: true,
+          isCurrentUser: false,
+        }));
+    }
+    if (!drawState) return [];
+    return [...drawState.participants].sort((a, b) => a.displayOrder - b.displayOrder);
+  }, [isDemoMode, demoSession, drawState]);
+
+  // Number of concealed boxes revealed sequentially left-to-right, top-to-bottom (independent of pairings!)
+  const revealedBoxCount = useMemo(() => {
+    if (effectiveStatus === "waiting") return 0;
+    if (effectiveStatus === "completed") return visibleParticipants.length;
+    if (elapsedMs < activeTiming.countdownMs) return 0;
+    const afterCountdown = elapsedMs - activeTiming.countdownMs;
+    return Math.min(
+      visibleParticipants.length,
+      Math.floor(afterCountdown / activeTiming.stepIntervalMs) + 1
+    );
+  }, [effectiveStatus, elapsedMs, activeTiming, visibleParticipants.length]);
+
+  const activePulseIndex =
+    effectiveStatus === "drawing" && revealedBoxCount > 0 && revealedBoxCount <= visibleParticipants.length
+      ? revealedBoxCount - 1
+      : -1;
+
+  // Actions
+  const handleStartOfficialDraw = async () => {
+    setStartingOfficial(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch(getApiUrl("/api/new-year-draw/start"), {
+        method: "POST",
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMessage(data?.error || "Resmi çekiliş başlatılamadı.");
+        setShowStartConfirm(false);
+        return;
+      }
+      setShowStartConfirm(false);
+      setDemoSession(null);
+      setIsManageOpen(false);
+      const nextState = (data?.participants ? data : data?.state) as
+        | NewYearDrawPublicState
+        | undefined;
+      if (nextState) {
+        setDrawState(nextState);
+        setClockOffsetMs(nextState.serverNowMs - Date.now());
+        setNowMs(Date.now());
+      } else {
+        await fetchOfficialState(false);
+      }
+    } catch {
+      setErrorMessage("Çekiliş başlatılırken ağ hatası oluştu.");
+    } finally {
+      setStartingOfficial(false);
+    }
+  };
+
+  const handleStartDemoDraw = async () => {
+    setStartingDemo(true);
+    setErrorMessage(null);
+    setRevealResult(null);
+    try {
+      const res = await fetch(getApiUrl("/api/new-year-draw/demo/start"), {
+        method: "POST",
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMessage(data?.error || "Deneme çekilişi başlatılamadı.");
+        return;
+      }
+      const localStart = Date.now();
+      const demoParticipants = Array.isArray(data.participants)
+        ? data.participants
+        : (drawState?.participants || []).map((p) => ({
+            id: p.id,
+            fullName: p.fullName,
+            displayOrder: p.displayOrder,
+          }));
+      setIsManageOpen(false);
+      setDemoSession({
+        sessionId: String(data.demoId || data.sessionId || localStart),
+        startedAtMs: localStart,
+        serverNowMs: localStart,
+        timing: data.timing,
+        participants: demoParticipants,
+      });
+      setNowMs(localStart);
+    } catch {
+      setErrorMessage("Deneme çekilişi başlatılırken bağlantı hatası oluştu.");
+    } finally {
+      setStartingDemo(false);
+    }
+  };
+
+  const handleExitDemoMode = async () => {
+    setRevealResult(null);
+    setDemoSession(null);
+    try {
+      await fetch(getApiUrl("/api/new-year-draw/demo/reset"), {
+        method: "POST",
+        headers: getAuthHeaders(),
+      });
+    } catch {
+      // Safe to ignore reset network failure; demo is strictly ephemeral
+    }
+    fetchOfficialState(false);
+  };
+
+  const handleRevealBox = async (participantId: number) => {
+    if (effectiveStatus !== "completed") return;
+    setRevealingParticipantId(participantId);
+    setErrorMessage(null);
+    try {
+      const endpoint = isDemoMode
+        ? "/api/new-year-draw/demo/reveal"
+        : "/api/new-year-draw/reveal";
+      const res = await fetch(getApiUrl(endpoint), {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ participantId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMessage(data?.error || "Sonuç açılamadı.");
+        return;
+      }
+      setRevealResult(data as NewYearDrawRevealResult);
+      if (!isDemoMode) {
+        setDrawState((prev) =>
+          prev
+            ? {
+                ...prev,
+                viewer: {
+                  ...prev.viewer,
+                  hasRevealed: true,
+                },
+              }
+            : prev
+        );
+      }
+    } catch {
+      setErrorMessage("Eşleşme bilgisi alınırken bağlantı hatası oluştu.");
+    } finally {
+      setRevealingParticipantId(null);
+    }
+  };
+
+  const handleAssignUser = async (participantId: number, assignedUserId: number | null) => {
+    setSavingParticipantId(participantId);
+    setErrorMessage(null);
+    try {
+      const res = await fetch(getApiUrl("/api/new-year-draw/assign"), {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ participantId, userId: assignedUserId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMessage(data?.error || "Katılımcı ataması kaydedilemedi.");
+        return;
+      }
+      const nextState = (data?.participants ? data : data?.state) as
+        | NewYearDrawPublicState
+        | undefined;
+      if (nextState) {
+        setDrawState(nextState);
+        setClockOffsetMs(nextState.serverNowMs - Date.now());
+      }
+      setOpenSelectorForId(null);
+      setSelectorQuery("");
+      await fetchAssignableUsers();
+    } catch {
+      setErrorMessage("Atama kaydedilirken bağlantı hatası oluştu.");
+    } finally {
+      setSavingParticipantId(null);
+    }
+  };
+
+  // Filtered management list
+  const managedParticipants: NewYearDrawParticipantPublic[] = useMemo(() => {
+    if (!drawState) return [];
+    const query = normalizeTr(manageSearch);
+    return [...drawState.participants]
+      .sort((a, b) => a.fullName.localeCompare(b.fullName, "tr-TR"))
+      .filter((p) => {
+        if (manageFilter === "assigned" && !p.isAssigned) return false;
+        if (manageFilter === "unassigned" && p.isAssigned) return false;
+        if (!query) return true;
+        return (
+          normalizeTr(p.fullName).includes(query) ||
+          normalizeTr(p.assignedUsername || "").includes(query)
+        );
+      });
+  }, [drawState, manageFilter, manageSearch]);
+
+  const statusText = useMemo(() => {
+    if (isDemoMode) {
+      if (effectiveStatus === "drawing") {
+        return countdownSecondsLeft > 0
+          ? `Deneme Geri Sayımı (${countdownSecondsLeft})`
+          : `Deneme Çekilişi (${revealedBoxCount}/${visibleParticipants.length})`;
+      }
+      return "Deneme Tamamlandı · Herhangi Bir Kutuya Dokun";
+    }
+    if (effectiveStatus === "waiting") return "Kura Başlangıcı Bekleniyor";
+    if (effectiveStatus === "drawing") {
+      return countdownSecondsLeft > 0
+        ? `Geri Sayım (${countdownSecondsLeft})`
+        : `Eşleşmeler Yerleştiriliyor (${revealedBoxCount}/${visibleParticipants.length})`;
+    }
+    return "Resmi Çekiliş Tamamlandı";
+  }, [
+    isDemoMode,
+    effectiveStatus,
+    countdownSecondsLeft,
+    revealedBoxCount,
+    visibleParticipants.length,
+  ]);
+
+  const canManage = Boolean(drawState?.viewer.canManageParticipants);
+  const canStartOfficial = Boolean(drawState?.viewer.canStartDraw);
+  const canRunDemo = Boolean(drawState?.viewer.canRunDemo);
+
+  return (
+    <div
+      ref={stageRootRef}
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-[9990] flex flex-col overflow-y-auto bg-[#040a18] text-white"
+          : "relative flex-1 flex flex-col min-h-0 overflow-y-auto bg-[#040a18] text-white"
+      }
+    >
+      {/* Champions League Night Arena Atmospheric Background */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+        style={{
+          background:
+            "radial-gradient(68% 48% at 50% 0%, rgba(37, 84, 199, 0.28) 0%, rgba(11, 24, 58, 0.16) 46%, transparent 78%), radial-gradient(46% 36% at 88% 14%, rgba(245, 198, 92, 0.16) 0%, transparent 70%), radial-gradient(40% 34% at 12% 85%, rgba(245, 198, 92, 0.08) 0%, transparent 72%), linear-gradient(180deg, #040a18 0%, #07132c 48%, #040a18 100%)",
+        }}
+      >
+        {/* Lightweight GPU Snowfall (auto-disabled under prefers-reduced-motion) */}
+        {SNOWFLAKES.map((flake) => (
+          <span
+            key={flake.id}
+            className="nyd-snowflake absolute top-0 rounded-full bg-amber-100/80"
+            style={
+              {
+                left: `${flake.leftPercent}%`,
+                width: `${flake.sizePx}px`,
+                height: `${flake.sizePx}px`,
+                "--nyd-snow-duration": `${flake.durationSec}s`,
+                "--nyd-snow-delay": `${flake.delaySec}s`,
+                "--nyd-snow-drift": `${flake.driftPx}px`,
+                "--nyd-snow-opacity": flake.opacity,
+              } as React.CSSProperties
+            }
+          />
+        ))}
+      </div>
+
+      {/* Top Stage Header Bar */}
+      <header className="relative z-20 border-b border-amber-300/15 bg-[#050d20]/85 backdrop-blur-md">
+        <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={isFullscreen ? toggleFullscreen : onBackToMain}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-200 transition-colors hover:border-amber-300/40 hover:bg-white/10 hover:text-white cursor-pointer shrink-0"
+              aria-label={isFullscreen ? "Tam Ekrandan Çık" : "Ana Sayfaya Dön"}
+              title={isFullscreen ? "Tam Ekrandan Çık" : "Ana Sayfaya Dön"}
+            >
+              {isFullscreen ? <Minimize2 size={18} /> : <ArrowLeft size={18} />}
+            </button>
+
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold uppercase tracking-[0.18em] text-amber-300/90">
+                <Trophy size={12} className="shrink-0 text-amber-300" />
+                <span>KAPSAPP KURA GECESİ</span>
+                {isDemoMode && (
+                  <>
+                    <span aria-hidden="true" className="text-amber-300/40">·</span>
+                    <span className="text-amber-200 font-black">DEMO MODU</span>
+                  </>
+                )}
+              </div>
+              <h1 className="truncate text-lg sm:text-xl font-extrabold tracking-tight text-white">
+                Yılbaşı Çekilişi 2026
+              </h1>
+            </div>
+          </div>
+
+          {/* Right Stage Action Controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            {canManage && !isDemoMode && (
+              <button
+                type="button"
+                onClick={() => setIsManageOpen((prev) => !prev)}
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  isManageOpen
+                    ? "border-amber-300/60 bg-amber-300/15 text-amber-200"
+                    : "border-white/15 bg-white/5 text-slate-100 hover:border-amber-300/40 hover:bg-white/10"
+                }`}
+              >
+                <Users size={15} className="shrink-0 text-amber-300" />
+                <span>Katılımcı Yönetimi</span>
+                {drawState && (
+                  <span className="font-mono text-xs text-amber-300 tabular-nums">
+                    {drawState.assignedCount}/{drawState.participantCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {canRunDemo && !isDemoMode && (
+              <button
+                type="button"
+                onClick={handleStartDemoDraw}
+                disabled={startingDemo}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-sky-400/35 bg-sky-500/10 px-3.5 py-2 text-xs sm:text-sm font-bold text-sky-200 transition-colors hover:border-sky-300/60 hover:bg-sky-500/20 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                {startingDemo ? (
+                  <Loader2 size={15} className="animate-spin shrink-0" />
+                ) : (
+                  <FlaskConical size={15} className="shrink-0" />
+                )}
+                <span>Deneme Çekilişi</span>
+              </button>
+            )}
+
+            {canStartOfficial && !isDemoMode && drawState?.status === "waiting" && (
+              <button
+                type="button"
+                onClick={() => setShowStartConfirm(true)}
+                disabled={!drawState.allAssigned || startingOfficial}
+                title={
+                  drawState.allAssigned
+                    ? "Resmi Yılbaşı Çekilişini Başlat"
+                    : `Başlatmak için tüm katılımcılar atanmalıdır (${drawState.assignedCount}/${drawState.participantCount})`
+                }
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-gradient-to-b from-amber-300 to-amber-400 px-4 py-2 text-xs sm:text-sm font-extrabold text-[#040a18] shadow-[0_8px_24px_-8px_rgba(251,191,36,0.65)] transition-all hover:from-amber-200 hover:to-amber-300 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer whitespace-nowrap"
+              >
+                <Play size={15} className="shrink-0 fill-current" />
+                <span>Resmi Çekilişi Başlat</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-200 transition-colors hover:border-amber-300/40 hover:bg-white/10 hover:text-white cursor-pointer whitespace-nowrap"
+              title={isFullscreen ? "Tam Ekrandan Çık" : "Sunum Modu (Tam Ekran)"}
+            >
+              {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              <span className="hidden sm:inline">
+                {isFullscreen ? "Normal Görünüm" : "Sunum Modu"}
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content Container */}
+      <main className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-5 px-4 py-5 sm:px-6 sm:py-6">
+        {/* DEMO MODE Banner (Emirgan Exclusive) */}
+        {isDemoMode && (
+          <div className="flex flex-col gap-3 rounded-2xl border border-amber-400/50 bg-amber-500/12 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <FlaskConical size={20} className="mt-0.5 shrink-0 text-amber-300" />
+              <div className="space-y-0.5">
+                <div className="text-xs font-black uppercase tracking-[0.16em] text-amber-300">
+                  DEMO MODU — YALNIZCA EMİRGAN GÖRÜNÜMÜ
+                </div>
+                <p className="text-sm text-amber-100/90">
+                  Geçici deneme eşleşmeleri kullanılıyor. Resmi veritabanı, katılımcı atamaları ve
+                  diğer kullanıcılar bu testten kesinlikle etkilenmez.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleStartDemoDraw}
+                disabled={startingDemo}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-amber-300 px-3.5 py-2 text-xs font-extrabold text-[#040a18] hover:bg-amber-200 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw size={14} />
+                <span>Demoyu Yeniden Başlat</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExitDemoMode}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-amber-300/40 bg-[#040a18]/60 px-3.5 py-2 text-xs font-bold text-amber-200 hover:bg-[#040a18] cursor-pointer whitespace-nowrap"
+              >
+                <X size={14} />
+                <span>Resmi Sahneye Dön</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Socket Disconnect Warning */}
+        {socketDisconnected && !isDemoMode && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-950/40 px-4 py-3 text-sm text-amber-100">
+            <div className="flex items-center gap-2.5">
+              <WifiOff size={16} className="shrink-0 text-amber-300" />
+              <span>Canlı bağlantı geçici olarak kesildi. Bağlantı geri geldiğinde sahne otomatik eşitlenecektir.</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchOfficialState(false)}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-amber-300/40 bg-amber-400/15 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-400/25 cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw size={13} />
+              <span>Durumu Yenile</span>
+            </button>
+          </div>
+        )}
+
+        {/* Error Alert */}
+        {errorMessage && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-rose-400/40 bg-rose-950/50 px-4 py-3 text-sm text-rose-100"
+          >
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle size={16} className="shrink-0 text-rose-300" />
+              <span>{errorMessage}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setErrorMessage(null)}
+              className="p-1.5 text-rose-200 hover:text-white cursor-pointer"
+              aria-label="Hata mesajını kapat"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
+
+        {/* Stage Status & Info Strip (Clean inline typography — zero pill clutter) */}
+        <section className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#081530]/75 px-5 py-4 backdrop-blur-md lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-slate-300 tabular-nums">
+              <span className="font-bold text-amber-300">{statusText}</span>
+              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span>{visibleParticipants.length || 24} Katılımcı</span>
+              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span>{Math.floor((visibleParticipants.length || 24) / 2)} Karşılıklı Eşleşme</span>
+              {!isDemoMode && drawState && (
+                <>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span className={drawState.allAssigned ? "text-emerald-300" : "text-amber-200"}>
+                    {drawState.assignedCount}/{drawState.participantCount} Hesap Hazır
+                  </span>
+                </>
+              )}
+            </div>
+
+            <p className="text-xs sm:text-sm text-slate-300/90">
+              {isDemoMode
+                ? effectiveStatus === "completed"
+                  ? "Deneme animasyonu tamamlandı. Önizleme için herhangi bir katılımcının gizli kutusuna dokunabilirsiniz."
+                  : "Deneme çekilişi sıralı olarak ilerliyor..."
+                : effectiveStatus === "waiting"
+                ? canStartOfficial && drawState && !drawState.allAssigned
+                  ? `Resmi çekilişi başlatmadan önce tüm 24 katılımcının KapsApp hesabı eşleştirilmelidir (${drawState.assignedCount}/24 tamamlandı).`
+                  : "Yetkili yönetici kura törenini başlattığında geri sayım tüm bağlı cihazlarda aynı anda başlayacaktır."
+                : effectiveStatus === "drawing"
+                ? "Kura töreni canlı olarak ilerliyor. Her katılımcının altındaki gizli sonuç kutusu sırayla mühürleniyor."
+                : drawState?.viewer.myParticipantName
+                ? `${drawState.viewer.myParticipantName} — Kendi adının altındaki altın kutuya dokunarak yılbaşı eşini yalnızca sen görebilirsin.`
+                : "Resmi çekiliş tamamlandı. Sonuçlar yalnızca ilgili katılımcının kendi KapsApp hesabından görüntülenebilir."}
+            </p>
+          </div>
+
+          {!isDemoMode && drawState?.status === "completed" && drawState.viewer.myParticipantId && (
+            <button
+              type="button"
+              onClick={() => handleRevealBox(drawState.viewer.myParticipantId!)}
+              disabled={revealingParticipantId !== null}
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-amber-300 to-amber-400 px-4 py-2.5 text-sm font-extrabold text-[#040a18] shadow-[0_10px_28px_-10px_rgba(251,191,36,0.65)] transition-all hover:from-amber-200 hover:to-amber-300 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              {revealingParticipantId === drawState.viewer.myParticipantId ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <Gift size={16} />
+              )}
+              <span>Eşimi Göster</span>
+            </button>
+          )}
+        </section>
+
+        {/* EMIRGAN PARTICIPANT MANAGEMENT PANEL */}
+        {canManage && isManageOpen && !isDemoMode && drawState && (
+          <section
+            aria-label="Katılımcı Hesap Yönetimi"
+            className="rounded-2xl border border-amber-300/30 bg-[#081530]/95 p-4 sm:p-5 shadow-2xl"
+          >
+            <div className="flex flex-col gap-3 border-b border-white/10 pb-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-amber-300">
+                  <ShieldCheck size={14} />
+                  <span>Emirgan Katılımcı Yönetimi</span>
+                </div>
+                <h2 className="mt-0.5 text-lg font-extrabold text-white">
+                  Katılımcı — KapsApp Hesap Eşleştirme
+                </h2>
+                <p className="text-xs text-slate-300">
+                  {drawState.assignmentsLocked
+                    ? "Resmi çekiliş tamamlandığı için hesap eşleştirmeleri kalıcı olarak kilitlenmiştir."
+                    : "Her katılımcıyı benzersiz bir KapsApp kullanıcı hesabına bağlayın. Tüm 24 kişi atanmadan resmi çekiliş başlatılamaz."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsManageOpen(false)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 self-start rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10 cursor-pointer sm:self-center"
+              >
+                <X size={14} />
+                <span>Paneli Kapat</span>
+              </button>
+            </div>
+
+            {/* Filter & Search Bar */}
+            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: "all" as const, label: `Tümü (${drawState.participantCount})` },
+                  {
+                    id: "unassigned" as const,
+                    label: `Atanmamış (${drawState.participantCount - drawState.assignedCount})`,
+                  },
+                  { id: "assigned" as const, label: `Atanmış (${drawState.assignedCount})` },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setManageFilter(tab.id)}
+                    className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                      manageFilter === tab.id
+                        ? "bg-amber-300 text-[#040a18]"
+                        : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full sm:w-72">
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  type="text"
+                  value={manageSearch}
+                  onChange={(e) => setManageSearch(e.target.value)}
+                  placeholder="Katılımcı veya kullanıcı ara..."
+                  className="min-h-[40px] w-full rounded-xl border border-white/15 bg-[#040a18] pl-9 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-amber-300/60 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Participant Rows */}
+            <div className="mt-4 grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              {managedParticipants.map((participant) => {
+                const isOpen = openSelectorForId === participant.id;
+                const isSaving = savingParticipantId === participant.id;
+                const filteredUsers = assignableUsers.filter((u) => {
+                  if (!selectorQuery.trim()) return true;
+                  return normalizeTr(u.username).includes(normalizeTr(selectorQuery));
+                });
+
+                return (
+                  <div
+                    key={participant.id}
+                    className={`relative flex flex-col gap-2 rounded-xl border p-3 transition-colors ${
+                      participant.isAssigned
+                        ? "border-emerald-400/25 bg-emerald-950/20"
+                        : "border-white/10 bg-[#050d20]/80"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold text-white">
+                          {participant.fullName}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-xs">
+                          {participant.isAssigned ? (
+                            <>
+                              <CheckCircle2 size={12} className="shrink-0 text-emerald-400" />
+                              <span className="font-mono text-emerald-300">
+                                @{participant.assignedUsername}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-amber-300/80">Hesap atanmadı</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {!drawState.assignmentsLocked && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() => {
+                              setOpenSelectorForId(isOpen ? null : participant.id);
+                              setSelectorQuery("");
+                            }}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-bold text-slate-100 hover:border-amber-300/50 hover:bg-white/10 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                          >
+                            {isSaving ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <UserCheck size={13} className="text-amber-300" />
+                            )}
+                            <span>{participant.isAssigned ? "Değiştir" : "Hesap Seç"}</span>
+                            <ChevronDown size={13} />
+                          </button>
+
+                          {participant.isAssigned && (
+                            <button
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() => handleAssignUser(participant.id, null)}
+                              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
+                              title="Atamayı kaldır"
+                              aria-label={`${participant.fullName} atamasını kaldır`}
+                            >
+                              <X size={14} />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Searchable Username Selector Dropdown */}
+                    {isOpen && !drawState.assignmentsLocked && (
+                      <div className="mt-1 rounded-xl border border-amber-300/35 bg-[#040a18] p-2.5 shadow-2xl">
+                        <div className="relative">
+                          <Search
+                            size={14}
+                            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                          />
+                          <input
+                            type="text"
+                            autoFocus
+                            value={selectorQuery}
+                            onChange={(e) => setSelectorQuery(e.target.value)}
+                            placeholder="Kullanıcı adı ara (@username)..."
+                            className="min-h-[38px] w-full rounded-lg border border-white/15 bg-[#081530] pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-amber-300/60 focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="mt-2 max-h-48 space-y-1 overflow-y-auto pr-1">
+                          {usersLoading ? (
+                            <div className="flex items-center justify-center gap-2 py-4 text-xs text-slate-400">
+                              <Loader2 size={14} className="animate-spin" />
+                              <span>Kullanıcılar yükleniyor...</span>
+                            </div>
+                          ) : filteredUsers.length === 0 ? (
+                            <div className="py-4 text-center text-xs text-slate-400">
+                              Eşleşen KapsApp kullanıcısı bulunamadı.
+                            </div>
+                          ) : (
+                            filteredUsers.map((u) => {
+                              const assignedElsewhere =
+                                u.assignedParticipantId !== null &&
+                                u.assignedParticipantId !== participant.id;
+                              const isCurrentSelection =
+                                u.assignedParticipantId === participant.id;
+                              return (
+                                <button
+                                  key={u.id}
+                                  type="button"
+                                  disabled={assignedElsewhere || isSaving}
+                                  onClick={() => handleAssignUser(participant.id, u.id)}
+                                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
+                                    isCurrentSelection
+                                      ? "bg-emerald-500/20 text-emerald-200 border border-emerald-400/35"
+                                      : assignedElsewhere
+                                      ? "opacity-45 cursor-not-allowed bg-white/[0.02] text-slate-400"
+                                      : "hover:bg-amber-300/15 text-slate-100 cursor-pointer"
+                                  }`}
+                                >
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <Avatar
+                                      url={u.avatar}
+                                      name={u.username}
+                                      color={u.color || undefined}
+                                      size={6}
+                                    />
+                                    <span className="truncate font-mono font-semibold">
+                                      @{u.username}
+                                    </span>
+                                  </div>
+                                  {isCurrentSelection ? (
+                                    <Check size={14} className="shrink-0 text-emerald-300" />
+                                  ) : assignedElsewhere ? (
+                                    <span className="truncate text-[10px] text-slate-400 max-w-[120px]">
+                                      {u.assignedParticipantName}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] font-bold text-amber-300 shrink-0">
+                                      Seç
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* CEREMONIAL 24-PARTICIPANT DRAW STAGE GRID */}
+        {loading && !drawState ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 py-20 text-slate-300">
+            <Loader2 size={28} className="animate-spin text-amber-300" />
+            <span className="text-sm font-medium">Yılbaşı Çekilişi sahnesi hazırlanıyor...</span>
+          </div>
+        ) : (
+          <section
+            aria-label="Katılımcı Kura Tablosu"
+            className="relative flex-1"
+          >
+            {/* Synchronized 3-Second Countdown Overlay */}
+            {effectiveStatus === "drawing" && countdownSecondsLeft > 0 && (
+              <div
+                aria-live="assertive"
+                className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#040a18]/88 backdrop-blur-md px-4"
+              >
+                <div className="relative flex flex-col items-center justify-center gap-5 text-center">
+                  <div className="text-xs sm:text-sm font-bold uppercase tracking-[0.26em] text-amber-300">
+                    {isDemoMode ? "DENEME ÇEKİLİŞİ BAŞLIYOR" : "RESMİ YILBAŞI ÇEKİLİŞİ BAŞLIYOR"}
+                  </div>
+                  <div className="relative flex h-44 w-44 sm:h-52 sm:w-52 items-center justify-center rounded-full border-2 border-amber-300/60 bg-gradient-to-b from-[#0b1b40] to-[#050d20] shadow-[0_0_90px_-10px_rgba(245,198,92,0.55)]">
+                    <span
+                      key={countdownSecondsLeft}
+                      className="nyd-countdown-number font-mono text-7xl sm:text-8xl font-black text-amber-200 tabular-nums"
+                    >
+                      {countdownSecondsLeft}
+                    </span>
+                  </div>
+                  <p className="max-w-md text-sm text-slate-300">
+                    24 katılımcı için 12 benzersiz karşılıklı eşleşme kriptografik rastgelelikle
+                    hazırlandı.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* 24-Card Responsive Grid (6x4 on XL screens, 4x6 LG, 3x8 MD, 2x12 SM, 1x24 Mobile) */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+              {visibleParticipants.map((participant, index) => {
+                const isBoxPlaced = index < revealedBoxCount;
+                const isJustPlaced = index === activePulseIndex;
+                const isMyOfficialCard = !isDemoMode && participant.isCurrentUser;
+                const canClickToReveal =
+                  effectiveStatus === "completed" &&
+                  (isDemoMode || isMyOfficialCard);
+                const isRevealingThis = revealingParticipantId === participant.id;
+
+                return (
+                  <article
+                    key={participant.id}
+                    className={`group relative flex flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-300 ${
+                      isMyOfficialCard
+                        ? "border-amber-300/65 bg-gradient-to-b from-[#10234d]/95 to-[#091633]/95 shadow-[0_12px_30px_-16px_rgba(245,198,92,0.5)]"
+                        : isJustPlaced
+                        ? "border-amber-300/75 bg-gradient-to-b from-[#102552]/95 to-[#081530]/95 shadow-[0_0_28px_-6px_rgba(245,198,92,0.55)]"
+                        : "border-white/10 bg-[#081530]/82 hover:border-white/20"
+                    }`}
+                  >
+                    {/* Participant Header Row */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 tabular-nums">
+                          <span>#{String(index + 1).padStart(2, "0")}</span>
+                          {isMyOfficialCard && (
+                            <>
+                              <span aria-hidden="true" className="text-amber-300/40">·</span>
+                              <span className="text-amber-300">SENİN ADIN</span>
+                            </>
+                          )}
+                        </div>
+                        <h3 className="mt-1 text-[15px] font-extrabold leading-snug text-white break-words">
+                          {participant.fullName}
+                        </h3>
+                      </div>
+                      {!isDemoMode && participant.isAssigned && effectiveStatus === "waiting" && (
+                        <CheckCircle2
+                          size={14}
+                          className="mt-0.5 shrink-0 text-emerald-400/80"
+                          aria-label="Hesap eşleştirildi"
+                        />
+                      )}
+                    </div>
+
+                    {/* UNIFORM CONCEALED RESULT BOX — STRICTLY IDENTICAL GEOMETRY & TIMING FOR ALL 24 PARTICIPANTS */}
+                    {canClickToReveal ? (
+                      <button
+                        type="button"
+                        onClick={() => handleRevealBox(participant.id)}
+                        disabled={revealingParticipantId !== null}
+                        className="relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl border border-amber-300/75 bg-gradient-to-r from-amber-300 via-amber-200 to-amber-300 px-3 text-xs font-extrabold text-[#040a18] shadow-[0_6px_20px_-6px_rgba(251,191,36,0.7)] transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="nyd-shimmer-sweep pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/50 to-transparent"
+                        />
+                        {isRevealingThis ? (
+                          <Loader2 size={14} className="animate-spin shrink-0" />
+                        ) : (
+                          <Eye size={14} className="shrink-0" />
+                        )}
+                        <span className="relative z-10 truncate">
+                          {isDemoMode ? "Deneme Eşini Gör" : "Eşini Gör"}
+                        </span>
+                      </button>
+                    ) : (
+                      <div
+                        aria-label={isBoxPlaced ? "Gizli eşleşme mühürlendi" : "Kura bekleniyor"}
+                        className={`relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl border px-3 transition-all duration-[420ms] ease-out ${
+                          isBoxPlaced
+                            ? "border-amber-300/35 bg-gradient-to-r from-[#0e224b] via-[#132c61] to-[#0e224b] opacity-100 translate-y-0"
+                            : "border-dashed border-white/12 bg-[#040b1b]/65 opacity-60"
+                        }`}
+                      >
+                        {isBoxPlaced ? (
+                          <>
+                            <Lock size={13} className="shrink-0 text-amber-300/80" />
+                            <span
+                              aria-hidden="true"
+                              className="select-none font-mono text-xs tracking-[0.22em] text-amber-100/75 blur-[3.5px]"
+                            >
+                              {CONCEALED_MASK_TEXT}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-[11px] font-medium text-slate-500">
+                            Kura Bekleniyor
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
+      </main>
+
+      {/* OFFICIAL DRAW CONFIRMATION MODAL (Emirgan & Ugur only) */}
+      {showStartConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="nyd-confirm-title"
+          className="fixed inset-0 z-[9995] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-amber-300/40 bg-[#07142e] p-6 text-white shadow-2xl">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-amber-300">
+              <Trophy size={15} />
+              <span>Resmi Kura Onayı</span>
+            </div>
+            <h2 id="nyd-confirm-title" className="mt-2 text-xl font-extrabold text-white">
+              Resmi Yılbaşı Çekilişi Başlatılsın mı?
+            </h2>
+            <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
+              Bu işlem <strong className="text-white">tek seferliktir</strong> ve geri alınamaz.
+              Tüm bağlı kullanıcılarda 3 saniyelik geri sayım aynı anda başlar, 24 katılımcı için 12
+              gizli karşılıklı eşleşme kalıcı olarak kaydedilir ve katılımcı atamaları kilitlenir.
+            </p>
+
+            <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={startingOfficial}
+                onClick={() => setShowStartConfirm(false)}
+                className="min-h-[44px] rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-bold text-slate-200 hover:bg-white/10 cursor-pointer"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                disabled={startingOfficial}
+                onClick={handleStartOfficialDraw}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-amber-300 to-amber-400 px-5 py-2.5 text-sm font-extrabold text-[#040a18] hover:from-amber-200 hover:to-amber-300 disabled:opacity-50 cursor-pointer"
+              >
+                {startingOfficial ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <Sparkles size={16} />
+                )}
+                <span>Evet, Resmi Çekilişi Başlat</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PRIVATE PARTNER REVEAL MODAL */}
+      {revealResult && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="nyd-reveal-heading"
+          className="fixed inset-0 z-[9996] flex items-center justify-center bg-[#020612]/85 p-4 backdrop-blur-md"
+        >
+          <div className="relative w-full max-w-md overflow-hidden rounded-3xl border border-amber-300/55 bg-gradient-to-b from-[#0d1f48] via-[#081533] to-[#050d20] p-6 sm:p-8 text-center text-white shadow-[0_28px_80px_-12px_rgba(245,198,92,0.45)]">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-24 left-1/2 h-48 w-72 -translate-x-1/2 rounded-full bg-amber-300/20 blur-3xl"
+            />
+
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-300/50 bg-amber-300/15 text-amber-200 shadow-inner">
+                <Gift size={28} />
+              </div>
+
+              {revealResult.isDemo && (
+                <div className="mt-3 text-[11px] font-black uppercase tracking-[0.2em] text-amber-300">
+                  DEMO MODU ÖNİZLEMESİ
+                </div>
+              )}
+
+              <h2
+                id="nyd-reveal-heading"
+                className="mt-3 text-xl sm:text-2xl font-extrabold tracking-tight text-amber-200"
+              >
+                {revealResult.messageTr || "Yılbaşı Çekilişindeki Eşin!"}
+              </h2>
+
+              <p className="mt-1 text-xs font-medium text-slate-300">
+                {revealResult.myFullName} için gizli eşleşme
+              </p>
+
+              <div className="mt-5 w-full rounded-2xl border border-amber-300/45 bg-[#040a18]/80 px-5 py-6 shadow-inner">
+                <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber-300/80">
+                  HEDİYE EŞİN
+                </div>
+                <div className="mt-2 text-2xl sm:text-3xl font-black tracking-tight text-white break-words">
+                  {revealResult.partnerFullName}
+                </div>
+              </div>
+
+              <p className="mt-4 text-xs leading-relaxed text-slate-400">
+                {revealResult.isDemo
+                  ? "Bu sonuç yalnızca deneme oturumuna aittir ve kaydedilmez."
+                  : "Bu eşleşme yalnızca kendi KapsApp hesabınla görüntülenebilir. Dilediğin zaman geri dönüp tekrar bakabilirsin."}
+              </p>
+
+              <button
+                type="button"
+                onClick={() => setRevealResult(null)}
+                className="mt-6 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-amber-300 to-amber-400 px-5 py-3 text-sm font-extrabold text-[#040a18] hover:from-amber-200 hover:to-amber-300 cursor-pointer"
+              >
+                <Lock size={15} />
+                <span>Gizle ve Kapat</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

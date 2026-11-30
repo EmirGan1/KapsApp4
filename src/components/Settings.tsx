@@ -924,7 +924,7 @@ export default function Settings({
                           { id: "chats", label: "Sohbetler" },
                           { id: "folders", label: "Ders Klasörleri" },
                           { id: "agenda", label: "Ajanda" },
-                          { id: "ayvalik-cas", label: "Ayvalık CAS" },
+                          { id: "ayvalik-cas", label: "Ayvalık CAS Gezisi — Tamamlandı" },
                         ].map((item) => {
                           const isSelected = activePrefs.defaultStartTab === item.id;
                           return (

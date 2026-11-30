@@ -506,3 +506,72 @@ html[data-keyboard-open="true"] .kaps-chat-composer {
 }
 html[data-chat-keyboard] .kaps-chat-bottom-nav { display: none !important; }
 
+/* Yılbaşı Çekilişi 2026 — GPU-composited lightweight snowfall & stage shimmer */
+@keyframes nyd-snow-fall {
+  0% {
+    transform: translate3d(0, -8vh, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: var(--nyd-snow-opacity, 0.45);
+  }
+  88% {
+    opacity: var(--nyd-snow-opacity, 0.45);
+  }
+  100% {
+    transform: translate3d(var(--nyd-snow-drift, 18px), 108vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes nyd-countdown-pulse {
+  0% {
+    transform: scale(0.72);
+    opacity: 0;
+  }
+  30% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes nyd-reveal-shimmer {
+  0% {
+    transform: translate3d(-120%, 0, 0);
+  }
+  100% {
+    transform: translate3d(220%, 0, 0);
+  }
+}
+
+.nyd-snowflake {
+  will-change: transform, opacity;
+  animation: nyd-snow-fall var(--nyd-snow-duration, 14s) linear var(--nyd-snow-delay, 0s) infinite;
+}
+
+.nyd-countdown-number {
+  will-change: transform, opacity;
+  animation: nyd-countdown-pulse 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nyd-shimmer-sweep {
+  will-change: transform;
+  animation: nyd-reveal-shimmer 2.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nyd-snowflake,
+  .nyd-countdown-number,
+  .nyd-shimmer-sweep {
+    animation: none !important;
+  }
+  .nyd-snowflake {
+    display: none !important;
+  }
+}
+
+

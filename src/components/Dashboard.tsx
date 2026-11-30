@@ -27,7 +27,7 @@ import OpenLobbiesWidget from "./OpenLobbiesWidget";
 import CafeteriaMenuWidget from "./CafeteriaMenuWidget";
 import CommunityMiniFeedWidget from "./CommunityMiniFeedWidget";
 import MiniChatWidget from "./MiniChatWidget";
-import AyvalikHomeWidget from "./AyvalikHomeWidget";
+import NewYearDrawHomeCard from "./NewYearDrawHomeCard";
 import {
   getCachedWeather,
   fetchWeatherForecast,
@@ -463,15 +463,12 @@ export default function Dashboard({
       </section>
 
       {/* ========================================================================= */}
-      {/* 2. ÖNE ÇIKAN: AYVALIK CAS PROJESİ 2026 GEZİ & REHBER PORTALI             */}
+      {/* 2. ÖNE ÇIKAN: YILBAŞI ÇEKİLİŞİ 2026 CANLI KURA SAHNESİ                    */}
       {/* ========================================================================= */}
-      <AyvalikHomeWidget
+      <NewYearDrawHomeCard
         socket={socket}
-        currentUserId={currentUserId}
         currentUsername={currentUsername}
-        avatar={avatar}
-        color={color}
-        onOpenFullPanel={() => onNavigate("ayvalik-cas", "/ayvalik-cas")}
+        onOpenDraw={() => onNavigate("new-year-draw", "/yilbasi-cekilisi")}
       />
 
       {/* ========================================================================= */}

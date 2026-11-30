@@ -4,7 +4,7 @@ export { safeDecodeURI };
 
 // Centralized Route Configuration & SEO Metadata for KapsApp
 
-export type AppTab = "german" | "travel" | "ib-m27" | "dashboard" | "chats" | "announcements" | "agenda" | "global" | "feed" | "folders" | "friends" | "profile" | "notifications" | "subject" | "games" | "voice" | "map" | "admin" | "weather" | "ib-calculator" | "ai-checker" | "kapsapp-ai" | "ayvalik-cas" | "settings";
+export type AppTab = "german" | "travel" | "ib-m27" | "dashboard" | "chats" | "announcements" | "agenda" | "global" | "feed" | "folders" | "friends" | "profile" | "notifications" | "subject" | "games" | "voice" | "map" | "admin" | "weather" | "ib-calculator" | "ai-checker" | "kapsapp-ai" | "ayvalik-cas" | "new-year-draw" | "settings";
 
 export interface RouteMeta {
   path: string;
@@ -33,11 +33,18 @@ export const APP_ROUTES: Record<string, RouteMeta> = {
     description: "KapsApp kampüs paneli; anlık ders programı takibi, kampüs hava durumu, sesli sohbet, canlı harita ve ders klasörlerini birleştiren yeni nesil öğrenci platformudur.",
     canonical: "https://kapsapp.online/",
   },
+  newYearDraw: {
+    path: "/yilbasi-cekilisi",
+    tab: "new-year-draw",
+    title: "Yılbaşı Çekilişi 2026 | KapsApp",
+    description: "KapsApp Yılbaşı Çekilişi 2026 canlı kura sahnesi, senkronize geri sayım ve gizli eşleşme açıklaması.",
+    canonical: "https://kapsapp.online/yilbasi-cekilisi",
+  },
   ayvalikCas: {
     path: "/ayvalik-cas",
     tab: "ayvalik-cas",
-    title: "Ayvalık CAS Projesi Gezi Paneli (25-27 Kasım 2026) | KapsApp",
-    description: "Ayvalık CAS Projesi 2026 gezi paneli; gün gün detaylı ajanda, 25-27 Kasım hava durumu tahminleri ve giyim uyarıları, geziye özel anlık sohbet ve medya galerisi.",
+    title: "Ayvalık CAS Gezisi — Tamamlandı | KapsApp",
+    description: "Tamamlanan Ayvalık CAS Projesi 2026 gezi arşivi; program, anılar, sohbet ve medya galerisi.",
     canonical: "https://kapsapp.online/ayvalik-cas",
   },
   chats: {
@@ -236,7 +243,12 @@ export function getTabFromPathname(pathname: string): {
     return { tab: "ib-calculator" };
   }
 
-  // Ayvalık CAS Gezi Paneli aliases
+  // Yılbaşı Çekilişi 2026 aliases
+  if (cleanPath === "/yilbasi-cekilisi" || cleanPath === "/yilbasi" || cleanPath === "/cekilis" || cleanPath === "/new-year-draw") {
+    return { tab: "new-year-draw" };
+  }
+
+  // Ayvalık CAS Gezi Paneli aliases (archived)
   if (cleanPath === "/ayvalik-cas" || cleanPath === "/ayvalik" || cleanPath === "/cas-ayvalik") {
     return { tab: "ayvalik-cas" };
   }
@@ -272,6 +284,7 @@ export function getPathFromTab(
     case "travel": return "/gezi-planlama";
     case "german": return "/dersler/kaps-german";
     case "dashboard": return "/";
+    case "new-year-draw": return "/yilbasi-cekilisi";
     case "ayvalik-cas": return "/ayvalik-cas";
     case "chats": return "/sohbetler";
     case "global": return "/genel-sohbet";

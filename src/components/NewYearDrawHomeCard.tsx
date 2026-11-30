@@ -1,0 +1,167 @@
+import React, { useEffect, useState, useCallback } from "react";
+import { Socket } from "socket.io-client";
+import { ArrowRight, Gift, Lock, Sparkles, Trophy } from "lucide-react";
+import { getApiUrl } from "../utils/api";
+import {
+  NEW_YEAR_DRAW_PARTICIPANTS,
+  NewYearDrawPublicState,
+} from "../shared/newYearDraw";
+
+export interface NewYearDrawHomeCardProps {
+  socket: Socket | null;
+  currentUsername: string;
+  onOpenDraw: () => void;
+}
+
+export default function NewYearDrawHomeCard({
+  socket,
+  onOpenDraw,
+}: NewYearDrawHomeCardProps) {
+  const [drawState, setDrawState] = useState<NewYearDrawPublicState | null>(null);
+
+  const fetchDrawSummary = useCallback(async () => {
+    try {
+      const token = localStorage.getItem("kapsapp_token");
+      if (!token) return;
+      const res = await fetch(getApiUrl("/api/new-year-draw/state"), {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as NewYearDrawPublicState;
+      setDrawState(data);
+    } catch {
+      // Silent fallback to static summary until user opens full draw stage
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchDrawSummary();
+  }, [fetchDrawSummary]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleSync = () => {
+      fetchDrawSummary();
+    };
+    socket.on("new_year_draw:started", handleSync);
+    socket.on("new_year_draw:completed", handleSync);
+    socket.on("new_year_draw:assignments_updated", handleSync);
+    return () => {
+      socket.off("new_year_draw:started", handleSync);
+      socket.off("new_year_draw:completed", handleSync);
+      socket.off("new_year_draw:assignments_updated", handleSync);
+    };
+  }, [socket, fetchDrawSummary]);
+
+  const status = drawState?.status ?? "waiting";
+  const participantCount = drawState?.participantCount ?? NEW_YEAR_DRAW_PARTICIPANTS.length;
+  const assignedCount = drawState?.assignedCount ?? 0;
+  const hasMyParticipant = Boolean(drawState?.viewer?.myParticipantId);
+
+  const statusLabel =
+    status === "drawing"
+      ? "Canlı Çekiliş Yayında"
+      : status === "completed"
+      ? "Çekiliş Tamamlandı"
+      : "Kura Sahnesi Hazır";
+
+  const ctaLabel =
+    status === "drawing"
+      ? "Canlı Sahneye Katıl"
+      : status === "completed" && hasMyParticipant
+      ? "Eşini Gör"
+      : "Çekiliş Sahnesine Git";
+
+  return (
+    <section
+      aria-label="Yılbaşı Çekilişi 2026"
+      className="relative overflow-hidden rounded-3xl border border-amber-400/30 bg-[#071024] text-white shadow-[0_20px_50px_-24px_rgba(7,16,36,0.85)] transition-all duration-300 hover:border-amber-300/50"
+    >
+      {/* Champions League midnight navy & subtle gold arena ambience */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(62% 110% at 88% 12%, rgba(245, 198, 92, 0.20) 0%, rgba(245, 198, 92, 0.04) 44%, transparent 72%), radial-gradient(50% 90% at 8% 100%, rgba(56, 108, 224, 0.24) 0%, transparent 65%), linear-gradient(135deg, #060d1f 0%, #0b1938 52%, #07122a 100%)",
+        }}
+      />
+
+      {/* Subtle ceremonial geometric starfield lines */}
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute right-0 top-0 h-full w-72 opacity-20"
+        viewBox="0 0 320 220"
+        fill="none"
+      >
+        <circle cx="248" cy="44" r="118" stroke="#f5d078" strokeWidth="0.7" strokeOpacity="0.45" />
+        <circle cx="248" cy="44" r="76" stroke="#f5d078" strokeWidth="0.6" strokeOpacity="0.35" strokeDasharray="3 5" />
+        <path d="M248 16L252.5 34.5L271 39L252.5 43.5L248 62L243.5 43.5L225 39L243.5 34.5L248 16Z" fill="#f5d078" fillOpacity="0.5" />
+        <circle cx="176" cy="146" r="2" fill="#fde68a" fillOpacity="0.75" />
+        <circle cx="294" cy="134" r="1.5" fill="#fde68a" fillOpacity="0.65" />
+        <circle cx="210" cy="86" r="1.5" fill="#bfdbfe" fillOpacity="0.6" />
+      </svg>
+
+      <div className="relative z-10 flex flex-col gap-5 p-6 sm:p-7 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0 max-w-2xl space-y-2.5">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-bold uppercase tracking-[0.18em] text-amber-300/90">
+            <span className="inline-flex items-center gap-1.5">
+              <Trophy size={13} className="text-amber-300" />
+              YILBAŞI ÖZEL · 2026
+            </span>
+            <span aria-hidden="true" className="text-amber-300/40">·</span>
+            <span className={status === "drawing" ? "text-amber-200" : "text-sky-200/85"}>
+              {statusLabel}
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            <h2 className="text-2xl sm:text-[28px] font-extrabold tracking-tight text-white leading-tight">
+              Yılbaşı Çekilişi 2026
+            </h2>
+            <p className="text-sm sm:text-[15px] text-slate-300 leading-relaxed max-w-xl">
+              {status === "completed"
+                ? "Resmi kura tamamlandı. Kendi adının altındaki gizli kutuya dokunarak yılbaşı eşini yalnızca sen görüntüle."
+                : status === "drawing"
+                ? "Canlı kura töreni şu anda gerçekleşiyor. Sahneye geçerek sıralı eşleşme törenini anlık izle."
+                : "Canlı kura gecesinde 24 katılımcı rastgele 12 gizli çifte ayrılıyor. Sonucunu kura bitiminde yalnızca kendi hesabınla aç."}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs font-medium text-slate-300/90 tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-amber-200/90">
+              <Gift size={13} className="text-amber-300" />
+              {participantCount} Katılımcı
+            </span>
+            <span aria-hidden="true" className="text-slate-600">·</span>
+            <span>{Math.floor(participantCount / 2)} Gizli Eşleşme</span>
+            <span aria-hidden="true" className="text-slate-600">·</span>
+            <span className="inline-flex items-center gap-1 text-slate-300">
+              <Lock size={12} className="text-sky-300/90" />
+              {status === "completed"
+                ? "Kişiye Özel Şifreli Sonuç"
+                : drawState
+                ? `${assignedCount}/${participantCount} Hesap Eşleştirildi`
+                : "Kişiye Özel Gizli Açılış"}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={onOpenDraw}
+            className="group inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-b from-amber-300 to-amber-400 px-5 py-3 text-sm font-extrabold text-[#071024] shadow-[0_10px_28px_-10px_rgba(251,191,36,0.65)] transition-all duration-200 hover:from-amber-200 hover:to-amber-300 active:scale-[0.98] cursor-pointer whitespace-nowrap"
+          >
+            <Sparkles size={16} className="shrink-0" />
+            <span>{ctaLabel}</span>
+            <ArrowRight
+              size={16}
+              className="shrink-0 transition-transform duration-200 group-hover:translate-x-0.5"
+            />
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}

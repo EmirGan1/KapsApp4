@@ -31,6 +31,7 @@ import { registerAdminController } from "./src/server/adminController";
 import { registerAgendaController } from "./src/server/agendaController";
 import { registerActivityGames } from "./src/server/activityGames";
 import { initAyvalikCasTables, registerAyvalikCasRoutes } from "./src/server/ayvalikController";
+import { initNewYearDrawTables, registerNewYearDrawRoutes } from "./src/server/newYearDraw";
 import { setupChatSocketHandlers } from "./src/server/socket";
 import { initPasswordResetDb, registerPasswordResetRoutes } from "./src/server/passwordResetController";
 import { registerTravel } from "./src/server/travel";
@@ -917,6 +918,13 @@ async function initDb() {
     await initAyvalikCasTables(client);
   } catch (ayvalikInitErr) {
     console.error("Ayvalık CAS table initialization error:", ayvalikInitErr);
+  }
+
+  // Yılbaşı Çekilişi 2026 Tabloları
+  try {
+    await initNewYearDrawTables(client);
+  } catch (drawInitErr) {
+    console.error("New Year Draw table initialization error:", drawInitErr);
   }
 
   // Emirgan Yönetimi: Dinamik Günün Sözü Tablosu
@@ -3186,6 +3194,7 @@ async function startServer() {
   registerAdminController(app, client, requireEmirganAdmin, io);
   registerAgendaController(app, client);
   registerAyvalikCasRoutes(app, client, io);
+  registerNewYearDrawRoutes(app, client, io);
 
   // Admin: Overall System Metrics & Health Dashboard
   app.get("/api/admin/overview", requireEmirganAdmin, async (req, res) => {
