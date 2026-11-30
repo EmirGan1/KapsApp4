@@ -1,0 +1,26 @@
+[
+  {
+    "cue": "countdown",
+    "source": "confirmation_001.ogg",
+    "source_sha256": "063564703b6094d70718a3e787a55cc9141611e4ecd6b6637f8828f79b4a8c3a",
+    "bytes": 2985
+  },
+  {
+    "cue": "seal",
+    "source": "pluck_001.ogg",
+    "source_sha256": "be97ec4893a02d6eccfb678daa76c83e34cb2583b834ec2593d2641def739fa4",
+    "bytes": 1868
+  },
+  {
+    "cue": "complete",
+    "source": "jingles_STEEL14.ogg",
+    "source_sha256": "a24f6f6f76063d8e0442b15e660896ec4dd11a7be45d19f71088408e002c99f8",
+    "bytes": 13516
+  },
+  {
+    "cue": "reveal",
+    "source": "jingles_STEEL10.ogg",
+    "source_sha256": "88a6645658b15dc327a2377ca7354e364625f081cd6ff9fda0b46dc54f664b71",
+    "bytes": 10106
+  }
+]

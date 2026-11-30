@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:new-year-draw": "node --import tsx --test tests/newYearDraw.test.ts",
+    "test:new-year-draw": "node --import tsx --test tests/newYearDraw.test.ts tests/newYearDrawAudio.test.ts",
     "test:new-year-draw:browser": "node --import tsx tests/newYearDraw.browser.ts",
     "check:db-guard": "node scripts/check-no-tracked-db.mjs",
     "hooks:install": "git config core.hooksPath .githooks",

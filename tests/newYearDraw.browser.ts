@@ -30,6 +30,14 @@ const errors:string[]=[];
 async function open(id:number,mobile:boolean,home=false){
  const context=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1365,height:900},isMobile:mobile,hasTouch:mobile});
  await context.addInitScript((id)=>{localStorage.setItem('lan_token',`test-token-${id}`);localStorage.setItem('kapsapp_token','wrong-legacy-token');},id);
+ await context.addInitScript(()=>{
+   (window as any).drawAudioStarts=[];
+   const start=AudioBufferSourceNode.prototype.start;
+   AudioBufferSourceNode.prototype.start=function(when=0,offset=0,duration?:number){
+     (window as any).drawAudioStarts.push({duration:this.buffer?.duration});
+     if(duration===undefined)start.call(this,when,offset);else start.call(this,when,offset,duration);
+   };
+ });
  const page=await context.newPage();page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`${base}/__draw?user=${id}${home?'&home=1':''}`);return page;
 }
@@ -38,6 +46,11 @@ try{
  const root=await open(1,true,true);
  await root.getByText('3 Katılımcı',{exact:true}).waitFor();
  await root.getByRole('button',{name:'Çekiliş Sahnesine Git'}).click();
+ await root.getByRole('button',{name:'Sesi Aç',exact:true}).click();
+ await root.getByRole('button',{name:'Sesi Kapat',exact:true}).waitFor();
+ const soundLevel=root.getByRole('slider',{name:'Çekiliş ses seviyesi'});
+ await soundLevel.focus();await soundLevel.press('Home');assert.equal(await soundLevel.inputValue(),'0');
+ await soundLevel.press('End');assert.equal(await soundLevel.inputValue(),'100');
  await root.getByRole('button',{name:/Katılımcı Yönetimi/}).click();
  const management=root.getByRole('region',{name:'Katılımcı Hesap Yönetimi'});
  await management.getByLabel('Çekilişe eklenecek hesap').selectOption('4');
@@ -66,12 +79,19 @@ try{
  await root.getByTitle('Tam Ekrandan Çık').first().click();
  await root.getByTitle('Sunum Modu (Tam Ekran)').waitFor();
  console.log('PASS mobile: home summary, add/remove/reinclude, assign/unassign, disabled start and confirmation cancellation');
+ await root.evaluate(()=>(window as any).drawAudioStarts=[]);
  await root.getByRole('button',{name:'Deneme Çekilişi',exact:true}).click();
  await root.getByRole('button',{name:'Deneme Eşini Gör',exact:true}).first().click();
  await root.getByRole('dialog',{name:'Yılbaşı Çekilişindeki Eşin!'}).waitFor();
+ await root.waitForFunction(()=>(window as any).drawAudioStarts.length===8);
  await root.getByRole('button',{name:'Gizle ve Kapat'}).click();
+ await root.getByRole('button',{name:'Sesi Kapat',exact:true}).click();
  await root.getByRole('button',{name:'Demoyu Yeniden Başlat'}).click();
  await root.getByRole('button',{name:'Resmi Sahneye Dön'}).click();
+ assert.equal(await root.evaluate(()=>(window as any).drawAudioStarts.length),8);
+ await root.getByRole('button',{name:'Sesi Aç',exact:true}).click();
+ await root.getByRole('button',{name:'Sesi Kapat',exact:true}).waitFor();
+ await root.evaluate(()=>(window as any).drawAudioStarts=[]);
  assert.equal((await api('/api/new-year-draw/state',1)).data.status,'waiting');
  assert.equal(Number((await db.execute('SELECT COUNT(*) c FROM new_year_draw_recipients')).rows[0].c),0);
  console.log('PASS demo: preview, private modal, restart and reset leave official results untouched');
@@ -85,6 +105,14 @@ try{
  }
  assert.equal((await api('/api/new-year-draw/state',1)).data.participantCount,24);
  const ugur=await open(2,false),member=await open(3,true),outsider=await open(26,false);
+ // Missing audio must never break the draw. The user can retry loading it.
+ await member.route('**/audio/new-year-draw/**',route=>route.abort());
+ await member.getByRole('button',{name:'Sesi Aç',exact:true}).click();
+ await member.getByRole('status').filter({hasText:'Ses yüklenemedi'}).waitFor();
+ await member.unroute('**/audio/new-year-draw/**');
+ await member.getByRole('button',{name:'Sesi Aç',exact:true}).click();
+ await member.getByRole('button',{name:'Sesi Kapat',exact:true}).waitFor();
+ await member.evaluate(()=>(window as any).drawAudioStarts=[]);
  await ugur.getByRole('button',{name:'Resmi Çekilişi Başlat',exact:true}).waitFor();
  for(const page of [member,outsider]){
   await page.locator('[data-draw-participant-id]').first().waitFor();
@@ -111,6 +139,9 @@ try{
  assert.equal(new Set(masks.map(m=>m.width)).size,1);
  assert.ok(masks.every(m=>m.blur.includes('blur(')));
  assert.equal(Number((await db.execute('SELECT COUNT(*) c FROM notifications')).rows[0].c),24);
+ await root.waitForFunction(()=>(window as any).drawAudioStarts.length===28);
+ await member.waitForFunction(()=>(window as any).drawAudioStarts.length===28);
+ console.log('PASS recorded audio: decoded bundled MP3s, gesture unlock, volume/mute, demo and 24-box timeline, failed-load retry');
  assert.equal(await outsider.evaluate(()=>(window as any).drawTestNotifications.length),0);
  const memberId=Number(seeded[2].id);
  const officialSnapshot=JSON.stringify((await db.execute('SELECT * FROM new_year_draw_recipients ORDER BY giver_id')).rows);

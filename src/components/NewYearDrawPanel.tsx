@@ -23,9 +23,12 @@ import {
   UserCheck,
   Users,
   WifiOff,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import Avatar from "./Avatar";
+import { useNewYearDrawAudio } from "../utils/useNewYearDrawAudio";
 import { getApiUrl, getAuthHeaders } from "../utils/api";
 import {
   NewYearDrawAssignableUser,
@@ -420,6 +423,11 @@ export default function NewYearDrawPanel({
       ? revealedBoxCount - 1
       : -1;
 
+  const drawAudio = useNewYearDrawAudio({
+    ceremony: isDemoMode ? demoSession.sessionId : activeStartedAtMs === null ? null : `official:${activeStartedAtMs}`,
+    status: effectiveStatus, countdown: countdownSecondsLeft, placed: revealedBoxCount, elapsedMs,
+  });
+
   // Actions
   const handleStartOfficialDraw = async () => {
     setStartingOfficial(true);
@@ -526,6 +534,7 @@ export default function NewYearDrawPanel({
         return;
       }
       setRevealResult(data as NewYearDrawRevealResult);
+      drawAudio.play("reveal");
       if (!isDemoMode) {
         setDrawState((prev) =>
           prev
@@ -709,6 +718,20 @@ export default function NewYearDrawPanel({
 
           {/* Right Stage Action Controls */}
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={drawAudio.toggle} disabled={drawAudio.loading}
+                aria-pressed={drawAudio.enabled}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-amber-300/35 bg-amber-300/10 px-3 text-xs font-bold text-amber-200 disabled:opacity-50 cursor-pointer">
+                {drawAudio.enabled ? <Volume2 size={16}/> : <VolumeX size={16}/>}
+                {drawAudio.loading ? "Sesler yükleniyor…" : drawAudio.enabled ? "Sesi Kapat" : "Sesi Aç"}
+              </button>
+              {drawAudio.enabled && <label className="flex items-center gap-2 text-xs text-slate-300">
+                <span>Ses</span><input type="range" min="0" max="100" value={Math.round(drawAudio.volume*100)}
+                  aria-label="Çekiliş ses seviyesi" className="w-20 accent-amber-300"
+                  onChange={e=>drawAudio.changeVolume(Number(e.target.value)/100)}/>
+              </label>}
+              {drawAudio.error && <span role="status" className="max-w-xs text-xs text-amber-200">{drawAudio.error}</span>}
+            </div>
             {canManage && !isDemoMode && (
               <button
                 type="button"
