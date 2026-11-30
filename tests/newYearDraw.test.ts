@@ -567,13 +567,10 @@ test("Official draw: simultaneous Socket.IO sync, zero-leak security, private re
     });
     assert.equal(earlyReveal.status, 409);
 
-    // Simulate animation finishing by shifting started_at and started_at_ms back 30 seconds in DB
-    const pastMs = Date.now() - 30_000;
-    const pastIso = new Date(pastMs).toISOString();
-    await h.client.execute({
-      sql: `UPDATE new_year_draw_meta SET started_at = ?, started_at_ms = ?, status = 'drawing', completed_at = ? WHERE draw_key = ?`,
-      args: [pastIso, pastMs, new Date().toISOString(), NEW_YEAR_DRAW_KEY],
-    });
+    const realNow = Date.now;
+    Date.now = () => realNow() + 30_000;
+    try { await apiFetch(h.baseUrl,"/api/new-year-draw/state",h.emirgan.token); }
+    finally { Date.now = realNow; }
 
     // ZERO-LEAK CHECK: Public state for regular user, ugur, AND emirgan contains zero partner/pair data
     for (const viewer of [h.regularUsers[0], h.ugur, h.emirgan]) {
@@ -779,4 +776,128 @@ test("Legacy completed reciprocal draws migrate without redrawing or duplicating
     assert.equal(own.json.partnerParticipantId,b.id);
     assert.equal(Number((await h.client.execute("SELECT COUNT(*) c FROM notifications")).rows[0].c),2);
   } finally { await h.close(); fs.rmSync(h.tempDir,{recursive:true,force:true}); }
+});
+
+async function prepareSmallRoster(h: TestHarness, count = 3) {
+  const state = (await apiFetch(h.baseUrl,"/api/new-year-draw/state",h.emirgan.token)).json;
+  const users=[h.emirgan,h.ugur,...h.regularUsers];
+  for (let i=0;i<state.participants.length;i++) {
+    const p=state.participants[i];
+    if (i>=count) await apiFetch(h.baseUrl,`/api/new-year-draw/participants/${p.id}`,h.emirgan.token,{method:"PATCH",body:JSON.stringify({included:false})});
+    else assert.equal((await apiFetch(h.baseUrl,"/api/new-year-draw/assign",h.emirgan.token,{method:"POST",body:JSON.stringify({participantId:p.id,userId:users[i].id})})).status,200);
+  }
+  return state.participants.slice(0,count);
+}
+
+async function finishCeremony(h: TestHarness) {
+  const now=Date.now;
+  Date.now=()=>now()+60_000;
+  try { return await apiFetch(h.baseUrl,"/api/new-year-draw/state",h.emirgan.token); }
+  finally { Date.now=now; }
+}
+
+async function savedAssignments(h: TestHarness) {
+  return (await h.client.execute("SELECT giver_id,recipient_id FROM new_year_draw_recipients ORDER BY giver_id")).rows;
+}
+
+test("Concurrent starts commit exactly once; DB locks prevent resets and edits before/after restart",async()=>{
+  const h=await createTestHarness();
+  try {
+    const participants=await prepareSmallRoster(h);
+    const responses=await Promise.all(Array.from({length:16},(_,i)=>apiFetch(h.baseUrl,"/api/new-year-draw/start",i%2?h.emirgan.token:h.ugur.token,{method:"POST"})));
+    assert.equal(responses.filter(r=>r.status===200).length,1);
+    assert.equal(responses.filter(r=>r.status===409).length,15);
+    const snapshot=await savedAssignments(h);
+    assert.equal(snapshot.length,3);
+    for(const sql of [
+      "UPDATE new_year_draw_meta SET status='waiting',assignments_locked=0",
+      "UPDATE new_year_draw_meta SET started_at_ms=0",
+      "DELETE FROM new_year_draw_meta",
+      "DELETE FROM new_year_draw_recipients",
+      "UPDATE new_year_draw_recipients SET recipient_id=giver_id",
+      "UPDATE new_year_draw_participants SET included=0",
+      "DELETE FROM new_year_draw_participants",
+      "INSERT INTO new_year_draw_participants(draw_key,full_name,display_order) VALUES('yilbasi_2026','Injected',100)",
+    ]) await assert.rejects(h.client.execute(sql));
+    assert.equal((await finishCeremony(h)).status,200);
+    assert.deepEqual(await savedAssignments(h),snapshot);
+    await assert.rejects(h.client.execute("UPDATE new_year_draw_meta SET status='drawing'"));
+    const replay=await apiFetch(h.baseUrl,"/api/new-year-draw/start",h.ugur.token,{method:"POST"});
+    assert.equal(replay.status,409);
+    const edit=await apiFetch(h.baseUrl,`/api/new-year-draw/participants/${participants[0].id}`,h.emirgan.token,{method:"PATCH",body:JSON.stringify({included:false})});
+    assert.equal(edit.status,409);
+    // Demo resets are ephemeral and cannot unlock or alter the official snapshot.
+    await apiFetch(h.baseUrl,"/api/new-year-draw/demo/start",h.emirgan.token,{method:"POST"});
+    await apiFetch(h.baseUrl,"/api/new-year-draw/demo/reset",h.emirgan.token,{method:"POST"});
+    assert.deepEqual(await savedAssignments(h),snapshot);
+    await h.close();
+    const restarted=await createTestHarness(h.dbPath);
+    try {
+      assert.equal((await apiFetch(restarted.baseUrl,"/api/new-year-draw/start",restarted.ugur.token,{method:"POST"})).status,409);
+      assert.deepEqual(await savedAssignments(restarted),snapshot);
+      await assert.rejects(restarted.client.execute("DELETE FROM new_year_draw_recipients"));
+    } finally { await restarted.close(); }
+  } finally { await h.close().catch(()=>{});fs.rmSync(h.tempDir,{recursive:true,force:true}); }
+});
+
+test("A mid-write failure rolls back the entire start; Ugur can safely retry",async()=>{
+  const h=await createTestHarness();
+  try {
+    const participants=await prepareSmallRoster(h);
+    await h.client.execute(`CREATE TRIGGER simulate_write_failure BEFORE INSERT ON new_year_draw_recipients
+      WHEN NEW.giver_id=${Number(participants[1].id)} BEGIN SELECT RAISE(ABORT,'simulated write failure'); END`);
+    assert.equal((await apiFetch(h.baseUrl,"/api/new-year-draw/start",h.ugur.token,{method:"POST"})).status,500);
+    assert.equal((await savedAssignments(h)).length,0);
+    const state=(await apiFetch(h.baseUrl,"/api/new-year-draw/state",h.emirgan.token)).json;
+    assert.equal(state.status,"waiting");assert.equal(state.assignmentsLocked,false);
+    assert.equal(Number((await h.client.execute("SELECT COUNT(*) c FROM new_year_draw_audit WHERE action='official_draw_started'")).rows[0].c),0);
+    await h.client.execute("DROP TRIGGER simulate_write_failure");
+    assert.equal((await apiFetch(h.baseUrl,"/api/new-year-draw/start",h.ugur.token,{method:"POST"})).status,200);
+    assert.equal((await savedAssignments(h)).length,3);
+  } finally {await h.close();fs.rmSync(h.tempDir,{recursive:true,force:true});}
+});
+
+test("Notification failure cannot break completed results and retries without duplicate messages",async()=>{
+  const h=await createTestHarness();
+  try {
+    const participants=await prepareSmallRoster(h);
+    await apiFetch(h.baseUrl,"/api/new-year-draw/start",h.ugur.token,{method:"POST"});
+    const snapshot=await savedAssignments(h);
+    await h.client.execute("CREATE TRIGGER simulate_notification_failure BEFORE INSERT ON notifications BEGIN SELECT RAISE(ABORT,'simulated notification failure'); END");
+    const state=await finishCeremony(h);
+    assert.equal(state.status,200);assert.equal(state.json.status,"completed");
+    const own=await apiFetch(h.baseUrl,"/api/new-year-draw/reveal",h.emirgan.token,{method:"POST",body:JSON.stringify({participantId:participants[0].id})});
+    assert.equal(own.status,200);
+    assert.deepEqual(await savedAssignments(h),snapshot);
+    assert.equal(Number((await h.client.execute("SELECT COUNT(*) c FROM notifications")).rows[0].c),0);
+    await h.client.execute("DROP TRIGGER simulate_notification_failure");
+    for(let i=0;i<3;i++) assert.equal((await apiFetch(h.baseUrl,"/api/new-year-draw/state",h.emirgan.token)).status,200);
+    assert.equal(Number((await h.client.execute("SELECT COUNT(*) c FROM notifications")).rows[0].c),3);
+    assert.equal((await apiFetch(h.baseUrl,"/api/new-year-draw/start",h.ugur.token,{method:"POST"})).status,409);
+  }finally{await h.close();fs.rmSync(h.tempDir,{recursive:true,force:true});}
+});
+
+test("Restart during the live ceremony resumes the same frozen draw and delivers results once",async()=>{
+  const h=await createTestHarness();
+  try {
+    await prepareSmallRoster(h);
+    const first=await apiFetch(h.baseUrl,"/api/new-year-draw/start",h.ugur.token,{method:"POST"});
+    assert.equal(first.status,200);
+    const snapshot=await savedAssignments(h);
+    await h.close();
+    const restarted=await createTestHarness(h.dbPath);
+    try {
+      const state=await apiFetch(restarted.baseUrl,"/api/new-year-draw/state",restarted.ugur.token);
+      assert.equal(state.status,200);
+      assert.ok(state.headers.get('Cache-Control')?.includes('no-store'));
+      assert.equal(state.json.startedAtMs,first.json.startedAtMs);
+      assert.equal(state.json.startedByUsername,'ugur');
+      assert.deepEqual(await savedAssignments(restarted),snapshot);
+      assert.equal((await apiFetch(restarted.baseUrl,"/api/new-year-draw/start",restarted.ugur.token,{method:"POST"})).status,409);
+      const done=await finishCeremony(restarted);
+      assert.equal(done.json.status,'completed');
+      assert.deepEqual(await savedAssignments(restarted),snapshot);
+      assert.equal(Number((await restarted.client.execute("SELECT COUNT(*) c FROM notifications")).rows[0].c),3);
+    } finally {await restarted.close();}
+  }finally{await h.close().catch(()=>{});fs.rmSync(h.tempDir,{recursive:true,force:true});}
 });

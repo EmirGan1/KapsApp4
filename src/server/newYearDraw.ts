@@ -177,6 +177,48 @@ export async function initNewYearDrawTables(client: any): Promise<void> {
       });
     }
   }
+  // These invariants survive process restarts and protect against future routes
+  // accidentally resetting or modifying an official draw.
+  await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_meta_frozen BEFORE UPDATE ON new_year_draw_meta
+    WHEN (OLD.status <> 'waiting' OR OLD.started_at_ms IS NOT NULL) AND (
+      NEW.draw_key IS NOT OLD.draw_key OR NEW.started_at IS NOT OLD.started_at OR
+      NEW.started_at_ms IS NOT OLD.started_at_ms OR NEW.started_by_user_id IS NOT OLD.started_by_user_id OR
+      NEW.started_by_username IS NOT OLD.started_by_username OR NEW.assignments_locked <> 1 OR
+      NEW.status NOT IN ('drawing','completed') OR (OLD.status='completed' AND NEW.status<>'completed') OR
+      (OLD.completed_at IS NOT NULL AND NEW.completed_at IS NOT OLD.completed_at))
+    BEGIN SELECT RAISE(ABORT,'Official draw is permanently locked'); END`);
+  await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_meta_no_delete BEFORE DELETE ON new_year_draw_meta
+    WHEN OLD.status <> 'waiting' OR OLD.started_at_ms IS NOT NULL
+    BEGIN SELECT RAISE(ABORT,'Official draw is permanently locked'); END`);
+  for (const operation of ['UPDATE','DELETE']) {
+    await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_results_no_${operation.toLowerCase()}
+      BEFORE ${operation} ON new_year_draw_recipients
+      WHEN EXISTS(SELECT 1 FROM new_year_draw_meta WHERE draw_key=OLD.draw_key AND status<>'waiting')
+      BEGIN SELECT RAISE(ABORT,'Official results are immutable'); END`);
+  }
+  await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_results_insert_guard BEFORE INSERT ON new_year_draw_recipients
+    WHEN NOT (
+      EXISTS(SELECT 1 FROM new_year_draw_meta m WHERE m.draw_key=NEW.draw_key AND m.status='drawing') AND
+      EXISTS(SELECT 1 FROM new_year_draw_participants p WHERE p.draw_key=NEW.draw_key AND p.id=NEW.giver_id AND p.included=1) AND
+      EXISTS(SELECT 1 FROM new_year_draw_participants p WHERE p.draw_key=NEW.draw_key AND p.id=NEW.recipient_id AND p.included=1) AND
+      (SELECT COUNT(*) FROM new_year_draw_recipients WHERE draw_key=NEW.draw_key) <
+      (SELECT COUNT(*) FROM new_year_draw_participants WHERE draw_key=NEW.draw_key AND included=1))
+    AND NOT EXISTS(SELECT 1 FROM new_year_draw_pairs p WHERE p.draw_key=NEW.draw_key AND
+      ((p.participant_a_id=NEW.giver_id AND p.participant_b_id=NEW.recipient_id) OR
+       (p.participant_b_id=NEW.giver_id AND p.participant_a_id=NEW.recipient_id)))
+    BEGIN SELECT RAISE(ABORT,'Official results cannot be added outside the draw transaction'); END`);
+  await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_roster_frozen BEFORE UPDATE ON new_year_draw_participants
+    WHEN EXISTS(SELECT 1 FROM new_year_draw_meta WHERE draw_key=OLD.draw_key AND status<>'waiting') AND (
+      NEW.id IS NOT OLD.id OR NEW.draw_key IS NOT OLD.draw_key OR NEW.full_name IS NOT OLD.full_name OR
+      NEW.user_id IS NOT OLD.user_id OR NEW.included IS NOT OLD.included OR NEW.display_order IS NOT OLD.display_order OR
+      NEW.assigned_at IS NOT OLD.assigned_at OR NEW.assigned_by IS NOT OLD.assigned_by)
+    BEGIN SELECT RAISE(ABORT,'Official roster is permanently locked'); END`);
+  await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_roster_no_delete BEFORE DELETE ON new_year_draw_participants
+    WHEN EXISTS(SELECT 1 FROM new_year_draw_meta WHERE draw_key=OLD.draw_key AND status<>'waiting')
+    BEGIN SELECT RAISE(ABORT,'Official roster is permanently locked'); END`);
+  await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_roster_no_insert BEFORE INSERT ON new_year_draw_participants
+    WHEN EXISTS(SELECT 1 FROM new_year_draw_meta WHERE draw_key=NEW.draw_key AND status<>'waiting')
+    BEGIN SELECT RAISE(ABORT,'Official roster is permanently locked'); END`);
 }
 
 async function logAudit(
@@ -280,8 +322,16 @@ async function getAndReconcileMeta(client: any, io?: Server) {
     meta = refreshed.rows?.[0] || meta;
   }
 
-  if (String(meta?.status) === "completed") await deliverDrawNotifications(client, io);
-  return { ...meta, timing };
+  let notificationsPending = false;
+  if (String(meta?.status) === "completed") {
+    try { await deliverDrawNotifications(client, io); }
+    catch (error) {
+      // A temporary notification failure must never hide or invalidate results.
+      notificationsPending = true;
+      console.error("[NewYearDraw] Result notifications pending retry", error);
+    }
+  }
+  return { ...meta, timing, notificationsPending };
 }
 
 export async function buildPublicDrawState(
@@ -403,24 +453,13 @@ export function registerNewYearDrawRoutes(
     if (completionTimer) clearTimeout(completionTimer);
     completionTimer = setTimeout(async () => {
       try {
-        const completedAt = new Date().toISOString();
-        const upd = await client.execute({
-          sql: `UPDATE new_year_draw_meta
-                SET status = 'completed', completed_at = COALESCE(completed_at, ?), updated_at = CURRENT_TIMESTAMP
-                WHERE draw_key = ? AND status = 'drawing'`,
-          args: [completedAt, NEW_YEAR_DRAW_KEY],
-        });
-        if ((upd.rowsAffected || 0) > 0) {
-          await deliverDrawNotifications(client, io);
-          await logAudit(client, "official_draw_completed", null, { completedAt });
-          io?.emit("new_year_draw:completed", {
-            drawKey: NEW_YEAR_DRAW_KEY,
-            status: "completed",
-            completedAt,
-          });
-        }
+        const meta = await getAndReconcileMeta(client, io);
+        if (meta.status === 'drawing') scheduleOfficialCompletion(
+          meta.timing.totalDurationMs - (Date.now() - Number(meta.started_at_ms)));
+        else if (meta.notificationsPending) scheduleOfficialCompletion(5000);
       } catch (err) {
-        console.error("[NewYearDraw] Completion finalize error:", err);
+        console.error("[NewYearDraw] Completion retry", err);
+        scheduleOfficialCompletion(5000);
       }
     }, Math.max(200, delayMs));
     if (typeof completionTimer.unref === "function") {
@@ -431,7 +470,16 @@ export function registerNewYearDrawRoutes(
   void getAndReconcileMeta(client, io).then(meta => {
     if (String(meta?.status) === "drawing") scheduleOfficialCompletion(
       meta.timing.totalDurationMs - (Date.now() - Number(meta.started_at_ms)));
+    else if (meta.notificationsPending) scheduleOfficialCompletion(5000);
   }).catch(err => console.error("[NewYearDraw] Startup reconciliation", err));
+
+  // State contains viewer-specific permissions and account assignments as well
+  // as private reveal responses. Never cache it across accounts or devices.
+  app.use("/api/new-year-draw", (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store, private");
+    res.vary("Authorization");
+    next();
+  });
 
   // ---------------------------------------------------------------------------
   // 1. GET PUBLIC DRAW STATE (Zero partner/pairing data ever leaves server)

@@ -1005,6 +1005,7 @@ export default function NewYearDrawPanel({
                 return (
                   <div
                     key={participant.id}
+                    data-managed-participant-id={participant.id}
                     className={`relative flex flex-col gap-2 rounded-xl border p-3 transition-colors ${
                       participant.isAssigned
                         ? "border-emerald-400/25 bg-emerald-950/20"
@@ -1206,6 +1207,7 @@ export default function NewYearDrawPanel({
 
                 return (
                   <article
+                    data-draw-participant-id={participant.id}
                     key={participant.id}
                     className={`group relative flex flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-300 ${
                       isMyOfficialCard
