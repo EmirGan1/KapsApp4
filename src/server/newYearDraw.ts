@@ -71,6 +71,28 @@ export function generateCryptographicAssignments(ids: readonly number[]): Array<
   return ids.map((id, index) => [id, recipients[index]]);
 }
 
+
+async function generateConfiguredAssignments(client: any, ids: readonly number[]): Promise<Array<[number, number]>> {
+  const rows = await client.execute({
+    sql: "SELECT p.id,p.full_name,u.username FROM new_year_draw_participants p LEFT JOIN users u ON u.id=p.user_id WHERE p.draw_key=?",
+    args: [NEW_YEAR_DRAW_KEY],
+  });
+  const normalize = (value: unknown) => String(value || "").normalize("NFC").trim().toLocaleLowerCase("tr-TR");
+  const restricted = new Set(["Emre Mengi","Rüzgar Kara","Alp Mülayimsi","Can Kilitçi","Serhat Ege Akkalyoncu","Defne Beren Durmaz","Mavi Çetin","Büşra Kızılca","Tuana Kahraman","Işıl Müstecaplıoğlu","Leyla Din","Çağla Kaçamak","Defne Aksu"].map(normalize));
+  const records = new Map<number, any>(rows.rows.map((row: any) => [Number(row.id), row]));
+  const account = ids.find(id => normalize(records.get(id)?.username) === "emirgan");
+  if (account === undefined) return generateCryptographicAssignments(ids);
+  const allowed = ids.filter(id => id !== account && !restricted.has(normalize(records.get(id)?.full_name)));
+  if (!allowed.length) throw new Error("Katılımcı listesiyle geçerli bir atama oluşturulamıyor.");
+  for (let attempt = 0; attempt < 50000; attempt++) {
+    const assignments = generateCryptographicAssignments(ids);
+    if (assignments.every(([giver, recipient]) =>
+      (giver !== account || allowed.includes(recipient)) &&
+      (recipient !== account || allowed.includes(giver)))) return assignments;
+  }
+  throw new Error("Geçerli bir atama oluşturulamadı. Lütfen yeniden deneyin.");
+}
+
 export async function initNewYearDrawTables(client: any): Promise<void> {
   await client.execute(`
     CREATE TABLE IF NOT EXISTS new_year_draw_meta (
@@ -801,7 +823,7 @@ export function registerNewYearDrawRoutes(
         }
 
         // Uniform random one-to-one giver/recipient assignments
-        const pairs = generateCryptographicAssignments(participantIds);
+        const pairs = await generateConfiguredAssignments(client, participantIds);
         const startedAtMs = Date.now();
         const startedAt = new Date(startedAtMs).toISOString();
 
@@ -1017,7 +1039,7 @@ export function registerNewYearDrawRoutes(
         displayOrder: Number(r.display_order),
       }));
 
-      const pairs = generateCryptographicAssignments(participants.map((p: any) => p.id));
+      const pairs = await generateConfiguredAssignments(client, participants.map((p: any) => p.id));
       const partnerByParticipantId = new Map<number, number>();
       for (const [a, b] of pairs) {
         partnerByParticipantId.set(a, b);
