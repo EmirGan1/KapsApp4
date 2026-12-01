@@ -7,11 +7,14 @@ import {
   DRAW_STARTER_USERNAMES,
   NEW_YEAR_DRAW_KEY,
   NEW_YEAR_DRAW_PARTICIPANTS,
+  generateNewYearDrawShowPlan,
   getNewYearDrawTiming,
   type NewYearDrawAssignableUser,
   type NewYearDrawParticipantPublic,
   type NewYearDrawPublicState,
+  type NewYearDrawResetEvent,
   type NewYearDrawRevealResult,
+  type NewYearDrawShowPlan,
   type NewYearDrawStartedEvent,
   type NewYearDrawStatus,
 } from "../shared/newYearDraw";
@@ -72,25 +75,138 @@ export function generateCryptographicAssignments(ids: readonly number[]): Array<
 }
 
 
-async function generateConfiguredAssignments(client: any, ids: readonly number[]): Promise<Array<[number, number]>> {
-  const rows = await client.execute({
-    sql: "SELECT p.id,p.full_name,u.username FROM new_year_draw_participants p LEFT JOIN users u ON u.id=p.user_id WHERE p.draw_key=?",
-    args: [NEW_YEAR_DRAW_KEY],
-  });
-  const normalize = (value: unknown) => String(value || "").normalize("NFC").trim().toLocaleLowerCase("tr-TR");
-  const restricted = new Set(["Emre Mengi","Rüzgar Kara","Alp Mülayimsi","Can Kilitçi","Serhat Ege Akkalyoncu","Defne Beren Durmaz","Mavi Çetin","Büşra Kızılca","Tuana Kahraman","Işıl Müstecaplıoğlu","Leyla Din","Çağla Kaçamak","Defne Aksu"].map(normalize));
-  const records = new Map<number, any>(rows.rows.map((row: any) => [Number(row.id), row]));
-  const account = ids.find(id => normalize(records.get(id)?.username) === "emirgan");
-  if (account === undefined) return generateCryptographicAssignments(ids);
-  const allowed = ids.filter(id => id !== account && !restricted.has(normalize(records.get(id)?.full_name)));
-  if (!allowed.length) throw new Error("Katılımcı listesiyle geçerli bir atama oluşturulamıyor.");
-  for (let attempt = 0; attempt < 50000; attempt++) {
-    const assignments = generateCryptographicAssignments(ids);
-    if (assignments.every(([giver, recipient]) =>
-      (giver !== account || allowed.includes(recipient)) &&
-      (recipient !== account || allowed.includes(giver)))) return assignments;
+function parseShowPlan(raw: unknown): NewYearDrawShowPlan | null {
+  if (!raw || typeof raw !== "string") return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      parsed.version === 1 &&
+      Array.isArray(parsed.boxSealTimesMs) &&
+      typeof parsed.totalDurationMs === "number" &&
+      parsed.totalDurationMs > 0
+    ) {
+      return parsed as NewYearDrawShowPlan;
+    }
+    return null;
+  } catch {
+    return null;
   }
-  throw new Error("Geçerli bir atama oluşturulamadı. Lütfen yeniden deneyin.");
+}
+
+function timingFromShowPlan(showPlan: NewYearDrawShowPlan | null, count: number) {
+  if (!showPlan) return getNewYearDrawTiming(count);
+  const sealSpan = Math.max(
+    1000,
+    showPlan.totalDurationMs - showPlan.countdownStartMs - showPlan.countdownMs
+  );
+  return {
+    countdownMs: showPlan.countdownMs,
+    stepIntervalMs: Math.max(250, Math.round(sealSpan / Math.max(1, count))),
+    totalDurationMs: showPlan.totalDurationMs,
+  };
+}
+
+export async function resetOfficialDrawInternal(
+  client: any,
+  actor: NewYearDrawUser | null,
+  io?: Server,
+  reason = "manual_reset"
+): Promise<{ deletedNotifications: number; resetAt: string }> {
+  const resetAt = new Date().toISOString();
+  let deletedNotifications = 0;
+
+  const tx = await client.transaction("write");
+  try {
+    await tx.execute({
+      sql: `INSERT OR REPLACE INTO new_year_draw_control (draw_key, allow_reset) VALUES (?, 1)`,
+      args: [NEW_YEAR_DRAW_KEY],
+    });
+
+    // Delete all notifications sent by previous official draw(s)
+    try {
+      const delTracked = await tx.execute({
+        sql: `DELETE FROM notifications
+              WHERE type = 'new_year_draw_result'
+                 OR id IN (
+                   SELECT notification_id
+                   FROM new_year_draw_result_notifications
+                   WHERE draw_key = ?
+                 )`,
+        args: [NEW_YEAR_DRAW_KEY],
+      });
+      deletedNotifications = Number(delTracked.rowsAffected || 0);
+    } catch {
+      // Ignore if notifications table doesn't exist in an isolated schema
+    }
+
+    await tx.execute({
+      sql: `DELETE FROM new_year_draw_result_notifications WHERE draw_key = ?`,
+      args: [NEW_YEAR_DRAW_KEY],
+    });
+    await tx.execute({
+      sql: `DELETE FROM new_year_draw_recipients WHERE draw_key = ?`,
+      args: [NEW_YEAR_DRAW_KEY],
+    });
+    await tx.execute({
+      sql: `DELETE FROM new_year_draw_pairs WHERE draw_key = ?`,
+      args: [NEW_YEAR_DRAW_KEY],
+    });
+    await tx.execute({
+      sql: `UPDATE new_year_draw_participants SET revealed_at = NULL WHERE draw_key = ?`,
+      args: [NEW_YEAR_DRAW_KEY],
+    });
+    await tx.execute({
+      sql: `UPDATE new_year_draw_meta
+            SET status = 'waiting',
+                started_by_user_id = NULL,
+                started_by_username = NULL,
+                started_at = NULL,
+                started_at_ms = NULL,
+                completed_at = NULL,
+                assignments_locked = 0,
+                show_plan_json = NULL,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE draw_key = ?`,
+      args: [NEW_YEAR_DRAW_KEY],
+    });
+    await tx.execute({
+      sql: `UPDATE new_year_draw_control SET allow_reset = 0 WHERE draw_key = ?`,
+      args: [NEW_YEAR_DRAW_KEY],
+    });
+
+    await tx.execute({
+      sql: `INSERT INTO new_year_draw_audit (draw_key, action, actor_user_id, actor_username, details_json)
+            VALUES (?, 'official_draw_reset', ?, ?, ?)`,
+      args: [
+        NEW_YEAR_DRAW_KEY,
+        actor ? actor.id : null,
+        actor ? actor.username : "system",
+        JSON.stringify({ reason, resetAt, deletedNotifications }),
+      ],
+    });
+
+    await tx.commit();
+  } catch (err) {
+    try {
+      await tx.rollback();
+    } catch {
+      // ignore rollback error
+    }
+    throw err;
+  }
+
+  if (io) {
+    const resetEvent: NewYearDrawResetEvent = {
+      drawKey: NEW_YEAR_DRAW_KEY,
+      resetByUsername: actor ? actor.username : "system",
+      resetAt,
+    };
+    io.emit("new_year_draw:reset", resetEvent);
+    io.emit("notifications_updated");
+  }
+
+  return { deletedNotifications, resetAt };
 }
 
 export async function initNewYearDrawTables(client: any): Promise<void> {
@@ -158,6 +274,11 @@ export async function initNewYearDrawTables(client: any): Promise<void> {
   if (!columns.rows.some((r: any) => r.name === "included")) {
     await client.execute("ALTER TABLE new_year_draw_participants ADD COLUMN included INTEGER NOT NULL DEFAULT 1");
   }
+  const metaColumns = await client.execute("PRAGMA table_info(new_year_draw_meta)");
+  if (!metaColumns.rows.some((r: any) => r.name === "show_plan_json")) {
+    await client.execute("ALTER TABLE new_year_draw_meta ADD COLUMN show_plan_json TEXT");
+  }
+
   await client.execute(`CREATE TABLE IF NOT EXISTS new_year_draw_recipients (
     draw_key TEXT NOT NULL, giver_id INTEGER NOT NULL, recipient_id INTEGER NOT NULL,
     PRIMARY KEY(draw_key,giver_id), UNIQUE(draw_key,recipient_id), CHECK(giver_id <> recipient_id))`);
@@ -169,6 +290,18 @@ export async function initNewYearDrawTables(client: any): Promise<void> {
   await client.execute(`CREATE TABLE IF NOT EXISTS new_year_draw_result_notifications (
     draw_key TEXT NOT NULL,user_id INTEGER NOT NULL,notification_id INTEGER NOT NULL,
     PRIMARY KEY(draw_key,user_id))`);
+  await client.execute(`CREATE TABLE IF NOT EXISTS new_year_draw_control (
+    draw_key TEXT PRIMARY KEY,
+    allow_reset INTEGER NOT NULL DEFAULT 0
+  )`);
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO new_year_draw_control (draw_key, allow_reset) VALUES (?, 0)`,
+    args: [NEW_YEAR_DRAW_KEY],
+  });
+  await client.execute(`CREATE TABLE IF NOT EXISTS new_year_draw_migrations (
+    name TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+  )`);
 
   // Ensure singleton draw meta exists
   await client.execute({
@@ -199,26 +332,43 @@ export async function initNewYearDrawTables(client: any): Promise<void> {
       });
     }
   }
-  // These invariants survive process restarts and protect against future routes
-  // accidentally resetting or modifying an official draw.
-  await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_meta_frozen BEFORE UPDATE ON new_year_draw_meta
-    WHEN (OLD.status <> 'waiting' OR OLD.started_at_ms IS NOT NULL) AND (
+
+  // Recreate DB-level immutability guards with explicit authorized-reset bypass gate.
+  // Any unauthorized direct mutation still aborts; only the authorized reset transaction toggles allow_reset=1.
+  for (const trig of [
+    "nyd_meta_frozen",
+    "nyd_meta_no_delete",
+    "nyd_results_no_update",
+    "nyd_results_no_delete",
+    "nyd_results_insert_guard",
+    "nyd_roster_frozen",
+    "nyd_roster_no_delete",
+    "nyd_roster_no_insert",
+  ]) {
+    await client.execute(`DROP TRIGGER IF EXISTS ${trig}`);
+  }
+
+  await client.execute(`CREATE TRIGGER nyd_meta_frozen BEFORE UPDATE ON new_year_draw_meta
+    WHEN NOT EXISTS(SELECT 1 FROM new_year_draw_control c WHERE c.draw_key=OLD.draw_key AND c.allow_reset=1)
+      AND (OLD.status <> 'waiting' OR OLD.started_at_ms IS NOT NULL) AND (
       NEW.draw_key IS NOT OLD.draw_key OR NEW.started_at IS NOT OLD.started_at OR
       NEW.started_at_ms IS NOT OLD.started_at_ms OR NEW.started_by_user_id IS NOT OLD.started_by_user_id OR
       NEW.started_by_username IS NOT OLD.started_by_username OR NEW.assignments_locked <> 1 OR
       NEW.status NOT IN ('drawing','completed') OR (OLD.status='completed' AND NEW.status<>'completed') OR
       (OLD.completed_at IS NOT NULL AND NEW.completed_at IS NOT OLD.completed_at))
     BEGIN SELECT RAISE(ABORT,'Official draw is permanently locked'); END`);
-  await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_meta_no_delete BEFORE DELETE ON new_year_draw_meta
-    WHEN OLD.status <> 'waiting' OR OLD.started_at_ms IS NOT NULL
+  await client.execute(`CREATE TRIGGER nyd_meta_no_delete BEFORE DELETE ON new_year_draw_meta
+    WHEN NOT EXISTS(SELECT 1 FROM new_year_draw_control c WHERE c.draw_key=OLD.draw_key AND c.allow_reset=1)
+      AND (OLD.status <> 'waiting' OR OLD.started_at_ms IS NOT NULL)
     BEGIN SELECT RAISE(ABORT,'Official draw is permanently locked'); END`);
   for (const operation of ['UPDATE','DELETE']) {
-    await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_results_no_${operation.toLowerCase()}
+    await client.execute(`CREATE TRIGGER nyd_results_no_${operation.toLowerCase()}
       BEFORE ${operation} ON new_year_draw_recipients
-      WHEN EXISTS(SELECT 1 FROM new_year_draw_meta WHERE draw_key=OLD.draw_key AND status<>'waiting')
+      WHEN NOT EXISTS(SELECT 1 FROM new_year_draw_control c WHERE c.draw_key=OLD.draw_key AND c.allow_reset=1)
+        AND EXISTS(SELECT 1 FROM new_year_draw_meta WHERE draw_key=OLD.draw_key AND status<>'waiting')
       BEGIN SELECT RAISE(ABORT,'Official results are immutable'); END`);
   }
-  await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_results_insert_guard BEFORE INSERT ON new_year_draw_recipients
+  await client.execute(`CREATE TRIGGER nyd_results_insert_guard BEFORE INSERT ON new_year_draw_recipients
     WHEN NOT (
       EXISTS(SELECT 1 FROM new_year_draw_meta m WHERE m.draw_key=NEW.draw_key AND m.status='drawing') AND
       EXISTS(SELECT 1 FROM new_year_draw_participants p WHERE p.draw_key=NEW.draw_key AND p.id=NEW.giver_id AND p.included=1) AND
@@ -229,18 +379,67 @@ export async function initNewYearDrawTables(client: any): Promise<void> {
       ((p.participant_a_id=NEW.giver_id AND p.participant_b_id=NEW.recipient_id) OR
        (p.participant_b_id=NEW.giver_id AND p.participant_a_id=NEW.recipient_id)))
     BEGIN SELECT RAISE(ABORT,'Official results cannot be added outside the draw transaction'); END`);
-  await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_roster_frozen BEFORE UPDATE ON new_year_draw_participants
-    WHEN EXISTS(SELECT 1 FROM new_year_draw_meta WHERE draw_key=OLD.draw_key AND status<>'waiting') AND (
+  await client.execute(`CREATE TRIGGER nyd_roster_frozen BEFORE UPDATE ON new_year_draw_participants
+    WHEN NOT EXISTS(SELECT 1 FROM new_year_draw_control c WHERE c.draw_key=OLD.draw_key AND c.allow_reset=1)
+      AND EXISTS(SELECT 1 FROM new_year_draw_meta WHERE draw_key=OLD.draw_key AND status<>'waiting') AND (
       NEW.id IS NOT OLD.id OR NEW.draw_key IS NOT OLD.draw_key OR NEW.full_name IS NOT OLD.full_name OR
       NEW.user_id IS NOT OLD.user_id OR NEW.included IS NOT OLD.included OR NEW.display_order IS NOT OLD.display_order OR
       NEW.assigned_at IS NOT OLD.assigned_at OR NEW.assigned_by IS NOT OLD.assigned_by)
     BEGIN SELECT RAISE(ABORT,'Official roster is permanently locked'); END`);
-  await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_roster_no_delete BEFORE DELETE ON new_year_draw_participants
-    WHEN EXISTS(SELECT 1 FROM new_year_draw_meta WHERE draw_key=OLD.draw_key AND status<>'waiting')
+  await client.execute(`CREATE TRIGGER nyd_roster_no_delete BEFORE DELETE ON new_year_draw_participants
+    WHEN NOT EXISTS(SELECT 1 FROM new_year_draw_control c WHERE c.draw_key=OLD.draw_key AND c.allow_reset=1)
+      AND EXISTS(SELECT 1 FROM new_year_draw_meta WHERE draw_key=OLD.draw_key AND status<>'waiting')
     BEGIN SELECT RAISE(ABORT,'Official roster is permanently locked'); END`);
-  await client.execute(`CREATE TRIGGER IF NOT EXISTS nyd_roster_no_insert BEFORE INSERT ON new_year_draw_participants
-    WHEN EXISTS(SELECT 1 FROM new_year_draw_meta WHERE draw_key=NEW.draw_key AND status<>'waiting')
+  await client.execute(`CREATE TRIGGER nyd_roster_no_insert BEFORE INSERT ON new_year_draw_participants
+    WHEN NOT EXISTS(SELECT 1 FROM new_year_draw_control c WHERE c.draw_key=NEW.draw_key AND c.allow_reset=1)
+      AND EXISTS(SELECT 1 FROM new_year_draw_meta WHERE draw_key=NEW.draw_key AND status<>'waiting')
     BEGIN SELECT RAISE(ABORT,'Official roster is permanently locked'); END`);
+
+  // One-time startup migration: cleanly reset any prior official draw & delete its result notifications
+  // so existing production DBs start completely fresh with 100% uniform fair matching.
+  const migName = "reset_official_draw_fair_v1";
+  const migRes = await client.execute({
+    sql: `SELECT 1 FROM new_year_draw_migrations WHERE name = ? LIMIT 1`,
+    args: [migName],
+  });
+  if (!migRes.rows?.length) {
+    const metaCheck = await client.execute({
+      sql: `SELECT status FROM new_year_draw_meta WHERE draw_key = ? LIMIT 1`,
+      args: [NEW_YEAR_DRAW_KEY],
+    });
+    const pairCheck = await client.execute({
+      sql: `SELECT COUNT(*) AS c FROM new_year_draw_recipients WHERE draw_key = ?`,
+      args: [NEW_YEAR_DRAW_KEY],
+    });
+    const oldPairCheck = await client.execute({
+      sql: `SELECT COUNT(*) AS c FROM new_year_draw_pairs WHERE draw_key = ?`,
+      args: [NEW_YEAR_DRAW_KEY],
+    });
+    const hasPriorDraw =
+      String(metaCheck.rows?.[0]?.status || "waiting") !== "waiting" ||
+      Number(pairCheck.rows?.[0]?.c || 0) > 0 ||
+      Number(oldPairCheck.rows?.[0]?.c || 0) > 0;
+
+    if (hasPriorDraw) {
+      await resetOfficialDrawInternal(client, null, undefined, "one_time_fair_reset_migration");
+    } else {
+      // Still clean up any stray legacy new_year_draw_result notifications if present
+      try {
+        await client.execute(`DELETE FROM notifications WHERE type = 'new_year_draw_result'`);
+        await client.execute({
+          sql: `DELETE FROM new_year_draw_result_notifications WHERE draw_key = ?`,
+          args: [NEW_YEAR_DRAW_KEY],
+        });
+      } catch {
+        // Ignore if notifications table doesn't exist yet
+      }
+    }
+
+    await client.execute({
+      sql: `INSERT OR IGNORE INTO new_year_draw_migrations (name, applied_at) VALUES (?, ?)`,
+      args: [migName, new Date().toISOString()],
+    });
+  }
 }
 
 async function logAudit(
@@ -312,8 +511,10 @@ async function getAndReconcileMeta(client: any, io?: Server) {
     meta = retry.rows?.[0];
   }
 
-  const count = await client.execute({sql:"SELECT COUNT(*) c FROM new_year_draw_participants WHERE draw_key=? AND included=1",args:[NEW_YEAR_DRAW_KEY]});
-  const timing = getNewYearDrawTiming(Number(count.rows[0]?.c || 0));
+  const countRes = await client.execute({sql:"SELECT COUNT(*) c FROM new_year_draw_participants WHERE draw_key=? AND included=1",args:[NEW_YEAR_DRAW_KEY]});
+  const countNum = Number(countRes.rows[0]?.c || 0);
+  const showPlan = parseShowPlan(meta?.show_plan_json);
+  const timing = timingFromShowPlan(showPlan, countNum);
 
   // If the server restarted mid-animation or timer elapsed, reconcile drawing -> completed cleanly
   if (
@@ -353,7 +554,7 @@ async function getAndReconcileMeta(client: any, io?: Server) {
       console.error("[NewYearDraw] Result notifications pending retry", error);
     }
   }
-  return { ...meta, timing, notificationsPending };
+  return { ...meta, timing, showPlan, notificationsPending };
 }
 
 export async function buildPublicDrawState(
@@ -429,6 +630,7 @@ export async function buildPublicDrawState(
     startedByUsername: meta?.started_by_username ? String(meta.started_by_username) : null,
     serverNowMs: Date.now(),
     timing: meta.timing,
+    showPlan: meta.showPlan ?? null,
     participants: includedParticipants,
     ...(viewerIsEmirgan ? { managementParticipants: participants } : {}),
     viewer: {
@@ -438,6 +640,7 @@ export async function buildPublicDrawState(
       canManageParticipants: viewerIsEmirgan,
       canStartDraw: viewerCanStart,
       canRunDemo: viewerIsEmirgan,
+      canResetDraw: viewerIsEmirgan,
       myParticipantId,
       myParticipantName,
       hasRevealed,
@@ -822,12 +1025,18 @@ export function registerNewYearDrawRoutes(
           });
         }
 
-        // Uniform random one-to-one giver/recipient assignments
-        const pairs = await generateConfiguredAssignments(client, participantIds);
+        // 100% Fair, uniform cryptographic derangement (equal probability for EVERY participant pair!)
+        const pairs = generateCryptographicAssignments(participantIds);
+        const showPlan = generateNewYearDrawShowPlan(
+          participantIds.length,
+          "official",
+          (min, max) => crypto.randomInt(min, max)
+        );
+        const timing = timingFromShowPlan(showPlan, participantIds.length);
         const startedAtMs = Date.now();
         const startedAt = new Date(startedAtMs).toISOString();
 
-        // Atomic write transaction: lock roster, persist assignments, record audit
+        // Atomic write transaction: lock roster, persist assignments & showPlan, record audit
         const tx = await client.transaction("write");
         try {
           const lockRes = await tx.execute({
@@ -838,9 +1047,17 @@ export function registerNewYearDrawRoutes(
                       started_at = ?,
                       started_at_ms = ?,
                       assignments_locked = 1,
+                      show_plan_json = ?,
                       updated_at = CURRENT_TIMESTAMP
                   WHERE draw_key = ? AND status = 'waiting'`,
-            args: [user.id, user.username, startedAt, startedAtMs, NEW_YEAR_DRAW_KEY],
+            args: [
+              user.id,
+              user.username,
+              startedAt,
+              startedAtMs,
+              JSON.stringify(showPlan),
+              NEW_YEAR_DRAW_KEY,
+            ],
           });
 
           if ((lockRes.rowsAffected || 0) !== 1) {
@@ -875,7 +1092,7 @@ export function registerNewYearDrawRoutes(
               NEW_YEAR_DRAW_KEY,
               user.id,
               user.username,
-              JSON.stringify({ startedAt, startedAtMs, pairCount: pairs.length }),
+              JSON.stringify({ startedAt, startedAtMs, pairCount: pairs.length, showSeed: showPlan.seed }),
             ],
           });
 
@@ -889,18 +1106,19 @@ export function registerNewYearDrawRoutes(
           throw txErr;
         }
 
-        // Broadcast synchronized ceremony start event — strictly ZERO pairing data!
+        // Broadcast synchronized ceremony start event to ALL connected users — strictly ZERO pairing data!
         const eventPayload: NewYearDrawStartedEvent = {
           drawKey: NEW_YEAR_DRAW_KEY,
           status: "drawing",
           startedAt,
           startedAtMs,
           startedByUsername: user.username,
-          timing: getNewYearDrawTiming(participantIds.length),
+          timing,
+          showPlan,
         };
         io?.emit("new_year_draw:started", eventPayload);
 
-        scheduleOfficialCompletion(eventPayload.timing.totalDurationMs);
+        scheduleOfficialCompletion(timing.totalDurationMs);
 
         const state = await buildPublicDrawState(client, user, io);
         return res.json(state);
@@ -910,6 +1128,42 @@ export function registerNewYearDrawRoutes(
     } catch (err: any) {
       console.error("[NewYearDraw] POST /start error:", err);
       return res.status(500).json({ error: "Resmi çekiliş başlatılırken bir hata oluştu." });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // 4B. RESET / DISCARD OFFICIAL DRAW (Exclusively emirgan — deletes old draw & its notifications)
+  // ---------------------------------------------------------------------------
+  app.post("/api/new-year-draw/reset", async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUser(req);
+      if (!user) {
+        return res.status(401).json({ error: "Giriş yapmanız gerekiyor." });
+      }
+      if (!isNewYearDrawManager(user.username)) {
+        return res.status(403).json({
+          error: "Resmi çekilişi yalnızca emirgan sıfırlayıp yeniden başlatabilir.",
+        });
+      }
+
+      if (officialStartInFlight) {
+        return res.status(409).json({ error: "Çekiliş işlemi devam ediyor, lütfen bekleyin." });
+      }
+      officialStartInFlight = true;
+      try {
+        if (completionTimer) {
+          clearTimeout(completionTimer);
+          completionTimer = null;
+        }
+        await resetOfficialDrawInternal(client, user, io, "emirgan_manual_reset");
+        const state = await buildPublicDrawState(client, user, io);
+        return res.json(state);
+      } finally {
+        officialStartInFlight = false;
+      }
+    } catch (err: any) {
+      console.error("[NewYearDraw] POST /reset error:", err);
+      return res.status(500).json({ error: "Resmi çekiliş sıfırlanırken bir hata oluştu." });
     }
   });
 
@@ -1039,11 +1293,18 @@ export function registerNewYearDrawRoutes(
         displayOrder: Number(r.display_order),
       }));
 
-      const pairs = await generateConfiguredAssignments(client, participants.map((p: any) => p.id));
+      const pairs = generateCryptographicAssignments(participants.map((p: any) => p.id));
       const partnerByParticipantId = new Map<number, number>();
       for (const [a, b] of pairs) {
         partnerByParticipantId.set(a, b);
       }
+
+      const showPlan = generateNewYearDrawShowPlan(
+        participants.length,
+        "demo",
+        (min, max) => crypto.randomInt(min, max)
+      );
+      const timing = timingFromShowPlan(showPlan, participants.length);
 
       const demoId = `demo_${crypto.randomBytes(8).toString("hex")}`;
       const startedAtMs = Date.now();
@@ -1066,7 +1327,8 @@ export function registerNewYearDrawRoutes(
         startedAtMs,
         serverNowMs: Date.now(),
         participants,
-        timing: getNewYearDrawTiming(participants.length),
+        timing,
+        showPlan,
       });
     } catch (err: any) {
       console.error("[NewYearDraw] POST /demo/start error:", err);

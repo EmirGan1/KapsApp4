@@ -10,6 +10,8 @@ import { io as createSocketClient, Socket as ClientSocket } from "socket.io-clie
 import { createClient, Client } from "@libsql/client";
 import { getAuthHeaders } from "../src/utils/api";
 import {
+  generateNewYearDrawShowPlan,
+  MAX_OFFICIAL_DRAW_DURATION_MS,
   NEW_YEAR_DRAW_KEY,
   NEW_YEAR_DRAW_PARTICIPANTS,
   NewYearDrawPublicState,
@@ -568,7 +570,7 @@ test("Official draw: simultaneous Socket.IO sync, zero-leak security, private re
     assert.equal(earlyReveal.status, 409);
 
     const realNow = Date.now;
-    Date.now = () => realNow() + 30_000;
+    Date.now = () => realNow() + 300_000;
     try { await apiFetch(h.baseUrl,"/api/new-year-draw/state",h.emirgan.token); }
     finally { Date.now = realNow; }
 
@@ -791,7 +793,7 @@ async function prepareSmallRoster(h: TestHarness, count = 3) {
 
 async function finishCeremony(h: TestHarness) {
   const now=Date.now;
-  Date.now=()=>now()+60_000;
+  Date.now=()=>now()+300_000;
   try { return await apiFetch(h.baseUrl,"/api/new-year-draw/state",h.emirgan.token); }
   finally { Date.now=now; }
 }
@@ -901,3 +903,197 @@ test("Restart during the live ceremony resumes the same frozen draw and delivers
     } finally {await restarted.close();}
   }finally{await h.close().catch(()=>{});fs.rmSync(h.tempDir,{recursive:true,force:true});}
 });
+
+test("100% fair uniform matching: every participant can match every other participant with equal probability", () => {
+  const ids = Array.from({ length: 24 }, (_, i) => i + 1);
+  const giverOneCounts = new Map<number, number>();
+  for (const id of ids) giverOneCounts.set(id, 0);
+
+  const runs = 1200;
+  for (let r = 0; r < runs; r++) {
+    const pairs = generateCryptographicAssignments(ids);
+    const giverOneTarget = pairs.find(([g]) => g === 1)![1];
+    assert.notEqual(giverOneTarget, 1);
+    giverOneCounts.set(giverOneTarget, (giverOneCounts.get(giverOneTarget) ?? 0) + 1);
+  }
+
+  // Every other participant (2..24) must be reachable and well-balanced around 1200/23 (~52.2)
+  assert.equal(giverOneCounts.get(1), 0);
+  for (let target = 2; target <= 24; target++) {
+    const count = giverOneCounts.get(target) ?? 0;
+    assert.ok(count >= 20 && count <= 95, `Expected fair count for target ${target}, got ${count}`);
+  }
+});
+
+test("Randomized showPlan includes ~1 min intro skits, guaranteed mid-draw freeze & whack, and stays strictly under 4 minutes", () => {
+  const plans = Array.from({ length: 20 }, () => generateNewYearDrawShowPlan(24, "official"));
+  const distinctSignatures = new Set<string>();
+
+  for (const plan of plans) {
+    assert.equal(plan.mode, "official");
+    assert.equal(plan.boxSealTimesMs.length, 24);
+    assert.ok(
+      plan.introDurationMs >= 42_000 && plan.introDurationMs <= 72_000,
+      `Intro duration should be ~1 min, got ${plan.introDurationMs}ms`
+    );
+    assert.ok(
+      plan.totalDurationMs <= MAX_OFFICIAL_DRAW_DURATION_MS && plan.totalDurationMs < 240_000,
+      `Official draw must stay strictly under 4 minutes, got ${plan.totalDurationMs}ms`
+    );
+
+    const freezeEvent = plan.midEvents.find((e) => e.type === "freeze_whack");
+    assert.ok(freezeEvent, "Official showPlan must include mid-draw freeze_whack gag");
+    assert.ok(
+      Array.isArray(freezeEvent.impactTimesMs) && freezeEvent.impactTimesMs.length >= 1,
+      "freeze_whack must define exact Uğur whack impact timestamps"
+    );
+
+    // Monotonic box seal timestamps after real countdown
+    const countdownEndMs = plan.countdownStartMs + plan.countdownMs;
+    for (let i = 0; i < plan.boxSealTimesMs.length; i++) {
+      assert.ok(plan.boxSealTimesMs[i] >= countdownEndMs);
+      if (i > 0) {
+        assert.ok(plan.boxSealTimesMs[i] > plan.boxSealTimesMs[i - 1]);
+      }
+    }
+
+    const raw = JSON.stringify(plan).toLowerCase();
+    assert.equal(raw.includes("partner"), false);
+    assert.equal(raw.includes("recipient"), false);
+
+    distinctSignatures.add(
+      `${plan.introSkits.map((s) => s.type).join(",")}|${plan.midEvents.map((e) => e.type).join(",")}`
+    );
+  }
+
+  assert.ok(distinctSignatures.size >= 5, "Show plans should vary randomly across runs");
+});
+
+test("Emirgan-only official draw reset wipes draw + old draw notifications, keeps account assignments, and allows a fresh official draw", async () => {
+  const h = await createTestHarness();
+  let socketA: ClientSocket | null = null;
+  try {
+    const participants = await prepareSmallRoster(h, 4);
+
+    // Seed an unrelated notification that MUST survive draw reset
+    await h.client.execute({
+      sql: `INSERT INTO notifications (user_id, type, content, read) VALUES (?, 'like', 'Unrelated notification', 0)`,
+      args: [h.emirgan.id],
+    });
+
+    // Connect socket to verify broadcast events
+    socketA = createSocketClient(h.baseUrl, { transports: ["websocket"], auth: { token: h.emirgan.token } });
+    await new Promise<void>((resolve) => socketA!.on("connect", () => resolve()));
+
+    // Start & complete Official Draw #1
+    const start1 = await apiFetch(h.baseUrl, "/api/new-year-draw/start", h.ugur.token, { method: "POST" });
+    assert.equal(start1.status, 200);
+    assert.ok(start1.json.showPlan, "Start response must include randomized showPlan");
+    assert.ok(start1.json.timing.totalDurationMs < 240_000);
+
+    const completed1 = await finishCeremony(h);
+    assert.equal(completed1.status, 200);
+    assert.equal(completed1.json.status, "completed");
+    assert.equal(completed1.json.viewer.canResetDraw, true);
+
+    // Verify Ugur & regular users see canResetDraw=false and get 403 on /reset
+    const ugurState = await apiFetch(h.baseUrl, "/api/new-year-draw/state", h.ugur.token);
+    assert.equal(ugurState.json.viewer.canResetDraw, false);
+    const ugurReset = await apiFetch(h.baseUrl, "/api/new-year-draw/reset", h.ugur.token, { method: "POST" });
+    assert.equal(ugurReset.status, 403);
+    const regReset = await apiFetch(h.baseUrl, "/api/new-year-draw/reset", h.regularUsers[0].token, { method: "POST" });
+    assert.equal(regReset.status, 403);
+    const unauthReset = await apiFetch(h.baseUrl, "/api/new-year-draw/reset", undefined, { method: "POST" });
+    assert.equal(unauthReset.status, 401);
+
+    // Verify 4 draw notifications + 1 unrelated notification exist before reset
+    const drawNotifsBefore = await h.client.execute(
+      `SELECT COUNT(*) AS c FROM notifications WHERE type = 'new_year_draw_result'`
+    );
+    assert.equal(Number(drawNotifsBefore.rows[0].c), 4);
+
+    // Emirgan triggers private reveal first so revealed_at is set
+    const rev1 = await apiFetch(h.baseUrl, "/api/new-year-draw/reveal", h.emirgan.token, {
+      method: "POST",
+      body: JSON.stringify({ participantId: participants[0].id }),
+    });
+    assert.equal(rev1.status, 200);
+
+    const resetEvtPromise = new Promise<any>((resolve) => socketA!.once("new_year_draw:reset", resolve));
+    const notifUpdatedPromise = new Promise<void>((resolve) => socketA!.once("notifications_updated", () => resolve()));
+
+    // Emirgan resets the official draw
+    const resetRes = await apiFetch(h.baseUrl, "/api/new-year-draw/reset", h.emirgan.token, { method: "POST" });
+    assert.equal(resetRes.status, 200);
+    assert.equal(resetRes.json.status, "waiting");
+    assert.equal(resetRes.json.assignmentsLocked, false);
+    assert.equal(resetRes.json.assignedCount, 4, "Participant account assignments must be preserved on reset");
+    assert.equal(resetRes.json.allAssigned, true);
+    assert.equal(resetRes.json.showPlan, null);
+
+    const [resetEvt] = await Promise.all([resetEvtPromise, notifUpdatedPromise]);
+    assert.equal(resetEvt.resetByUsername, "emirgan");
+
+    // All official pairings & draw notifications are wiped, unrelated notification stays
+    assert.equal(Number((await h.client.execute(`SELECT COUNT(*) AS c FROM new_year_draw_recipients`)).rows[0].c), 0);
+    assert.equal(Number((await h.client.execute(`SELECT COUNT(*) AS c FROM new_year_draw_pairs`)).rows[0].c), 0);
+    assert.equal(Number((await h.client.execute(`SELECT COUNT(*) AS c FROM new_year_draw_result_notifications`)).rows[0].c), 0);
+    assert.equal(Number((await h.client.execute(`SELECT COUNT(*) AS c FROM notifications WHERE type = 'new_year_draw_result'`)).rows[0].c), 0);
+    assert.equal(Number((await h.client.execute(`SELECT COUNT(*) AS c FROM notifications WHERE type = 'like'`)).rows[0].c), 1);
+
+    // Direct unauthorized SQL tampering is STILL blocked after a new draw starts!
+    const start2 = await apiFetch(h.baseUrl, "/api/new-year-draw/start", h.emirgan.token, { method: "POST" });
+    assert.equal(start2.status, 200);
+    assert.equal(start2.json.status, "drawing");
+    await assert.rejects(h.client.execute("DELETE FROM new_year_draw_recipients"));
+
+    // Emirgan can also reset an in-progress ('drawing') draw cleanly
+    const midReset = await apiFetch(h.baseUrl, "/api/new-year-draw/reset", h.emirgan.token, { method: "POST" });
+    assert.equal(midReset.status, 200);
+    assert.equal(midReset.json.status, "waiting");
+
+    // Start & complete Official Draw #3 cleanly
+    const start3 = await apiFetch(h.baseUrl, "/api/new-year-draw/start", h.ugur.token, { method: "POST" });
+    assert.equal(start3.status, 200);
+    const completed3 = await finishCeremony(h);
+    assert.equal(completed3.json.status, "completed");
+    assert.equal(Number((await h.client.execute(`SELECT COUNT(*) AS c FROM notifications WHERE type = 'new_year_draw_result'`)).rows[0].c), 4);
+  } finally {
+    if (socketA) socketA.disconnect();
+    await h.close();
+    fs.rmSync(h.tempDir, { recursive: true, force: true });
+  }
+});
+
+test("One-time startup migration resets legacy completed official draw and deletes its notifications exactly once", async () => {
+  const h = await createTestHarness();
+  try {
+    await prepareSmallRoster(h, 4);
+    assert.equal((await apiFetch(h.baseUrl, "/api/new-year-draw/start", h.ugur.token, { method: "POST" })).status, 200);
+    assert.equal((await finishCeremony(h)).json.status, "completed");
+    assert.equal(Number((await h.client.execute(`SELECT COUNT(*) AS c FROM notifications WHERE type = 'new_year_draw_result'`)).rows[0].c), 4);
+
+    // Simulate pre-upgrade DB by removing the one-time migration record
+    await h.client.execute(`DELETE FROM new_year_draw_migrations WHERE name = 'reset_official_draw_fair_v1'`);
+
+    // Re-running initNewYearDrawTables (boot) MUST reset the old completed draw & delete its notifications
+    await initNewYearDrawTables(h.client);
+    const afterMigrationState = (await apiFetch(h.baseUrl, "/api/new-year-draw/state", h.emirgan.token)).json;
+    assert.equal(afterMigrationState.status, "waiting");
+    assert.equal(afterMigrationState.assignedCount, 4);
+    assert.equal(Number((await h.client.execute(`SELECT COUNT(*) AS c FROM new_year_draw_recipients`)).rows[0].c), 0);
+    assert.equal(Number((await h.client.execute(`SELECT COUNT(*) AS c FROM notifications WHERE type = 'new_year_draw_result'`)).rows[0].c), 0);
+
+    // Now conduct a fresh fair official draw and simulate a SECOND restart: MUST NOT wipe the new draw!
+    assert.equal((await apiFetch(h.baseUrl, "/api/new-year-draw/start", h.emirgan.token, { method: "POST" })).status, 200);
+    assert.equal((await finishCeremony(h)).json.status, "completed");
+    await initNewYearDrawTables(h.client);
+    const afterSecondBoot = (await apiFetch(h.baseUrl, "/api/new-year-draw/state", h.emirgan.token)).json;
+    assert.equal(afterSecondBoot.status, "completed");
+    assert.equal(Number((await h.client.execute(`SELECT COUNT(*) AS c FROM notifications WHERE type = 'new_year_draw_result'`)).rows[0].c), 4);
+  } finally {
+    await h.close();
+    fs.rmSync(h.tempDir, { recursive: true, force: true });
+  }
+});
+

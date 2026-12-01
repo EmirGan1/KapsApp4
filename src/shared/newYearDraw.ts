@@ -1,3 +1,20 @@
+import type { NewYearDrawShowPlan } from "./newYearDrawShow";
+export type {
+  IntroSkitType,
+  MidDrawEventType,
+  ShowSkitSegment,
+  MidDrawEventSegment,
+  NewYearDrawShowPlan,
+  ActiveShowMoment,
+} from "./newYearDrawShow";
+export {
+  MAX_OFFICIAL_DRAW_DURATION_MS,
+  generateNewYearDrawShowPlan,
+  getRevealedBoxCountAt,
+  getRealCountdownSecondsLeft,
+  getActiveShowMoment,
+} from "./newYearDrawShow";
+
 export const NEW_YEAR_DRAW_KEY = "yilbasi_2026" as const;
 
 export const NEW_YEAR_DRAW_PARTICIPANTS: readonly string[] = [
@@ -61,6 +78,7 @@ export interface NewYearDrawParticipantPublic {
   assignedColor?: string | null;
 }
 
+
 export interface NewYearDrawViewerInfo {
   userId: number;
   username: string;
@@ -68,6 +86,7 @@ export interface NewYearDrawViewerInfo {
   canManageParticipants: boolean;
   canStartDraw: boolean;
   canRunDemo: boolean;
+  canResetDraw: boolean;
   myParticipantId: number | null;
   myParticipantName: string | null;
   hasRevealed: boolean;
@@ -90,6 +109,7 @@ export interface NewYearDrawPublicState {
     stepIntervalMs: number;
     totalDurationMs: number;
   };
+  showPlan?: NewYearDrawShowPlan | null;
   participants: NewYearDrawParticipantPublic[];
   managementParticipants?: NewYearDrawParticipantPublic[];
   viewer: NewYearDrawViewerInfo;
@@ -125,4 +145,11 @@ export interface NewYearDrawStartedEvent {
     stepIntervalMs: number;
     totalDurationMs: number;
   };
+  showPlan?: NewYearDrawShowPlan | null;
+}
+
+export interface NewYearDrawResetEvent {
+  drawKey: string;
+  resetByUsername: string;
+  resetAt: string;
 }

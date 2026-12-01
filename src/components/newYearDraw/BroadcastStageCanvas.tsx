@@ -57,10 +57,20 @@ interface Shockwave {
   dur: number;
 }
 
+export type StudioLightingMode =
+  | "normal"
+  | "blackout"
+  | "frozen"
+  | "disco"
+  | "suspense"
+  | "turbo";
+
 export interface StudioStepOptions {
   lampOn: number;
   snowFade: number;
   dustRate: number;
+  snowSpeedScale?: number;
+  lightingMode?: StudioLightingMode;
   reducedMotion?: boolean;
 }
 
@@ -286,12 +296,20 @@ export const BroadcastBackdropLayer = forwardRef<
         bx.fillRect(0, FLOOR * K - 14, W, H - (FLOOR * K - 14));
 
         bx.globalCompositeOperation = "lighter";
+        const mode = opts.lightingMode ?? "normal";
+        const sweepMult = mode === "disco" ? 2.8 : mode === "turbo" ? 2.3 : mode === "suspense" ? 0.35 : 1.0;
         for (let i = 0; i < LAMPS.length; i++) {
           const L = LAMPS[i];
+          if (mode === "suspense" && i !== 1) continue;
           const on = clamp(opts.lampOn * 3 - i * 0.42, 0, 1);
           if (on <= 0.001) continue;
-          const flick = rm ? 0.94 : 0.86 + 0.14 * fbm(i * 31 + t * 5.5);
-          const sway = rm ? 0 : Math.sin(t * L.sp * 2 + i * 1.7) * 95;
+          const flick =
+            mode === "blackout"
+              ? (Math.sin(t * 28 + i * 7) > 0.72 ? 0.45 : 0.04)
+              : rm
+              ? 0.94
+              : 0.86 + 0.14 * fbm(i * 31 + t * 5.5);
+          const sway = rm ? 0 : Math.sin(t * L.sp * 2 * sweepMult + i * 1.7) * (mode === "disco" ? 155 : 95);
           const tx = (L.tx + sway) * K;
           const ty = (FLOOR + 30) * K;
           const sx = L.x * K;
@@ -303,10 +321,23 @@ export const BroadcastBackdropLayer = forwardRef<
           const px = -Math.sin(ang);
           const py = Math.cos(ang);
           const g = bx.createLinearGradient(sx, sy, ex, ey);
-          const al = 0.17 * on * flick;
-          g.addColorStop(0, `hsla(${L.hue},92%,72%,${al})`);
-          g.addColorStop(0.45, `hsla(${L.hue},92%,62%,${al * 0.42})`);
-          g.addColorStop(1, `hsla(${L.hue},92%,55%,0)`);
+          const hue =
+            mode === "frozen"
+              ? 198 + (i % 2) * 14
+              : mode === "blackout"
+              ? i % 2 === 0
+                ? 2
+                : 215
+              : mode === "disco"
+              ? (L.hue + t * 95 + i * 55) % 360
+              : mode === "turbo"
+              ? 42 + (i % 2) * 10
+              : L.hue;
+          const alBase = mode === "disco" ? 0.22 : mode === "turbo" ? 0.21 : mode === "frozen" ? 0.15 : 0.17;
+          const al = alBase * on * flick;
+          g.addColorStop(0, `hsla(${hue},92%,72%,${al})`);
+          g.addColorStop(0.45, `hsla(${hue},92%,62%,${al * 0.42})`);
+          g.addColorStop(1, `hsla(${hue},92%,55%,0)`);
           bx.fillStyle = g;
           bx.beginPath();
           bx.moveTo(sx + px * hw * 0.22, sy + py * hw * 0.22);
@@ -317,8 +348,8 @@ export const BroadcastBackdropLayer = forwardRef<
           bx.fill();
 
           const pg = bx.createRadialGradient(tx, ty - 6, 0, tx, ty - 6, 150 * K);
-          pg.addColorStop(0, `hsla(${L.hue},95%,66%,${0.17 * on * flick})`);
-          pg.addColorStop(1, `hsla(${L.hue},95%,60%,0)`);
+          pg.addColorStop(0, `hsla(${hue},95%,66%,${0.17 * on * flick})`);
+          pg.addColorStop(1, `hsla(${hue},95%,60%,0)`);
           bx.fillStyle = pg;
           bx.save();
           bx.translate(tx, ty - 6);
@@ -329,8 +360,8 @@ export const BroadcastBackdropLayer = forwardRef<
           bx.restore();
 
           const hg = bx.createRadialGradient(sx, sy, 0, sx, sy, 46 * K);
-          hg.addColorStop(0, `hsla(${L.hue},100%,85%,${0.6 * on * flick})`);
-          hg.addColorStop(1, `hsla(${L.hue},100%,70%,0)`);
+          hg.addColorStop(0, `hsla(${hue},100%,85%,${0.6 * on * flick})`);
+          hg.addColorStop(1, `hsla(${hue},100%,70%,0)`);
           bx.fillStyle = hg;
           bx.beginPath();
           bx.arc(sx, sy, 46 * K, 0, 6.2832);
@@ -413,10 +444,11 @@ export const BroadcastBackdropLayer = forwardRef<
         });
       }
 
-      if (!rm) {
+      const snowSpeed = opts.snowSpeedScale === undefined ? 1 : opts.snowSpeedScale;
+      if (!rm && snowSpeed > 0.001) {
         for (const s of snowRef.current) {
-          s.yn += (s.sp * dt) / Math.max(300, fh);
-          s.xn += (Math.sin(t * 0.55 + s.ph) * s.amp * dt) / Math.max(300, fw);
+          s.yn += (s.sp * dt * snowSpeed) / Math.max(300, fh);
+          s.xn += (Math.sin(t * 0.55 + s.ph) * s.amp * dt * snowSpeed) / Math.max(300, fw);
           if (s.yn > 1.02) {
             s.yn = -0.02;
             s.xn = Math.random();

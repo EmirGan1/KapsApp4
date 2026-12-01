@@ -32,10 +32,15 @@ import CinematicDrawStage from "./newYearDraw/CinematicDrawStage";
 import { useNewYearDrawAudio } from "../utils/useNewYearDrawAudio";
 import { getApiUrl, getAuthHeaders } from "../utils/api";
 import {
+  getActiveShowMoment,
+  getRealCountdownSecondsLeft,
+  getRevealedBoxCountAt,
   NewYearDrawAssignableUser,
   NewYearDrawParticipantPublic,
   NewYearDrawPublicState,
+  NewYearDrawResetEvent,
   NewYearDrawRevealResult,
+  NewYearDrawShowPlan,
   NewYearDrawStartedEvent,
 } from "../shared/newYearDraw";
 
@@ -44,6 +49,7 @@ export interface NewYearDrawPanelProps {
   currentUserId: number;
   currentUsername: string;
   onBackToMain: () => void;
+  isGlobalOverlay?: boolean;
 }
 
 interface DemoSessionLocal {
@@ -55,6 +61,7 @@ interface DemoSessionLocal {
     stepIntervalMs: number;
     totalDurationMs: number;
   };
+  showPlan?: NewYearDrawShowPlan | null;
   participants: Array<{
     id: number;
     fullName: string;
@@ -72,6 +79,7 @@ function normalizeTr(value: string): string {
 export default function NewYearDrawPanel({
   socket,
   onBackToMain,
+  isGlobalOverlay = false,
 }: NewYearDrawPanelProps) {
   const stageRootRef = useRef<HTMLDivElement | null>(null);
 
@@ -89,9 +97,11 @@ export default function NewYearDrawPanel({
   // Fullscreen presentation mode
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
-  // Official draw start confirmation & loading
+  // Official draw start / reset confirmation & loading
   const [showStartConfirm, setShowStartConfirm] = useState<boolean>(false);
   const [startingOfficial, setStartingOfficial] = useState<boolean>(false);
+  const [showResetConfirm, setShowResetConfirm] = useState<boolean>(false);
+  const [resettingOfficial, setResettingOfficial] = useState<boolean>(false);
 
   // Demo mode (Emirgan exclusive — never touches official DB or broadcasts)
   const [demoSession, setDemoSession] = useState<DemoSessionLocal | null>(null);
@@ -186,7 +196,7 @@ export default function NewYearDrawPanel({
     };
 
     const handleDrawStarted = (payload: NewYearDrawStartedEvent) => {
-      // Never leak pairings (none exist in payload); sync official start timestamp immediately
+      // Never leak pairings (none exist in payload); sync official start timestamp & showPlan immediately
       setDrawState((prev) => {
         if (!prev) return prev;
         return {
@@ -197,6 +207,7 @@ export default function NewYearDrawPanel({
           startedByUsername: payload.startedByUsername,
           assignmentsLocked: true,
           timing: payload.timing || prev.timing,
+          showPlan: payload.showPlan ?? prev.showPlan ?? null,
         };
       });
       setNowMs(Date.now());
@@ -205,6 +216,13 @@ export default function NewYearDrawPanel({
     };
 
     const handleDrawCompleted = () => {
+      fetchOfficialState(false);
+    };
+
+    const handleDrawReset = (_payload?: NewYearDrawResetEvent) => {
+      setRevealResult(null);
+      setShowStartConfirm(false);
+      setShowResetConfirm(false);
       fetchOfficialState(false);
     };
 
@@ -219,6 +237,7 @@ export default function NewYearDrawPanel({
     socket.on("disconnect", handleDisconnect);
     socket.on("new_year_draw:started", handleDrawStarted);
     socket.on("new_year_draw:completed", handleDrawCompleted);
+    socket.on("new_year_draw:reset", handleDrawReset);
     socket.on("new_year_draw:assignments_updated", handleAssignmentsUpdated);
 
     return () => {
@@ -226,6 +245,7 @@ export default function NewYearDrawPanel({
       socket.off("disconnect", handleDisconnect);
       socket.off("new_year_draw:started", handleDrawStarted);
       socket.off("new_year_draw:completed", handleDrawCompleted);
+      socket.off("new_year_draw:reset", handleDrawReset);
       socket.off("new_year_draw:assignments_updated", handleAssignmentsUpdated);
     };
   }, [socket, fetchOfficialState, fetchAssignableUsers, isManageOpen]);
@@ -252,6 +272,8 @@ export default function NewYearDrawPanel({
       if (e.key === "Escape") {
         if (revealResult) {
           setRevealResult(null);
+        } else if (showResetConfirm) {
+          setShowResetConfirm(false);
         } else if (showStartConfirm) {
           setShowStartConfirm(false);
         } else if (openSelectorForId !== null) {
@@ -267,7 +289,7 @@ export default function NewYearDrawPanel({
       document.removeEventListener("fullscreenchange", onFullscreenChange);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [isFullscreen, revealResult, showStartConfirm, openSelectorForId]);
+  }, [isFullscreen, revealResult, showStartConfirm, showResetConfirm, openSelectorForId]);
 
   const toggleFullscreen = useCallback(async () => {
     const next = !isFullscreen;
@@ -355,11 +377,20 @@ export default function NewYearDrawPanel({
     return Math.max(0, nowMs + activeOffsetMs - activeStartedAtMs);
   }, [activeStartedAtMs, isDemoMode, nowMs, activeOffsetMs]);
 
-  const countdownSecondsLeft = useMemo(() => {
-    if (effectiveStatus !== "drawing") return 0;
-    if (elapsedMs >= activeTiming.countdownMs) return 0;
-    return Math.max(1, Math.ceil((activeTiming.countdownMs - elapsedMs) / 1000));
-  }, [effectiveStatus, elapsedMs, activeTiming.countdownMs]);
+  const activeShowPlan: NewYearDrawShowPlan | null = isDemoMode
+    ? demoSession.showPlan ?? null
+    : drawState?.showPlan ?? null;
+
+  const countdownSecondsLeft = useMemo(
+    () =>
+      getRealCountdownSecondsLeft(
+        elapsedMs,
+        effectiveStatus,
+        activeTiming,
+        activeShowPlan
+      ),
+    [elapsedMs, effectiveStatus, activeTiming, activeShowPlan]
+  );
 
   const visibleParticipants: Array<{
     id: number;
@@ -385,16 +416,22 @@ export default function NewYearDrawPanel({
   }, [isDemoMode, demoSession, drawState]);
 
   // Number of concealed boxes revealed sequentially left-to-right, top-to-bottom (independent of pairings!)
-  const revealedBoxCount = useMemo(() => {
-    if (effectiveStatus === "waiting") return 0;
-    if (effectiveStatus === "completed") return visibleParticipants.length;
-    if (elapsedMs < activeTiming.countdownMs) return 0;
-    const afterCountdown = elapsedMs - activeTiming.countdownMs;
-    return Math.min(
-      visibleParticipants.length,
-      Math.floor(afterCountdown / activeTiming.stepIntervalMs) + 1
-    );
-  }, [effectiveStatus, elapsedMs, activeTiming, visibleParticipants.length]);
+  const revealedBoxCount = useMemo(
+    () =>
+      getRevealedBoxCountAt(
+        elapsedMs,
+        effectiveStatus,
+        visibleParticipants.length,
+        activeTiming,
+        activeShowPlan
+      ),
+    [effectiveStatus, elapsedMs, activeTiming, activeShowPlan, visibleParticipants.length]
+  );
+
+  const activeShowMoment = useMemo(
+    () => getActiveShowMoment(effectiveStatus, elapsedMs, activeShowPlan),
+    [effectiveStatus, elapsedMs, activeShowPlan]
+  );
 
   const activePulseIndex =
     effectiveStatus === "drawing" && revealedBoxCount > 0 && revealedBoxCount <= visibleParticipants.length
@@ -450,6 +487,40 @@ export default function NewYearDrawPanel({
     }
   };
 
+  const handleResetOfficialDraw = async () => {
+    setResettingOfficial(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch(getApiUrl("/api/new-year-draw/reset"), {
+        method: "POST",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMessage(data?.error || "Resmi çekiliş sıfırlanamadı.");
+        setShowResetConfirm(false);
+        return;
+      }
+      setShowResetConfirm(false);
+      setRevealResult(null);
+      setDemoSession(null);
+      const nextState = (data?.participants ? data : data?.state) as
+        | NewYearDrawPublicState
+        | undefined;
+      if (nextState) {
+        setDrawState(nextState);
+        setClockOffsetMs(nextState.serverNowMs - Date.now());
+        setNowMs(Date.now());
+      } else {
+        await fetchOfficialState(false);
+      }
+    } catch {
+      setErrorMessage("Resmi çekiliş sıfırlanırken ağ hatası oluştu.");
+    } finally {
+      setResettingOfficial(false);
+    }
+  };
+
   const handleStartDemoDraw = async () => {
     setStartingDemo(true);
     setErrorMessage(null);
@@ -478,6 +549,7 @@ export default function NewYearDrawPanel({
         startedAtMs: localStart,
         serverNowMs: localStart,
         timing: data.timing,
+        showPlan: data.showPlan ?? null,
         participants: demoParticipants,
       });
       setNowMs(localStart);
@@ -609,6 +681,14 @@ export default function NewYearDrawPanel({
   const statusText = useMemo(() => {
     if (isDemoMode) {
       if (effectiveStatus === "drawing") {
+        if (activeShowMoment.stage === "intro_skit" && activeShowMoment.headline) {
+          return `Deneme Gösterisi · ${activeShowMoment.headline}`;
+        }
+        if (activeShowMoment.midEvent) {
+          return activeShowMoment.midEvent.type === "freeze_whack"
+            ? "SİSTEM DONDU · Uğur Müdahale Ediyor!"
+            : `Deneme · ${activeShowMoment.midEvent.headline}`;
+        }
         return countdownSecondsLeft > 0
           ? `Deneme Geri Sayımı (${countdownSecondsLeft})`
           : `Deneme Çekilişi (${revealedBoxCount}/${visibleParticipants.length})`;
@@ -617,6 +697,14 @@ export default function NewYearDrawPanel({
     }
     if (effectiveStatus === "waiting") return "Kura Başlangıcı Bekleniyor";
     if (effectiveStatus === "drawing") {
+      if (activeShowMoment.stage === "intro_skit" && activeShowMoment.headline) {
+        return `Canlı Yayın · ${activeShowMoment.headline}`;
+      }
+      if (activeShowMoment.midEvent) {
+        return activeShowMoment.midEvent.type === "freeze_whack"
+          ? "SİSTEM DONDU · Uğur Müdahale Ediyor!"
+          : `Canlı Yayın · ${activeShowMoment.midEvent.headline}`;
+      }
       return countdownSecondsLeft > 0
         ? `Geri Sayım (${countdownSecondsLeft})`
         : `Eşleşmeler Yerleştiriliyor (${revealedBoxCount}/${visibleParticipants.length})`;
@@ -625,6 +713,7 @@ export default function NewYearDrawPanel({
   }, [
     isDemoMode,
     effectiveStatus,
+    activeShowMoment,
     countdownSecondsLeft,
     revealedBoxCount,
     visibleParticipants.length,
@@ -632,6 +721,7 @@ export default function NewYearDrawPanel({
 
   const canManage = Boolean(drawState?.viewer.canManageParticipants);
   const canStartOfficial = Boolean(drawState?.viewer.canStartDraw);
+  const canResetOfficial = Boolean(drawState?.viewer.canResetDraw);
   const canRunDemo = Boolean(drawState?.viewer.canRunDemo);
 
   return (
@@ -640,6 +730,8 @@ export default function NewYearDrawPanel({
       className={
         isFullscreen
           ? "fixed inset-0 z-[9990] flex flex-col overflow-y-auto bg-[#04060c] text-white"
+          : isGlobalOverlay
+          ? "fixed inset-0 z-[9980] flex flex-col overflow-y-auto bg-[#04060c] text-white"
           : "relative flex-1 flex flex-col min-h-0 overflow-y-auto bg-[#04060c] text-white"
       }
     >
@@ -661,10 +753,28 @@ export default function NewYearDrawPanel({
               type="button"
               onClick={isFullscreen ? toggleFullscreen : onBackToMain}
               className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-200 transition-colors hover:border-amber-300/40 hover:bg-white/10 hover:text-white cursor-pointer shrink-0"
-              aria-label={isFullscreen ? "Tam Ekrandan Çık" : "Ana Sayfaya Dön"}
-              title={isFullscreen ? "Tam Ekrandan Çık" : "Ana Sayfaya Dön"}
+              aria-label={
+                isFullscreen
+                  ? "Tam Ekrandan Çık"
+                  : isGlobalOverlay
+                  ? "Canlı Sahneyi Kapat"
+                  : "Ana Sayfaya Dön"
+              }
+              title={
+                isFullscreen
+                  ? "Tam Ekrandan Çık"
+                  : isGlobalOverlay
+                  ? "Canlı Sahneyi Kapat"
+                  : "Ana Sayfaya Dön"
+              }
             >
-              {isFullscreen ? <Minimize2 size={18} /> : <ArrowLeft size={18} />}
+              {isFullscreen ? (
+                <Minimize2 size={18} />
+              ) : isGlobalOverlay ? (
+                <X size={18} />
+              ) : (
+                <ArrowLeft size={18} />
+              )}
             </button>
 
             <div className="min-w-0">
@@ -750,6 +860,23 @@ export default function NewYearDrawPanel({
               >
                 <Play size={15} className="shrink-0 fill-current" />
                 <span>Resmi Çekilişi Başlat</span>
+              </button>
+            )}
+
+            {canResetOfficial && !isDemoMode && drawState && drawState.status !== "waiting" && (
+              <button
+                type="button"
+                onClick={() => setShowResetConfirm(true)}
+                disabled={resettingOfficial}
+                title="Mevcut resmi çekilişi yok say, giden çekiliş bildirimlerini sil ve yeniden resmi çekilişe hazırla"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-rose-400/45 bg-rose-500/15 px-3.5 py-2 text-xs sm:text-sm font-bold text-rose-200 transition-colors hover:border-rose-300/70 hover:bg-rose-500/25 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                {resettingOfficial ? (
+                  <Loader2 size={15} className="animate-spin shrink-0" />
+                ) : (
+                  <RotateCcw size={15} className="shrink-0" />
+                )}
+                <span>Resmi Çekilişi Sıfırla</span>
               </button>
             )}
 
@@ -1166,6 +1293,7 @@ export default function NewYearDrawPanel({
             revealedBoxCount={revealedBoxCount}
             totalParticipants={visibleParticipants.length}
             isDemoMode={isDemoMode}
+            showPlan={activeShowPlan}
             onCinematicCue={drawAudio.playFx}
           >
             {/* Existing 24-Card Responsive Draw Table (logic & rules 100% preserved) */}
@@ -1290,9 +1418,8 @@ export default function NewYearDrawPanel({
               Resmi Yılbaşı Çekilişi Başlatılsın mı?
             </h2>
             <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
-              Bu işlem <strong className="text-white">tek seferliktir</strong> ve geri alınamaz.
-              Tüm bağlı kullanıcılarda 3 saniyelik geri sayım aynı anda başlar, dahil edilen tüm katılımcılar için
-              gizli hediye atamaları kalıcı olarak kaydedilir ve katılımcı atamaları kilitlenir.
+              Çekiliş başlatıldığında <strong className="text-white">tüm bağlı kullanıcıların ekranında</strong> canlı kura sahnesi otomatik olarak açılır.
+              Uğur Uğurlu&apos;nun rastgele sahne gösterisiyle başlayıp %100 eşit ve adil gizli eşleşmeler kalıcı olarak kaydedilir.
             </p>
 
             <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
@@ -1316,6 +1443,55 @@ export default function NewYearDrawPanel({
                   <Sparkles size={16} />
                 )}
                 <span>Evet, Resmi Çekilişi Başlat</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* OFFICIAL DRAW RESET CONFIRMATION MODAL (Emirgan exclusive) */}
+      {showResetConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="nyd-reset-confirm-title"
+          className="fixed inset-0 z-[9995] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-rose-400/45 bg-[#091229] p-6 text-white shadow-2xl">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-rose-300">
+              <RotateCcw size={15} />
+              <span>Emirgan Yetkili Sıfırlama</span>
+            </div>
+            <h2 id="nyd-reset-confirm-title" className="mt-2 text-xl font-extrabold text-white">
+              Mevcut Resmi Çekiliş Yok Sayılsın mı?
+            </h2>
+            <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
+              Bu işlem mevcut resmi çekiliş eşleşmelerini tamamen temizler ve önceki çekilişten{" "}
+              <strong className="text-white">tüm kullanıcılara giden çekiliş bildirimlerini kalıcı olarak siler</strong>.
+              Katılımcı — hesap eşleştirmeleri korunur ve hemen yeni bir resmi çekiliş başlatılabilir.
+            </p>
+
+            <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={resettingOfficial}
+                onClick={() => setShowResetConfirm(false)}
+                className="min-h-[44px] rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-bold text-slate-200 hover:bg-white/10 cursor-pointer"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                disabled={resettingOfficial}
+                onClick={handleResetOfficialDraw}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-rose-400 to-rose-500 px-5 py-2.5 text-sm font-extrabold text-white hover:from-rose-300 hover:to-rose-400 disabled:opacity-50 cursor-pointer"
+              >
+                {resettingOfficial ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <RotateCcw size={16} />
+                )}
+                <span>Evet, Sıfırla ve Bildirimleri Sil</span>
               </button>
             </div>
           </div>

@@ -93,7 +93,7 @@ import VoiceCallInviteModal, { VoiceCallInvite } from "./components/VoiceCallInv
 import KapAttackOverlay from "./components/KapAttackOverlay";
 import KapscareOverlay from "./components/KapscareOverlay";
 import RemotePopupOverlay from "./components/RemotePopupOverlay";
-import { getSocketUrl, getApiUrl } from "./utils/api";
+import { getSocketUrl, getApiUrl, getAuthHeaders } from "./utils/api";
 import { getCachedHardwareFingerprint, getHardwareFingerprint } from "./utils/deviceFingerprint";
 import { isVisibleToUser } from "./types";
 import { getCachedWeather, fetchWeatherForecast, DEFAULT_ISTANBUL_LOCATION, getWeatherMeta, WeatherData } from "./utils/weatherService";
@@ -152,12 +152,15 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>(initialResolved.tab);
   const [hasOpenedAiChecker, setHasOpenedAiChecker] = useState(false);
   const [hasOpenedKapsAi, setHasOpenedKapsAi] = useState(false);
+  const [liveDrawTakeover, setLiveDrawTakeover] = useState<{ startedAtMs: number } | null>(null);
+  const dismissedDrawStartedAtRef = useRef<number | null>(null);
 
   useEffect(clearLegacyAiCheckerData, []);
 
   useEffect(() => {
     if (activeTab === "ai-checker") setHasOpenedAiChecker(true);
     if (activeTab === "kapsapp-ai") setHasOpenedKapsAi(true);
+    if (activeTab === "new-year-draw") setLiveDrawTakeover(null);
   }, [activeTab]);
   const [activeSubject, setActiveSubject] = useState<string | null>(initialResolved.subject || null);
   const [viewingUserId, setViewingUserId] = useState<number>(initialResolved.userId || currentUserId);
@@ -730,9 +733,55 @@ export default function App() {
             setUnreadDmCount(total);
           }
         });
+        if (!isDemoSession) {
+          fetch(getApiUrl("/api/new-year-draw/state"), {
+            headers: getAuthHeaders({ "Content-Type": "application/json" }),
+            cache: "no-store",
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data: any) => {
+              if (
+                data?.status === "drawing" &&
+                typeof data?.startedAtMs === "number" &&
+                activeTabRef.current !== "new-year-draw" &&
+                dismissedDrawStartedAtRef.current !== data.startedAtMs
+              ) {
+                setLiveDrawTakeover({ startedAtMs: data.startedAtMs });
+              }
+            })
+            .catch(() => {});
+        }
       };
 
       newSocket.on("connect", onConnect);
+
+      newSocket.on("new_year_draw:started", (payload: { startedAtMs?: number }) => {
+        if (isDemoSession) return;
+        const startedAtMs = Number(payload?.startedAtMs || Date.now());
+        dismissedDrawStartedAtRef.current = null;
+        if (activeTabRef.current !== "new-year-draw") {
+          setLiveDrawTakeover({ startedAtMs });
+        }
+      });
+
+      newSocket.on("new_year_draw:reset", () => {
+        dismissedDrawStartedAtRef.current = null;
+        setLiveDrawTakeover(null);
+        setToasts((prev) => prev.filter((t) => t.type !== "new_year_draw_result"));
+        newSocket.emit("get_notifications", (notifs: any[]) => {
+          if (Array.isArray(notifs)) {
+            setUnreadNotificationsCount(notifs.filter((n) => !n.read).length);
+          }
+        });
+      });
+
+      newSocket.on("notifications_updated", () => {
+        newSocket.emit("get_notifications", (notifs: any[]) => {
+          if (Array.isArray(notifs)) {
+            setUnreadNotificationsCount(notifs.filter((n) => !n.read).length);
+          }
+        });
+      });
 
       newSocket.on("session_revoked", () => {
         if (!isDemoSession) handleLogout();
@@ -2077,6 +2126,20 @@ export default function App() {
             currentUserId={currentUserId}
             currentUsername={username}
             onBackToMain={() => handleTabChange('dashboard')}
+          />
+        )}
+
+        {/* Global Cross-Page Live Draw Takeover Overlay */}
+        {liveDrawTakeover !== null && activeTab !== 'new-year-draw' && (
+          <NewYearDrawPanel
+            socket={socket}
+            currentUserId={currentUserId}
+            currentUsername={username}
+            isGlobalOverlay
+            onBackToMain={() => {
+              dismissedDrawStartedAtRef.current = liveDrawTakeover.startedAtMs;
+              setLiveDrawTakeover(null);
+            }}
           />
         )}
 

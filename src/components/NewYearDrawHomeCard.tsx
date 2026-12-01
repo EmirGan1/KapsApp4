@@ -45,10 +45,12 @@ export default function NewYearDrawHomeCard({
     };
     socket.on("new_year_draw:started", handleSync);
     socket.on("new_year_draw:completed", handleSync);
+    socket.on("new_year_draw:reset", handleSync);
     socket.on("new_year_draw:assignments_updated", handleSync);
     return () => {
       socket.off("new_year_draw:started", handleSync);
       socket.off("new_year_draw:completed", handleSync);
+      socket.off("new_year_draw:reset", handleSync);
       socket.off("new_year_draw:assignments_updated", handleSync);
     };
   }, [socket, fetchDrawSummary]);
