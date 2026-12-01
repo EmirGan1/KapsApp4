@@ -32,6 +32,7 @@ import { registerAgendaController } from "./src/server/agendaController";
 import { registerActivityGames } from "./src/server/activityGames";
 import { initAyvalikCasTables, registerAyvalikCasRoutes } from "./src/server/ayvalikController";
 import { initNewYearDrawTables, registerNewYearDrawRoutes } from "./src/server/newYearDraw";
+import { registerWeatherRoutes } from "./src/server/weatherRoutes";
 import { setupChatSocketHandlers } from "./src/server/socket";
 import { initPasswordResetDb, registerPasswordResetRoutes } from "./src/server/passwordResetController";
 import { registerTravel } from "./src/server/travel";
@@ -3195,6 +3196,7 @@ async function startServer() {
   registerAgendaController(app, client);
   registerAyvalikCasRoutes(app, client, io);
   registerNewYearDrawRoutes(app, client, io);
+  registerWeatherRoutes(app, client);
 
   // Admin: Overall System Metrics & Health Dashboard
   app.get("/api/admin/overview", requireEmirganAdmin, async (req, res) => {
@@ -12252,15 +12254,24 @@ async function startServer() {
     forceTimer.unref();
 
     try {
+      io.disconnectSockets(true);
+      if (typeof httpServer.closeAllConnections === "function") {
+        httpServer.closeAllConnections();
+      }
       await new Promise<void>((resolve) => {
         io.close(() => resolve());
       });
     } catch {}
 
     try {
-      await new Promise<void>((resolve) => {
-        httpServer.close(() => resolve());
-      });
+      if (httpServer.listening) {
+        if (typeof httpServer.closeAllConnections === "function") {
+          httpServer.closeAllConnections();
+        }
+        await new Promise<void>((resolve) => {
+          httpServer.close(() => resolve());
+        });
+      }
     } catch {}
 
     await closeDatabaseGracefully(client, dbConfig);

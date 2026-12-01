@@ -4,7 +4,7 @@ export { safeDecodeURI };
 
 // Centralized Route Configuration & SEO Metadata for KapsApp
 
-export type AppTab = "german" | "travel" | "ib-m27" | "dashboard" | "chats" | "announcements" | "agenda" | "global" | "feed" | "folders" | "friends" | "profile" | "notifications" | "subject" | "games" | "voice" | "map" | "admin" | "weather" | "ib-calculator" | "ai-checker" | "kapsapp-ai" | "ayvalik-cas" | "new-year-draw" | "settings";
+export type AppTab = "german" | "travel" | "ib-m27" | "dashboard" | "chats" | "announcements" | "agenda" | "global" | "feed" | "folders" | "friends" | "profile" | "notifications" | "subject" | "games" | "voice" | "map" | "admin" | "weather" | "snow-forecast" | "ib-calculator" | "ai-checker" | "kapsapp-ai" | "ayvalik-cas" | "new-year-draw" | "settings";
 
 export interface RouteMeta {
   path: string;
@@ -81,6 +81,13 @@ export const APP_ROUTES: Record<string, RouteMeta> = {
     title: "Hava Durumu ve Kampüs Rehberi | KapsApp",
     description: "İstanbul ve okul lokasyonu anlık hava durumu, saatlik tahminler, yağış uyarıları ve yapay zeka destekli giyim önerileri.",
     canonical: "https://kapsapp.online/hava-durumu",
+  },
+  snowForecast: {
+    path: "/hava-durumu/kar-tahmini",
+    tab: "snow-forecast",
+    title: "Kar Tahmini & Çoklu Model Analizi | KapsApp",
+    description: "Çoklu meteorolojik model destekli kar yağışı, kar birikimi, yerde tutma ve tahmini okul tatili olasılığı analizi.",
+    canonical: "https://kapsapp.online/hava-durumu/kar-tahmini",
   },
   profile: {
     path: "/profil",
@@ -253,6 +260,11 @@ export function getTabFromPathname(pathname: string): {
     return { tab: "ayvalik-cas" };
   }
 
+  // Snow Forecast aliases
+  if (cleanPath === "/hava-durumu/kar-tahmini" || cleanPath === "/kar-tahmini" || cleanPath === "/snow-forecast") {
+    return { tab: "snow-forecast" };
+  }
+
   // Exact matches
   for (const key of Object.keys(APP_ROUTES)) {
     const meta = APP_ROUTES[key];
@@ -291,6 +303,7 @@ export function getPathFromTab(
     case "folders": return "/dersler";
     case "games": return "/oyunlar";
     case "weather": return "/hava-durumu";
+    case "snow-forecast": return "/hava-durumu/kar-tahmini";
     case "profile": return "/profil";
     case "admin": return "/emirgan";
     case "agenda": return "/ajanda";

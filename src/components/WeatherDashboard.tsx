@@ -45,20 +45,26 @@ import {
   getWindDirectionText,
   getSmartWeatherAdvice,
   getDetailed3DayAdvice,
+  getHourlyForecastForDate,
   SmartWeatherAdvice,
   ThreeDayWeatherAdvice,
 } from '../utils/weatherService';
+import HourlyTempChart, { type ChartHourDatum } from './HourlyTempChart';
+import { formatTurkishDate, formatTurkishFullDate } from '../shared/snowForecast';
 
 interface WeatherDashboardProps {
   darkMode?: boolean;
   onBackToMain?: () => void;
+  onOpenSnowForecast?: () => void;
 }
 
-export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDashboardProps) {
-  const [weatherData, setWeatherData] = useState<WeatherData | null>(() => getCachedWeather());
+export default function WeatherDashboard({ darkMode, onBackToMain, onOpenSnowForecast }: WeatherDashboardProps) {
   const [currentLocation, setCurrentLocation] = useState<WeatherLocation>(() => {
     return getSavedWeatherLocation() || DEFAULT_ISTANBUL_LOCATION;
   });
+  const [weatherData, setWeatherData] = useState<WeatherData | null>(() =>
+    getCachedWeather(getSavedWeatherLocation() || DEFAULT_ISTANBUL_LOCATION)
+  );
 
   const [loading, setLoading] = useState<boolean>(!weatherData);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -73,8 +79,15 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchDebounceRef = useRef<NodeJS.Timeout | null>(null);
 
+  // Selected forecast date for inline hourly graph & timeline (defaults to Today)
+  const [selectedForecastDate, setSelectedForecastDate] = useState<string | null>(
+    () => weatherData?.daily?.[0]?.date ?? null
+  );
+  const [activeHourIdx, setActiveHourIdx] = useState<number>(0);
+
   // Hourly Scroll & Mouse Drag-to-Scroll State
   const hourlyScrollRef = useRef<HTMLDivElement>(null);
+  const modalHourlyScrollRef = useRef<HTMLDivElement>(null);
   const [isDraggingHourly, setIsDraggingHourly] = useState<boolean>(false);
   const [dragStartX, setDragStartX] = useState<number>(0);
   const [dragScrollLeft, setDragScrollLeft] = useState<number>(0);
@@ -84,14 +97,27 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
   const [isAdviceModalOpen, setIsAdviceModalOpen] = useState<boolean>(false);
 
   // Load weather for location
-  const loadWeather = async (loc: WeatherLocation, isSilent = false) => {
+  const loadWeather = async (loc: WeatherLocation, isSilent = false, resetSelection = false) => {
     if (!isSilent) setLoading(true);
     setErrorMsg(null);
+    if (resetSelection) {
+      setSelectedDay(null);
+      setActiveHourIdx(0);
+    }
     try {
       const data = await fetchWeatherForecast(loc.latitude, loc.longitude, loc.name);
       setWeatherData(data);
       saveCachedWeather(data);
       saveWeatherLocation(loc);
+      setSelectedForecastDate((prev) => {
+        if (resetSelection || !prev || !data.daily.some((d) => d.date === prev)) {
+          return data.daily[0]?.date ?? null;
+        }
+        return prev;
+      });
+      if (resetSelection && hourlyScrollRef.current) {
+        hourlyScrollRef.current.scrollLeft = 0;
+      }
     } catch (err: any) {
       setErrorMsg('Hava durumu verisi alınamadı. İnternet bağlantınızı kontrol edin.');
     } finally {
@@ -103,20 +129,42 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
   // Initial load
   useEffect(() => {
     if (!weatherData) {
-      loadWeather(currentLocation);
+      loadWeather(currentLocation, false, true);
     } else {
+      if (!selectedForecastDate && weatherData.daily[0]?.date) {
+        setSelectedForecastDate(weatherData.daily[0].date);
+      }
       // Re-fetch silently if cache is older than 20 minutes
       const age = Date.now() - (weatherData.lastUpdated || 0);
       if (age > 20 * 60 * 1000) {
-        loadWeather(currentLocation, true);
+        loadWeather(currentLocation, true, false);
       }
     }
   }, []);
 
+  // Sync when location is changed from Snow Forecast page
+  useEffect(() => {
+    const onLocationChanged = (ev: Event) => {
+      const custom = ev as CustomEvent<WeatherLocation>;
+      const loc = custom.detail;
+      if (!loc || typeof loc.latitude !== 'number' || typeof loc.longitude !== 'number') return;
+      if (
+        Math.abs(loc.latitude - currentLocation.latitude) > 0.01 ||
+        Math.abs(loc.longitude - currentLocation.longitude) > 0.01 ||
+        loc.name !== currentLocation.name
+      ) {
+        setCurrentLocation(loc);
+        loadWeather(loc, false, true);
+      }
+    };
+    window.addEventListener('kaps:weather_location_changed', onLocationChanged);
+    return () => window.removeEventListener('kaps:weather_location_changed', onLocationChanged);
+  }, [currentLocation]);
+
   // Periodic Auto-refresh every 20 minutes
   useEffect(() => {
     const interval = setInterval(() => {
-      loadWeather(currentLocation, true);
+      loadWeather(currentLocation, true, false);
     }, 20 * 60 * 1000);
     return () => clearInterval(interval);
   }, [currentLocation]);
@@ -202,30 +250,40 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
     setCurrentLocation(loc);
     setShowSearchDropdown(false);
     setSearchQuery('');
-    loadWeather(loc);
+    loadWeather(loc, false, true);
   };
 
   // Manual Refresh
   const handleManualRefresh = () => {
     setRefreshing(true);
-    loadWeather(currentLocation, false);
+    loadWeather(currentLocation, false, false);
+  };
+
+  // Switch active forecast day for inline hourly graph & timeline
+  const handleSelectForecastDate = (isoDate: string) => {
+    setSelectedForecastDate(isoDate);
+    setActiveHourIdx(0);
+    if (hourlyScrollRef.current) {
+      hourlyScrollRef.current.scrollTo({ left: 0, behavior: 'smooth' });
+    }
   };
 
   // Hourly Scroll Controls (Smooth Button Scroll)
-  const scrollHourly = (direction: 'left' | 'right') => {
-    if (!hourlyScrollRef.current) return;
+  const scrollHourly = (direction: 'left' | 'right', refObj = hourlyScrollRef) => {
+    if (!refObj.current) return;
     const scrollAmount = 360;
-    hourlyScrollRef.current.scrollBy({
+    refObj.current.scrollBy({
       left: direction === 'left' ? -scrollAmount : scrollAmount,
       behavior: 'smooth',
     });
   };
 
-  // Mouse Drag-to-Scroll Handlers for Hourly Forecast
+  // Mouse Drag-to-Scroll Handlers for Hourly Forecast (using viewport-accurate getBoundingClientRect)
   const handleMouseDownHourly = (e: React.MouseEvent) => {
     if (!hourlyScrollRef.current) return;
     setIsDraggingHourly(true);
-    setDragStartX(e.pageX - hourlyScrollRef.current.offsetLeft);
+    const rect = hourlyScrollRef.current.getBoundingClientRect();
+    setDragStartX(e.clientX - rect.left);
     setDragScrollLeft(hourlyScrollRef.current.scrollLeft);
   };
 
@@ -240,8 +298,9 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
   const handleMouseMoveHourly = (e: React.MouseEvent) => {
     if (!isDraggingHourly || !hourlyScrollRef.current) return;
     e.preventDefault();
-    const x = e.pageX - hourlyScrollRef.current.offsetLeft;
-    const walk = (x - dragStartX) * 1.5;
+    const rect = hourlyScrollRef.current.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const walk = (x - dragStartX) * 1.4;
     hourlyScrollRef.current.scrollLeft = dragScrollLeft - walk;
   };
 
@@ -293,15 +352,56 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
 
   const smartAdvice = adviceData.todaySummary;
 
-  // Filter 24 hours for selected day in modal
+  // Active day object for inline Hourly Forecast section
+  const activeDayIndex = useMemo(() => {
+    if (!weatherData || !weatherData.daily.length) return 0;
+    const idx = weatherData.daily.findIndex((d) => d.date === selectedForecastDate);
+    return idx >= 0 ? idx : 0;
+  }, [weatherData, selectedForecastDate]);
+
+  const activeDayObj = weatherData?.daily?.[activeDayIndex] ?? null;
+
+  // Strictly timezone-safe 24-hour list for selected forecast day (never silently falls back to Day 0!)
+  const activeDayHourlyList = useMemo(() => {
+    if (!weatherData || !activeDayObj) return [];
+    const strictHours = getHourlyForecastForDate(weatherData, activeDayObj.date);
+    // For Today (index 0), if user wants to see remaining hours + full 24h day context, show all 24h of today
+    return strictHours;
+  }, [weatherData, activeDayObj]);
+
+  const activeDayChartData = useMemo<ChartHourDatum[]>(() => {
+    return activeDayHourlyList.map((h) => ({
+      key: h.time,
+      hourLabel: h.hourLabel,
+      tempC: h.temperature,
+      apparentTempC: h.apparentTemperature,
+      precipProbPct: h.precipitationProbability,
+      precipMm: h.precipitation,
+      snowfallCm: h.snowfall || 0,
+      precipLabelTr: getWeatherMeta(h.weatherCode, h.isDay).label,
+      windKmh: h.windSpeed,
+    }));
+  }, [activeDayHourlyList]);
+
+  // Filter 24 hours strictly for selected day in detail modal
   const selectedDayHourlyList = useMemo(() => {
     if (!selectedDay || !weatherData) return [];
-    const datePrefix = selectedDay.date.substring(0, 10);
-    const sourceList = weatherData.allHourly && weatherData.allHourly.length > 0 ? weatherData.allHourly : weatherData.hourly;
-    const filtered = sourceList.filter((h) => h.time.startsWith(datePrefix));
-    if (filtered.length > 0) return filtered;
-    return sourceList.slice(0, 24);
+    return getHourlyForecastForDate(weatherData, selectedDay.date);
   }, [selectedDay, weatherData]);
+
+  const selectedDayChartData = useMemo<ChartHourDatum[]>(() => {
+    return selectedDayHourlyList.map((h) => ({
+      key: h.time,
+      hourLabel: h.hourLabel,
+      tempC: h.temperature,
+      apparentTempC: h.apparentTemperature,
+      precipProbPct: h.precipitationProbability,
+      precipMm: h.precipitation,
+      snowfallCm: h.snowfall || 0,
+      precipLabelTr: getWeatherMeta(h.weatherCode, h.isDay).label,
+      windKmh: h.windSpeed,
+    }));
+  }, [selectedDayHourlyList]);
 
   return (
     <div className={`w-full h-full flex flex-col ${darkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-800'} dark:bg-slate-950 dark:text-slate-100 overflow-y-auto font-sans select-none transition-colors duration-200`}>
@@ -387,6 +487,19 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
                 </div>
               )}
             </div>
+
+            {/* Dedicated Snow Forecast Button */}
+            {onOpenSnowForecast && (
+              <button
+                type="button"
+                onClick={onOpenSnowForecast}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-50 dark:bg-cyan-950/60 hover:bg-cyan-100 dark:hover:bg-cyan-900/70 text-cyan-800 dark:text-cyan-200 border border-cyan-200 dark:border-cyan-800/80 font-bold text-xs shadow-2xs transition-all cursor-pointer shrink-0 active:scale-95"
+                title="Çoklu kaynaklı kar tahmini ve tatil olasılığı analizi"
+              >
+                <span aria-hidden="true">❄️</span>
+                <span>Kar Tahmini</span>
+              </button>
+            )}
 
             {/* GPS Detect Location Button */}
             <button
@@ -595,116 +708,245 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
             )}
 
             {/* ---------------------------------------------------------------- */}
-            {/* HOURLY FORECAST (Next 24-36 Hours) WITH DESKTOP SCROLL BUTTONS */}
+            {/* HOURLY FORECAST & TEMPERATURE GRAPH (ALL 7 DAYS SELECTABLE) */}
             {/* ---------------------------------------------------------------- */}
-            <section className="bg-white/90 dark:bg-slate-800/80 border border-slate-200/90 dark:border-slate-700/80 rounded-3xl p-4 sm:p-6 shadow-sm dark:shadow-xl backdrop-blur-md space-y-4 transition-colors">
-              <div className="flex items-center justify-between">
+            <section className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm backdrop-blur-md space-y-4 transition-colors">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider">
                   <Clock size={16} className="text-blue-500 dark:text-blue-400" />
-                  <span>Saatlik Hava Tahmini & Yağış Olasılığı</span>
+                  <span>
+                    Saatlik Sıcaklık & Yağış Tahmini
+                    {activeDayObj ? ` — ${activeDayObj.dayLabel} (${activeDayObj.dateFormattedTr || formatTurkishDate(activeDayObj.date)})` : ''}
+                  </span>
                 </div>
 
-                {/* Desktop Left/Right Navigation Scroll Arrows */}
+                {/* Day Navigation + Timeline Scroll Controls */}
                 <div className="flex items-center gap-1.5">
                   <button
+                    type="button"
+                    disabled={activeDayIndex <= 0}
+                    onClick={() => {
+                      const prev = weatherData.daily[activeDayIndex - 1];
+                      if (prev) handleSelectForecastDate(prev.date);
+                    }}
+                    className="px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
+                    title="Önceki Gün"
+                  >
+                    <ChevronLeft size={14} />
+                    <span className="hidden sm:inline">Önceki Gün</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={activeDayIndex >= weatherData.daily.length - 1}
+                    onClick={() => {
+                      const next = weatherData.daily[activeDayIndex + 1];
+                      if (next) handleSelectForecastDate(next.date);
+                    }}
+                    className="px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
+                    title="Sonraki Gün"
+                  >
+                    <span className="hidden sm:inline">Sonraki Gün</span>
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              </div>
+
+              {/* 7-Day Selector Strip (Desktop & Mobile Parity) */}
+              <div
+                className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar"
+                role="tablist"
+                aria-label="Tahmin günü seçimi"
+              >
+                {weatherData.daily.map((day) => {
+                  const isSelected = activeDayObj?.date === day.date;
+                  return (
+                    <button
+                      key={`day-tab-${day.date}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      onClick={() => handleSelectForecastDate(day.date)}
+                      className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition-all shrink-0 cursor-pointer tabular-nums ${
+                        isSelected
+                          ? 'bg-sky-600 text-white border-sky-600 shadow-xs'
+                          : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700/70 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <WeatherIcon code={day.weatherCode} isDay={true} size={18} />
+                      <div className="flex flex-col leading-tight">
+                        <span className="text-xs font-bold">{day.dayLabel}</span>
+                        <span
+                          className={`text-[10px] ${
+                            isSelected ? 'text-sky-100' : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {day.dateFormattedTr || formatTurkishDate(day.date)} · {day.temperatureMin}°/{day.temperatureMax}°
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Interactive Hourly Temperature & Precipitation Graph for Selected Day */}
+              <HourlyTempChart
+                data={activeDayChartData}
+                mode="weather"
+                activeIndex={activeHourIdx}
+                onSelectIndex={(idx) => setActiveHourIdx(idx)}
+                title={
+                  activeDayObj
+                    ? `${activeDayObj.fullDateLabelTr || formatTurkishFullDate(activeDayObj.date)} — 24 Saatlik Sıcaklık Eğrisi`
+                    : 'Saatlik Sıcaklık Eğrisi'
+                }
+                subtitle={`Saat dilimi: ${weatherData.timezone || 'Yerel Saat'} · Fare ile üzerine gelerek veya dokunarak saatlik detayları inceleyin`}
+              />
+
+              {/* Scrollable Hourly Cards Header + Arrows */}
+              <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  Saatlik Kartlar ({activeDayHourlyList.length} saat)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
                     onClick={() => scrollHourly('left')}
-                    className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-700/80 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 transition-all cursor-pointer shadow-xs active:scale-95"
+                    className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                     title="Geriye Kaydır"
+                    aria-label="Saatlik listeyi sola kaydır"
                   >
                     <ChevronLeft size={16} />
                   </button>
                   <button
+                    type="button"
                     onClick={() => scrollHourly('right')}
-                    className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-700/80 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 transition-all cursor-pointer shadow-xs active:scale-95"
+                    className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                     title="İleriye Kaydır"
+                    aria-label="Saatlik listeyi sağa kaydır"
                   >
                     <ChevronRight size={16} />
                   </button>
                 </div>
               </div>
 
-              {/* Scrollable Hourly Row with Mouse Drag-to-Scroll */}
-              <div
-                ref={hourlyScrollRef}
-                onMouseDown={handleMouseDownHourly}
-                onMouseLeave={handleMouseLeaveHourly}
-                onMouseUp={handleMouseUpHourly}
-                onMouseMove={handleMouseMoveHourly}
-                className={`flex items-center gap-3 overflow-x-auto pb-2 pt-1 no-scrollbar touch-pan-x select-none ${
-                  isDraggingHourly ? 'cursor-grabbing' : 'cursor-grab'
-                }`}
-              >
-                {weatherData.hourly.map((hour, idx) => {
-                  const isCurrentHour = idx === 0;
-                  return (
-                    <div
-                      key={`hour-slot-${idx}`}
-                      className={`flex flex-col items-center justify-between min-w-[76px] sm:min-w-[82px] p-3 rounded-2xl border transition-all shrink-0 ${
-                        isCurrentHour
-                          ? 'bg-blue-50 dark:bg-blue-600/30 border-blue-400 dark:border-blue-500/50 shadow-sm ring-1 ring-blue-400/50'
-                          : 'bg-slate-50 dark:bg-slate-900/60 border-slate-200/80 dark:border-slate-700/60 hover:bg-slate-100 dark:hover:bg-slate-700/60'
-                      }`}
-                    >
-                      <span className={`text-[11px] font-black ${isCurrentHour ? 'text-blue-600 dark:text-blue-300' : 'text-slate-600 dark:text-slate-300'}`}>
-                        {hour.hourLabel}
-                      </span>
+              {/* Scrollable Hourly Row with Fixed Mouse Drag-to-Scroll */}
+              {activeDayHourlyList.length > 0 ? (
+                <div
+                  ref={hourlyScrollRef}
+                  onMouseDown={handleMouseDownHourly}
+                  onMouseLeave={handleMouseLeaveHourly}
+                  onMouseUp={handleMouseUpHourly}
+                  onMouseMove={handleMouseMoveHourly}
+                  className={`flex items-center gap-2.5 overflow-x-auto pb-2 pt-1 no-scrollbar touch-pan-x select-none ${
+                    isDraggingHourly ? 'cursor-grabbing' : 'cursor-grab'
+                  }`}
+                >
+                  {activeDayHourlyList.map((hour, idx) => {
+                    const isFocused = idx === activeHourIdx;
+                    const isNow = hour.hourLabel === 'Şimdi';
+                    return (
+                      <button
+                        type="button"
+                        key={`hour-slot-${hour.time}`}
+                        onClick={() => setActiveHourIdx(idx)}
+                        className={`flex flex-col items-center justify-between min-w-[78px] sm:min-w-[84px] p-3 rounded-2xl border transition-all shrink-0 tabular-nums cursor-pointer ${
+                          isFocused
+                            ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-400 dark:border-sky-500 shadow-xs ring-1 ring-sky-400/50'
+                            : isNow
+                            ? 'bg-blue-50/70 dark:bg-blue-950/40 border-blue-300 dark:border-blue-700/70'
+                            : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700/60 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <span
+                          className={`text-[11px] font-bold ${
+                            isFocused || isNow
+                              ? 'text-sky-700 dark:text-sky-300'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {hour.hourLabel}
+                        </span>
 
-                      <div className="my-2.5">
-                        <WeatherIcon code={hour.weatherCode} isDay={hour.isDay} size={26} />
-                      </div>
+                        <div className="my-2">
+                          <WeatherIcon code={hour.weatherCode} isDay={hour.isDay} size={24} />
+                        </div>
 
-                      <span className="font-black text-sm text-slate-900 dark:text-white">{hour.temperature}°</span>
+                        <span className="font-extrabold text-sm text-slate-900 dark:text-white">
+                          {hour.temperature}°
+                        </span>
 
-                      {/* Rain Probability Pill */}
-                      <div className="mt-2 flex items-center gap-0.5">
-                        {hour.precipitationProbability > 0 ? (
-                          <span className="text-[10px] font-bold text-sky-600 dark:text-sky-400 flex items-center gap-0.5">
-                            <Droplets size={10} />
-                            %{hour.precipitationProbability}
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-slate-400 dark:text-slate-500 font-semibold">-</span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                        <div className="mt-1.5 flex flex-col items-center gap-0.5">
+                          {hour.precipitationProbability > 0 ? (
+                            <span className="text-[10px] font-bold text-sky-600 dark:text-sky-400 flex items-center gap-0.5">
+                              <Droplets size={10} />
+                              %{hour.precipitationProbability}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">-</span>
+                          )}
+                          {(hour.snowfall ?? 0) > 0 && (
+                            <span className="text-[10px] font-bold text-cyan-600 dark:text-cyan-300">
+                              ❄ {hour.snowfall?.toFixed(1)} cm
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                  Bu tarih için saatlik veri mevcut değil. Veriyi yenileyerek tekrar deneyin.
+                </div>
+              )}
             </section>
 
             {/* ---------------------------------------------------------------- */}
             {/* 7-DAY FORECAST (CLICKABLE) & METRICS GRID */}
             {/* ---------------------------------------------------------------- */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-              {/* Left Column: 7-Day Forecast (Apple Weather Bar Style - Click opens Detail Modal) */}
-              <section className="lg:col-span-1 bg-white/90 dark:bg-slate-800/80 border border-slate-200/90 dark:border-slate-700/80 rounded-3xl p-4 sm:p-6 shadow-sm dark:shadow-xl backdrop-blur-md flex flex-col justify-between space-y-3 transition-colors">
+              {/* Left Column: 7-Day Forecast (Syncs Inline Hourly + Opens Detail Modal) */}
+              <section className="lg:col-span-1 bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm backdrop-blur-md flex flex-col justify-between space-y-3 transition-colors">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider">
                     <Calendar size={16} className="text-emerald-500 dark:text-emerald-400" />
                     <span>7 Günlük Tahmin</span>
                   </div>
-                  <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 rounded-full border border-blue-200 dark:border-blue-700/50">
-                    Detay için tıkla
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Saatlik detay için gün seçin
                   </span>
                 </div>
 
-                <div className="space-y-1.5 divide-y divide-slate-100 dark:divide-slate-700/60">
+                <div className="space-y-1.5 divide-y divide-slate-100 dark:divide-slate-800">
                   {weatherData.daily.map((day, dIdx) => {
                     const totalSpan = Math.max(1, weekTempRange.max - weekTempRange.min);
                     const leftPct = Math.round(((day.temperatureMin - weekTempRange.min) / totalSpan) * 100);
                     const widthPct = Math.max(15, Math.round(((day.temperatureMax - day.temperatureMin) / totalSpan) * 100));
+                    const isSelectedRow = activeDayObj?.date === day.date;
 
                     return (
                       <div
-                        key={`day-slot-${dIdx}`}
-                        onClick={() => setSelectedDay(day)}
-                        className="pt-2 first:pt-0 flex items-center justify-between text-xs sm:text-sm font-semibold p-2 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-700/50 cursor-pointer transition-all group"
-                        title={`${day.dayLabel} gününün 24 saatlik detaylı raporunu görüntüle`}
+                        key={`day-slot-${day.date}-${dIdx}`}
+                        onClick={() => {
+                          handleSelectForecastDate(day.date);
+                          setSelectedDay(day);
+                        }}
+                        className={`pt-2 first:pt-0 flex items-center justify-between text-xs sm:text-sm font-semibold p-2 rounded-xl cursor-pointer transition-all group tabular-nums ${
+                          isSelectedRow
+                            ? 'bg-sky-50/90 dark:bg-sky-950/50 ring-1 ring-sky-300 dark:ring-sky-700'
+                            : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/70'
+                        }`}
+                        title={`${day.dayLabel} gününün 24 saatlik sıcaklık grafiği ve detaylı raporunu görüntüle`}
                       >
                         {/* Day Name */}
-                        <span className="w-20 font-bold text-slate-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                          {day.dayLabel}
-                        </span>
+                        <div className="w-24 flex flex-col min-w-0">
+                          <span className="font-bold text-slate-900 dark:text-white truncate group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
+                            {day.dayLabel}
+                          </span>
+                          <span className="text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                            {day.dateFormattedTr || formatTurkishDate(day.date)}
+                          </span>
+                        </div>
 
                         {/* Weather Icon & Rain % */}
                         <div className="flex items-center gap-1 w-16 justify-center">
@@ -721,7 +963,7 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
                           {day.temperatureMin}°
                         </span>
 
-                        {/* Relative Temperature Spectrum Pill Bar */}
+                        {/* Relative Temperature Spectrum Bar */}
                         <div className="flex-1 mx-2 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full relative overflow-hidden">
                           <div
                             className="absolute top-0 bottom-0 rounded-full bg-gradient-to-r from-blue-400 via-amber-400 to-rose-400"
@@ -737,7 +979,7 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
                           {day.temperatureMax}°
                         </span>
 
-                        <ChevronRight size={14} className="text-slate-300 dark:text-slate-600 group-hover:text-blue-500 transition-colors ml-1" />
+                        <ChevronRight size={14} className="text-slate-300 dark:text-slate-600 group-hover:text-sky-500 transition-colors ml-1" />
                       </div>
                     );
                   })}
@@ -911,8 +1153,8 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
                     </div>
                   </div>
 
-                  <div className="text-[10px] text-slate-400 text-center">
-                    Günün ışık süresi: ~13 saat 40 dakika
+                  <div className="text-[10px] text-slate-400 text-center tabular-nums">
+                    Günün ışık süresi: {weatherData.daily[0]?.daylightDurationTr || 'Hesaplanıyor'}
                   </div>
                 </div>
               </section>
@@ -950,7 +1192,7 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
                     {selectedDay.dayLabel} — Günlük Hava Raporu
                   </h3>
                   <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 font-medium">
-                    <span>{new Date(selectedDay.date).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+                    <span>{selectedDay.fullDateLabelTr || formatTurkishFullDate(selectedDay.date)}</span>
                     <span>•</span>
                     <span className="font-bold text-blue-600 dark:text-blue-400">
                       {getWeatherMeta(selectedDay.weatherCode).label}
@@ -969,7 +1211,7 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
             </div>
 
             {/* Modal Summary Grid (2x2) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
               {/* Temp Max/Min */}
               <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 space-y-1">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
@@ -993,6 +1235,7 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
                 </div>
                 <div className="text-[10px] text-slate-500">
                   Beklenen: {selectedDay.precipitationSum > 0 ? `${selectedDay.precipitationSum} mm` : 'Yağış yok'}
+                  {(selectedDay.snowfallSum ?? 0) > 0 ? ` · ❄ ${selectedDay.snowfallSum?.toFixed(1)} cm` : ''}
                 </div>
               </div>
 
@@ -1023,54 +1266,92 @@ export default function WeatherDashboard({ darkMode, onBackToMain }: WeatherDash
               </div>
             </div>
 
-            {/* 24-Hour Timeline For Selected Day */}
+            {/* Interactive 24-Hour Temperature Graph Inside Modal */}
+            <HourlyTempChart
+              data={selectedDayChartData}
+              mode="weather"
+              title={`${selectedDay.dayLabel} — 24 Saatlik Sıcaklık Grafiği`}
+            />
+
+            {/* 24-Hour Timeline For Selected Day WITH Desktop Scroll Buttons */}
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                 <span className="flex items-center gap-1.5">
                   <Clock size={14} className="text-blue-500" />
-                  {selectedDay.dayLabel} Günlük 24 Saatlik Çizelge
+                  {selectedDay.dayLabel} Günlük 24 Saatlik Çizelge ({selectedDayHourlyList.length} saat)
                 </span>
-                <span className="text-[10px] text-slate-400">Yana kaydırın →</span>
-              </div>
-
-              <div className="flex items-center gap-2.5 overflow-x-auto pb-3 pt-1 no-scrollbar touch-pan-x">
-                {selectedDayHourlyList.map((h, hIdx) => (
-                  <div
-                    key={`modal-hour-${hIdx}`}
-                    className="flex flex-col items-center justify-between min-w-[72px] sm:min-w-[76px] p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/60 shrink-0 text-center"
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => scrollHourly('left', modalHourlyScrollRef)}
+                    className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+                    aria-label="Modal saatlik listeyi sola kaydır"
                   >
-                    <span className="text-[11px] font-black text-slate-600 dark:text-slate-300">
-                      {h.hourLabel}
-                    </span>
-
-                    <div className="my-2">
-                      <WeatherIcon code={h.weatherCode} isDay={h.isDay} size={22} />
-                    </div>
-
-                    <span className="font-black text-xs sm:text-sm text-slate-900 dark:text-white">
-                      {h.temperature}°
-                    </span>
-
-                    {/* Rain probability and mm amount */}
-                    <div className="mt-1 flex flex-col items-center">
-                      {h.precipitationProbability > 0 ? (
-                        <span className="text-[10px] font-bold text-sky-600 dark:text-sky-400 flex items-center gap-0.5">
-                          <Droplets size={9} />
-                          %{h.precipitationProbability}
-                        </span>
-                      ) : (
-                        <span className="text-[10px] text-slate-400 font-medium">-</span>
-                      )}
-
-                      {h.precipitation > 0 && (
-                        <span className="text-[9px] text-slate-500 dark:text-slate-400 font-mono">
-                          {h.precipitation} mm
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                    <ChevronLeft size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollHourly('right', modalHourlyScrollRef)}
+                    className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+                    aria-label="Modal saatlik listeyi sağa kaydır"
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
               </div>
+
+              {selectedDayHourlyList.length > 0 ? (
+                <div
+                  ref={modalHourlyScrollRef}
+                  className="flex items-center gap-2.5 overflow-x-auto pb-3 pt-1 no-scrollbar touch-pan-x"
+                >
+                  {selectedDayHourlyList.map((h) => (
+                    <div
+                      key={`modal-hour-${h.time}`}
+                      className="flex flex-col items-center justify-between min-w-[74px] sm:min-w-[78px] p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/60 shrink-0 text-center tabular-nums"
+                    >
+                      <span className="text-[11px] font-black text-slate-600 dark:text-slate-300">
+                        {h.hourLabel}
+                      </span>
+
+                      <div className="my-2">
+                        <WeatherIcon code={h.weatherCode} isDay={h.isDay} size={22} />
+                      </div>
+
+                      <span className="font-black text-xs sm:text-sm text-slate-900 dark:text-white">
+                        {h.temperature}°
+                      </span>
+
+                      {/* Rain probability, mm and snow cm */}
+                      <div className="mt-1 flex flex-col items-center">
+                        {h.precipitationProbability > 0 ? (
+                          <span className="text-[10px] font-bold text-sky-600 dark:text-sky-400 flex items-center gap-0.5">
+                            <Droplets size={9} />
+                            %{h.precipitationProbability}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-slate-400 font-medium">-</span>
+                        )}
+
+                        {h.precipitation > 0 && (
+                          <span className="text-[9px] text-slate-500 dark:text-slate-400 font-mono">
+                            {h.precipitation.toFixed(1)} mm
+                          </span>
+                        )}
+                        {(h.snowfall ?? 0) > 0 && (
+                          <span className="text-[9px] text-cyan-600 dark:text-cyan-300 font-bold">
+                            ❄ {h.snowfall?.toFixed(1)} cm
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                  Bu gün için saatlik tahmin verisi bulunamadı.
+                </div>
+              )}
             </div>
 
             {/* Modal Footer */}

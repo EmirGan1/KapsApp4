@@ -106,6 +106,7 @@ export default function BottomNav({
       "agenda",
       "global",
       "weather",
+      "snow-forecast",
       "map",
       "voice",
       "games",
@@ -424,7 +425,7 @@ export default function BottomNav({
                 <DrawerGridItem
                   icon={<CloudSun size={20} className="text-sky-500" />}
                   label="Hava Durumu"
-                  active={activeTab === "weather"}
+                  active={activeTab === "weather" || activeTab === "snow-forecast"}
                   onClick={() => navigateFromDrawer("weather")}
                 />
               </div>

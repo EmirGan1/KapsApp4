@@ -70,6 +70,7 @@ import Games from "./components/Games";
 import VoiceChat from "./components/VoiceChat";
 import LiveMap from "./components/LiveMap";
 import WeatherDashboard from "./components/WeatherDashboard";
+import SnowForecastPanel from "./components/SnowForecastPanel";
 import AyvalikCasPanel from "./components/AyvalikCasPanel";
 import NewYearDrawPanel from "./components/NewYearDrawPanel";
 import Settings from "./components/Settings";
@@ -1726,7 +1727,7 @@ export default function App() {
               collapsed={preferences.sidebarCollapsed}
               icon={<CloudSun size={18} />} 
               label="Hava Durumu" 
-              active={activeTab === 'weather'} 
+              active={activeTab === 'weather' || activeTab === 'snow-forecast'} 
               extraBadge={
                 miniWeatherBadge ? (
                   <span className="text-[11px] font-mono font-bold text-sky-600 dark:text-sky-400 tabular-nums">
@@ -2057,6 +2058,15 @@ export default function App() {
           <WeatherDashboard 
             darkMode={darkMode}
             onBackToMain={() => handleTabChange('dashboard')} 
+            onOpenSnowForecast={() => handleTabChange('snow-forecast')}
+          />
+        )}
+
+        {/* Dedicated Snow Forecast Tab */}
+        {activeTab === 'snow-forecast' && (
+          <SnowForecastPanel
+            darkMode={darkMode}
+            onBackToWeather={() => handleTabChange('weather')}
           />
         )}
 

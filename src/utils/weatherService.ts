@@ -1,3 +1,12 @@
+import {
+  computeDaylightDurationTr,
+  extractIsoDate,
+  extractLocalHourMinute,
+  formatTurkishDate,
+  formatTurkishFullDate,
+  getTurkishWeekday,
+} from '../shared/snowForecast';
+
 export interface WeatherLocation {
   name: string;
   district?: string;
@@ -28,11 +37,15 @@ export interface CurrentWeather {
 
 export interface HourlyForecastItem {
   time: string;
+  date?: string;
   hourLabel: string;
   temperature: number;
   apparentTemperature: number;
   precipitationProbability: number;
   precipitation: number;
+  rain?: number;
+  snowfall?: number;
+  relativeHumidity?: number;
   weatherCode: number;
   windSpeed: number;
   windGusts: number;
@@ -44,17 +57,21 @@ export interface HourlyForecastItem {
 export interface DailyForecastItem {
   date: string;
   dayLabel: string;
+  dateFormattedTr?: string;
+  fullDateLabelTr?: string;
   weatherCode: number;
   temperatureMax: number;
   temperatureMin: number;
   apparentTemperatureMax: number;
   apparentTemperatureMin: number;
   precipitationSum: number;
+  snowfallSum?: number;
   precipitationProbabilityMax: number;
   windSpeedMax: number;
   uvIndexMax: number;
   sunrise: string;
   sunset: string;
+  daylightDurationTr?: string | null;
 }
 
 export interface WeatherAlert {
@@ -67,6 +84,8 @@ export interface WeatherAlert {
 
 export interface WeatherData {
   location: WeatherLocation;
+  timezone?: string;
+  elevationM?: number | null;
   current: CurrentWeather;
   hourly: HourlyForecastItem[];
   allHourly?: HourlyForecastItem[];
@@ -507,16 +526,12 @@ export function analyzeWeatherAlerts(current: CurrentWeather, hourly: HourlyFore
 /**
  * Fetch complete weather forecast from Open-Meteo
  */
-export async function fetchWeatherForecast(lat: number, lon: number, locationName?: string): Promise<WeatherData> {
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,snowfall,weather_code,cloud_cover,pressure_msl,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,rain,showers,snowfall,weather_code,wind_speed_10m,wind_gusts_10m,uv_index,visibility,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_probability_max,wind_speed_10m_max&timezone=auto`;
-
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`Open-Meteo API hatası: ${res.status}`);
-  }
-
-  const data = await res.json();
-
+export function parseOpenMeteoWeatherResponse(
+  data: any,
+  lat: number,
+  lon: number,
+  locationName?: string
+): WeatherData {
   // Current
   const current: CurrentWeather = {
     temperature: Math.round(data.current.temperature_2m),
@@ -536,81 +551,77 @@ export async function fetchWeatherForecast(lat: number, lon: number, locationNam
     time: data.current.time,
   };
 
-  // Hourly (find current hour index)
-  const currentIsoPrefix = data.current.time.substring(0, 13);
-  let startHourIdx = data.hourly.time.findIndex((t: string) => t.startsWith(currentIsoPrefix));
+  // Current hour index in the location's local time (returned by timezone=auto)
+  const currentIsoPrefix = String(data.current.time || '').substring(0, 13);
+  let startHourIdx = Array.isArray(data.hourly?.time)
+    ? data.hourly.time.findIndex((t: string) => t.startsWith(currentIsoPrefix))
+    : -1;
   if (startHourIdx === -1) startHourIdx = 0;
+
+  const buildHourlyItem = (i: number, markNow: boolean): HourlyForecastItem => {
+    const rawTime = String(data.hourly.time[i] || '');
+    const hourLabel = markNow ? 'Şimdi' : extractLocalHourMinute(rawTime);
+    return {
+      time: rawTime,
+      date: extractIsoDate(rawTime),
+      hourLabel,
+      temperature: Math.round(data.hourly.temperature_2m[i]),
+      apparentTemperature: Math.round(data.hourly.apparent_temperature[i]),
+      precipitationProbability: data.hourly.precipitation_probability?.[i] || 0,
+      precipitation: Number(data.hourly.precipitation?.[i] || 0),
+      rain: Number(data.hourly.rain?.[i] || 0),
+      snowfall: Number(data.hourly.snowfall?.[i] || 0),
+      relativeHumidity:
+        typeof data.hourly.relative_humidity_2m?.[i] === 'number'
+          ? Math.round(data.hourly.relative_humidity_2m[i])
+          : undefined,
+      weatherCode: data.hourly.weather_code[i],
+      windSpeed: Math.round(data.hourly.wind_speed_10m[i] || 0),
+      windGusts: Math.round(data.hourly.wind_gusts_10m[i] || 0),
+      uvIndex: Math.round(data.hourly.uv_index?.[i] || 0),
+      visibility: Math.round((data.hourly.visibility?.[i] || 10000) / 1000), // in km
+      isDay: Boolean(data.hourly.is_day?.[i]),
+    };
+  };
 
   const hourly: HourlyForecastItem[] = [];
   const totalHours = Math.min(startHourIdx + 36, data.hourly.time.length);
-
   for (let i = startHourIdx; i < totalHours; i++) {
-    const rawTime = data.hourly.time[i];
-    const dateObj = new Date(rawTime);
-    const hourLabel = i === startHourIdx ? 'Şimdi' : `${dateObj.getHours().toString().padStart(2, '0')}:00`;
-
-    hourly.push({
-      time: rawTime,
-      hourLabel,
-      temperature: Math.round(data.hourly.temperature_2m[i]),
-      apparentTemperature: Math.round(data.hourly.apparent_temperature[i]),
-      precipitationProbability: data.hourly.precipitation_probability[i] || 0,
-      precipitation: data.hourly.precipitation[i] || 0,
-      weatherCode: data.hourly.weather_code[i],
-      windSpeed: Math.round(data.hourly.wind_speed_10m[i]),
-      windGusts: Math.round(data.hourly.wind_gusts_10m[i]),
-      uvIndex: Math.round(data.hourly.uv_index[i] || 0),
-      visibility: Math.round((data.hourly.visibility[i] || 10000) / 1000), // in km
-      isDay: Boolean(data.hourly.is_day[i]),
-    });
+    hourly.push(buildHourlyItem(i, i === startHourIdx));
   }
 
-  // Full 7-Day Hourly breakdown (168 hours) for day detail modal
+  // Full 7-Day Hourly breakdown (168 hours) in location's exact local timezone
   const allHourly: HourlyForecastItem[] = [];
   for (let i = 0; i < data.hourly.time.length; i++) {
-    const rawTime = data.hourly.time[i];
-    const dateObj = new Date(rawTime);
-    const hourLabel = `${dateObj.getHours().toString().padStart(2, '0')}:00`;
-
-    allHourly.push({
-      time: rawTime,
-      hourLabel,
-      temperature: Math.round(data.hourly.temperature_2m[i]),
-      apparentTemperature: Math.round(data.hourly.apparent_temperature[i]),
-      precipitationProbability: data.hourly.precipitation_probability[i] || 0,
-      precipitation: Number(data.hourly.precipitation[i] || 0),
-      weatherCode: data.hourly.weather_code[i],
-      windSpeed: Math.round(data.hourly.wind_speed_10m[i]),
-      windGusts: Math.round(data.hourly.wind_gusts_10m[i]),
-      uvIndex: Math.round(data.hourly.uv_index[i] || 0),
-      visibility: Math.round((data.hourly.visibility[i] || 10000) / 1000),
-      isDay: Boolean(data.hourly.is_day[i]),
-    });
+    allHourly.push(buildHourlyItem(i, i === startHourIdx));
   }
 
-  // Daily (7-day forecast)
+  // Daily (7-day forecast) — strictly timezone-safe calendar weekday labels
   const daily: DailyForecastItem[] = [];
-  const dayNamesTr = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
-
   for (let d = 0; d < Math.min(7, data.daily.time.length); d++) {
-    const rawDate = data.daily.time[d];
-    const dObj = new Date(rawDate);
-    const dayLabel = d === 0 ? 'Bugün' : d === 1 ? 'Yarın' : dayNamesTr[dObj.getDay()];
+    const rawDate = String(data.daily.time[d] || '').slice(0, 10);
+    const dayLabel = d === 0 ? 'Bugün' : d === 1 ? 'Yarın' : getTurkishWeekday(rawDate);
+    const sunriseIso = data.daily.sunrise?.[d];
+    const sunsetIso = data.daily.sunset?.[d];
 
     daily.push({
       date: rawDate,
       dayLabel,
+      dateFormattedTr: formatTurkishDate(rawDate),
+      fullDateLabelTr: formatTurkishFullDate(rawDate),
       weatherCode: data.daily.weather_code[d],
       temperatureMax: Math.round(data.daily.temperature_2m_max[d]),
       temperatureMin: Math.round(data.daily.temperature_2m_min[d]),
       apparentTemperatureMax: Math.round(data.daily.apparent_temperature_max[d]),
       apparentTemperatureMin: Math.round(data.daily.apparent_temperature_min[d]),
-      precipitationSum: Number(data.daily.precipitation_sum[d] || 0),
-      precipitationProbabilityMax: data.daily.precipitation_probability_max[d] || 0,
-      windSpeedMax: Math.round(data.daily.wind_speed_10m_max[d] || 0),
-      uvIndexMax: Math.round(data.daily.uv_index_max[d] || 0),
-      sunrise: data.daily.sunrise[d] ? data.daily.sunrise[d].substring(11, 16) : '06:00',
-      sunset: data.daily.sunset[d] ? data.daily.sunset[d].substring(11, 16) : '19:30',
+      precipitationSum: Number(data.daily.precipitation_sum?.[d] || 0),
+      snowfallSum: Number(data.daily.snowfall_sum?.[d] || 0),
+      precipitationProbabilityMax: data.daily.precipitation_probability_max?.[d] || 0,
+      windSpeedMax: Math.round(data.daily.wind_speed_10m_max?.[d] || 0),
+      uvIndexMax: Math.round(data.daily.uv_index_max?.[d] || 0),
+      sunrise: sunriseIso ? extractLocalHourMinute(sunriseIso) : '06:00',
+      sunset: sunsetIso ? extractLocalHourMinute(sunsetIso) : '19:30',
+      daylightDurationTr: computeDaylightDurationTr(sunriseIso, sunsetIso),
     });
   }
 
@@ -622,6 +633,8 @@ export async function fetchWeatherForecast(lat: number, lon: number, locationNam
       latitude: lat,
       longitude: lon,
     },
+    timezone: typeof data.timezone === 'string' ? data.timezone : 'Europe/Istanbul',
+    elevationM: typeof data.elevation === 'number' ? Math.round(data.elevation) : null,
     current,
     hourly,
     allHourly,
@@ -632,16 +645,62 @@ export async function fetchWeatherForecast(lat: number, lon: number, locationNam
 }
 
 /**
+ * Extract hourly forecast items strictly matching a target ISO date (YYYY-MM-DD).
+ * Never silently falls back to Day 0 hours when a future date is requested.
+ */
+export function getHourlyForecastForDate(
+  weatherData: WeatherData | null,
+  targetDate: string | null | undefined
+): HourlyForecastItem[] {
+  if (!weatherData) return [];
+  const normalizedTarget = extractIsoDate(targetDate || '');
+  const sourceList =
+    weatherData.allHourly && weatherData.allHourly.length > 0
+      ? weatherData.allHourly
+      : weatherData.hourly;
+
+  if (!normalizedTarget) {
+    return weatherData.hourly;
+  }
+
+  return sourceList.filter((item) => {
+    const itemDate = item.date || extractIsoDate(item.time);
+    return itemDate === normalizedTarget;
+  });
+}
+
+export async function fetchWeatherForecast(lat: number, lon: number, locationName?: string): Promise<WeatherData> {
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,snowfall,weather_code,cloud_cover,pressure_msl,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,rain,showers,snowfall,weather_code,wind_speed_10m,wind_gusts_10m,uv_index,visibility,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,uv_index_max,precipitation_sum,snowfall_sum,precipitation_probability_max,wind_speed_10m_max&forecast_days=7&timezone=auto`;
+
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Open-Meteo API hatası: ${res.status}`);
+  }
+
+  const data = await res.json();
+  return parseOpenMeteoWeatherResponse(data, lat, lon, locationName);
+}
+
+/**
  * Storage helpers for caching weather data and active location
  */
 const WEATHER_CACHE_KEY = 'kaps_weather_cached_data';
 const WEATHER_LOCATION_KEY = 'kaps_weather_active_location';
 
-export function getCachedWeather(): WeatherData | null {
+export function getCachedWeather(expectedLocation?: WeatherLocation | null): WeatherData | null {
   try {
     const raw = localStorage.getItem(WEATHER_CACHE_KEY);
     if (!raw) return null;
-    return JSON.parse(raw);
+    const parsed: WeatherData = JSON.parse(raw);
+    if (!parsed || !parsed.current || !Array.isArray(parsed.daily)) return null;
+    // Reject legacy caches missing full 7-day allHourly data so future-day hourly always works
+    if (!Array.isArray(parsed.allHourly) || parsed.allHourly.length < 48) return null;
+    if (expectedLocation && parsed.location) {
+      const dLat = Math.abs(parsed.location.latitude - expectedLocation.latitude);
+      const dLon = Math.abs(parsed.location.longitude - expectedLocation.longitude);
+      if (dLat > 0.05 || dLon > 0.05) return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -668,6 +727,7 @@ export function getSavedWeatherLocation(): WeatherLocation | null {
 export function saveWeatherLocation(loc: WeatherLocation) {
   try {
     localStorage.setItem(WEATHER_LOCATION_KEY, JSON.stringify(loc));
+    window.dispatchEvent(new CustomEvent('kaps:weather_location_changed', { detail: loc }));
   } catch {}
 }
 
