@@ -5,6 +5,9 @@ export type IntroSkitType =
   | "soap_opera_zoom"
   | "fake_99_freeze"
   | "fairness_scan"
+  | "confetti_premature"
+  | "vip_spotlight"
+  | "shuffle_vortex"
   | "drumroll_tease";
 
 export type MidDrawEventType =
@@ -24,7 +27,7 @@ export interface ShowSkitSegment {
   subline: string;
   /** Random variant (0 or 1) for visual & comedic variety */
   variant: number;
-  /** Exact impact timestamp (ms) for skits where Uğur taps/slaps the console/screen */
+  /** Exact climax timestamp (ms) for skits with a punchline beat */
   impactMs?: number;
 }
 
@@ -54,9 +57,9 @@ export interface NewYearDrawShowPlan {
   countdownMs: number;
   /** Exact seal timestamp (ms from startedAtMs) for each box 0..N-1 */
   boxSealTimesMs: number[];
-  /** Shuffled randomized opening comedy skits */
+  /** Shuffled randomized opening comedy skits (strictly zero duplicates) */
   introSkits: ShowSkitSegment[];
-  /** Mid-draw comedy disruptions (always includes freeze_whack when N >= 3) */
+  /** Mid-draw comedy disruptions (strictly zero duplicates; always includes freeze_whack when N >= 3) */
   midEvents: MidDrawEventSegment[];
   /** Total duration until status='completed' (strictly <= 235_000 ms for official) */
   totalDurationMs: number;
@@ -75,84 +78,125 @@ interface IntroSkitTemplate {
   impactRatio?: number;
 }
 
+/**
+ * 10 completely distinct, snappy (4.4s - 6.2s) intro animations.
+ * Every skit has its own exclusive visual prop/lighting/character gag — ZERO repeats!
+ */
 const INTRO_SKIT_POOL: readonly IntroSkitTemplate[] = [
   {
     type: "mic_check",
-    minMs: 9800,
-    maxMs: 11800,
-    headlines: ["STÜDYO SES & KAMERA KONTROLÜ", "CANLI YAYIN ISINMA TURU"],
+    minMs: 4400,
+    maxMs: 5400,
+    headlines: ["STÜDYO SES & EKOLAYZER TESTİ", "CANLI YAYIN SES KONTROLÜ"],
     sublines: [
-      "Ses 1-2-3... Tahta arka sıradan net görünüyor mu?",
-      "Kameralar hazır, ışıklar açık, Uğur sahnede kontrolü alıyor...",
+      "Ses 1-2-3... Arka sıradan tahta net görünüyor mu?",
+      "Mikrofonlar açık, canlı yayın ekolayzerı tam güçte!",
     ],
   },
   {
     type: "fake_countdown",
-    minMs: 10800,
-    maxMs: 12800,
-    headlines: ["SAHTE BAŞLANGIÇ ŞAKASI!", "GERİ SAYIM SANDINIZ DEĞİL Mİ?"],
+    minMs: 4800,
+    maxMs: 5800,
+    headlines: ["SAHTE GERİ SAYIM ŞAKASI!", "BAŞLIYOR SANDINIZ DEĞİL Mİ?"],
     sublines: [
-      "3... 2... 1... ŞAKA ŞAKA! Daha kimse heyecanlanmadı!",
+      "3... 2... 1... ŞAKA ŞAKA! Daha yeni ısınıyoruz!",
       "Tam başlıyorduk ama Uğur biraz daha gerilim istedi...",
     ],
+    hasImpact: true,
+    impactRatio: 0.66,
   },
   {
     type: "power_flicker",
-    minMs: 10500,
-    maxMs: 12500,
-    headlines: ["STÜDYO ELEKTRİKLERİ GİTTİ!", "ACİL DURUM JENERATÖRÜ!"],
+    minMs: 4800,
+    maxMs: 5900,
+    headlines: ["STÜDYO ELEKTRİKLERİ KESİLDİ!", "ACİL DURUM FENERİ DEVREDE!"],
     sublines: [
-      "Trafo attı sandınız değil mi? Uğur bir dokundu, geri geldi!",
-      "Işıklar kesildi! Yedek jeneratör ve altın spotlar devreye alınıyor...",
+      "Trafo attı sandınız değil mi? Yedek jeneratör hemen geldi!",
+      "Stüdyo karardı! Uğur projektörleri tek hamlede geri yakıyor...",
     ],
     hasImpact: true,
     impactRatio: 0.62,
   },
   {
     type: "soap_opera_zoom",
-    minMs: 10000,
-    maxMs: 12000,
-    headlines: ["DRAMATİK STÜDYO BAKIŞI", "BÜYÜK GECE BAŞLAMAK ÜZERE"],
+    minMs: 4600,
+    maxMs: 5600,
+    headlines: ["YEŞİLÇAM DRAMATİK YAKIN ÇEKİM!", "BÜYÜK GİZEM BAŞLIYOR..."],
     sublines: [
-      "Kim kime çıkacak acaba... Bazıları şimdiden terlemeye başladı!",
-      "Gözler ekranda, nefesler tutuldu... Uğur her şeyi görüyor.",
+      "DUM! DUM! DUUUM! Kim kime çıkacak acaba...",
+      "Sinema barları indi, herkes nefesini tuttu!",
     ],
   },
   {
     type: "fake_99_freeze",
-    minMs: 11200,
-    maxMs: 13200,
-    headlines: ["KURA MOTORU %99'DA TAKILDI!", "KLASİK %99 DONMASI!"],
+    minMs: 5000,
+    maxMs: 6000,
+    headlines: ["KURA MOTORU %99'DA TAKILDI!", "KLASİK %99 YÜKLEME ŞAKASI!"],
     sublines: [
-      "Yükleniyor %99... Uğur yandan bir tane vurunca düzelecek!",
-      "Son %1 gelmiyor! Teknik servis yerine Uğur devreye girdi...",
+      "Son %1 gelmiyor! Uğur parmağını şıklatınca hemen düzeliyor...",
+      "RAM doldu sandık ama %100'e fırladı!",
     ],
     hasImpact: true,
-    impactRatio: 0.66,
+    impactRatio: 0.64,
   },
   {
     type: "fairness_scan",
-    minMs: 9600,
-    maxMs: 11600,
-    headlines: ["ADİL KURA MOTORU TARAMASI", "KRİPTOGRAFİK EŞLEŞTİRME TESTİ"],
+    minMs: 4500,
+    maxMs: 5500,
+    headlines: ["LAZER ADALET TARAMASI!", "TORPİL KONTROLÜ: %0,00"],
     sublines: [
-      "Tüm katılımcılar eşit olasılıkta tarandı · Torpil oranı: %0,00!",
-      "Şans çarkı karıştırılıyor... Herkesin herkese çıkma ihtimali tamamen eşit!",
+      "Tüm katılımcılar lazerle tarandı · Herkes için eşit olasılık onaylandı!",
+      "Kriptografik adalet testi %100 geçti!",
+    ],
+  },
+  {
+    type: "confetti_premature",
+    minMs: 4400,
+    maxMs: 5300,
+    headlines: ["DURUN! KONFETİ ERKEN PATLADI!", "YANLIŞ DÜĞMEYE BASILDI!"],
+    sublines: [
+      "Daha çekiliş başlamadı! Stüdyo ekibi heyecandan konfetiyi bastı!",
+      "Kutlama için biraz erken ama atmosfer şahane oldu!",
+    ],
+    hasImpact: true,
+    impactRatio: 0.24,
+  },
+  {
+    type: "vip_spotlight",
+    minMs: 4400,
+    maxMs: 5400,
+    headlines: ["STÜDYO SPOT IŞIKLARI ŞOVU!", "ŞAMPİYONLAR LİGİ ATMOSFERİ!"],
+    sublines: [
+      "Altın spotlar sahneyi tarıyor, salon coşkuya hazır!",
+      "Uğur kalabalığı selamlıyor, ışık şovu tam gaz!",
+    ],
+  },
+  {
+    type: "shuffle_vortex",
+    minMs: 4600,
+    maxMs: 5600,
+    headlines: ["KAR FIRTINASI & İSİM KARIŞTIRMA!", "TÜM İSİMLER HAVADA UÇUŞUYOR!"],
+    sublines: [
+      "Kura çarkı son sürat dönüyor, tüm ihtimaller karıştırılıyor!",
+      "Tipi başladı! Kimin kime çıkacağı tamamen şansa bırakıldı!",
     ],
   },
   {
     type: "drumroll_tease",
-    minMs: 10200,
-    maxMs: 12200,
-    headlines: ["BİTMEYEN DAVUL GERİLİMİ!", "BAŞLIYOR... YOKSA BAŞLAMIYOR MU?"],
+    minMs: 4500,
+    maxMs: 5500,
+    headlines: ["HIZLANAN DAVUL GERİLİMİ!", "ELİ GİDİYOR... GERİ ÇEKİYOR!"],
     sublines: [
-      "Eli gidiyor... geri çekiyor... Seyirciyi biraz daha bekletelim!",
-      "Şimdi başlıyor! Hayır şimdi! Tamam, az kaldı sabredin...",
+      "Şimdi başlıyor! Hayır şimdi! Uğur son saniyede elini çekti!",
+      "Davullar hızlandı, tüm sınıf ekrana kilitlendi!",
     ],
   },
 ];
 
 type RandomIntFn = (minInclusive: number, maxExclusive: number) => number;
+
+// Remember recently shown opening skits across consecutive runs so repeated demos/restarts feel fresh!
+let lastRunIntroTypes: IntroSkitType[] = [];
 
 function shuffleWithRng<T>(items: readonly T[], randInt: RandomIntFn): T[] {
   const arr = [...items];
@@ -165,20 +209,21 @@ function shuffleWithRng<T>(items: readonly T[], randInt: RandomIntFn): T[] {
   return arr;
 }
 
-/**
- * Generates a server-authoritative, truly randomized entertainment show plan.
- * Pure visual choreography & box timing — NEVER touches or leaks any pairing data!
- *
- * Official 24-person target:
- * - ~50-62s randomized Uğur opening skits (unpredictable start!)
- * - 3s real final countdown + golden activation strike
- * - Guaranteed mid-draw Freeze & Uğur Whack (single or double slap!)
- * - 2-3 additional randomized mid-draw comedy events + Final 3 Drama
- * - Total duration: ~175-225s (~3-3.7 min), strictly capped <= 235s (< 4 min!)
- */
 const defaultRandInt: RandomIntFn = (min: number, max: number) =>
   min + Math.floor(Math.random() * Math.max(1, max - min));
 
+/**
+ * Generates a server-authoritative, snappy, zero-repeat entertainment show plan.
+ * Pure visual choreography & box timing — NEVER touches or leaks any pairing data!
+ *
+ * Official 24-person target:
+ * - 7 unique, snappy (~4.5-5.8s) randomized opening animations (~36-45s total, ZERO repeats!)
+ * - 3s real final countdown + golden activation strike
+ * - Brisk, exciting box sealing (0.95-1.4s/box!) so the draw NEVER feels slow!
+ * - Guaranteed mid-draw Freeze & Uğur Whack (EXCLUSIVELY once per show, snappy 5.6-7.4s!)
+ * - 2-3 unique mid-draw comedy events (turbo rush, snowstorm party, photobomb/heartbeat, final 3 drama)
+ * - Total duration: ~85-115s (~1.5-1.9 min), strictly capped <= 235s (< 4 min!)
+ */
 export function generateNewYearDrawShowPlan(
   participantCount: number,
   mode: "official" | "demo",
@@ -189,23 +234,29 @@ export function generateNewYearDrawShowPlan(
   const isOfficial = mode === "official";
   const isSmall = count <= 6;
 
-  // 1. Build randomized opening skits (~52-62s for full official, ~22-28s for demo, ~14-18s for tiny rosters)
-  const shuffledPool = shuffleWithRng(INTRO_SKIT_POOL, randInt);
-  const skitCount = isSmall
-    ? isOfficial
-      ? 2
-      : 2
-    : isOfficial
-    ? 5
-    : 2;
-  const chosenTemplates = shuffledPool.slice(0, Math.min(skitCount, shuffledPool.length));
+  // 1. Pick strictly UNIQUE opening skits, prioritizing skits NOT used in the immediately previous run
+  const skitCount = isSmall ? 2 : isOfficial ? 7 : 3;
+  const freshPool = shuffleWithRng(
+    INTRO_SKIT_POOL.filter((t) => !lastRunIntroTypes.includes(t.type)),
+    randInt
+  );
+  const stalePool = shuffleWithRng(
+    INTRO_SKIT_POOL.filter((t) => lastRunIntroTypes.includes(t.type)),
+    randInt
+  );
+  const combinedUnique = [...freshPool, ...stalePool];
+  const chosenTemplates = shuffleWithRng(
+    combinedUnique.slice(0, Math.min(skitCount, INTRO_SKIT_POOL.length)),
+    randInt
+  );
+  lastRunIntroTypes = chosenTemplates.map((t) => t.type);
 
   const introSkits: ShowSkitSegment[] = [];
-  let cursorMs = isOfficial && !isSmall ? 1800 : 900; // Brief studio lights-up beat
+  let cursorMs = isOfficial && !isSmall ? 800 : 500; // Snappy studio lights-up beat
 
   for (let i = 0; i < chosenTemplates.length; i++) {
     const tpl = chosenTemplates[i];
-    const scale = isSmall ? 0.68 : isOfficial ? 1.0 : 0.85;
+    const scale = isSmall ? 0.8 : isOfficial ? 1.0 : 0.88;
     const rawDur = randInt(tpl.minMs, tpl.maxMs + 1);
     const dur = Math.round(rawDur * scale);
     const variant = randInt(0, 2);
@@ -224,31 +275,30 @@ export function generateNewYearDrawShowPlan(
       seg.impactMs = Math.round(startMs + dur * tpl.impactRatio);
     }
     introSkits.push(seg);
-    cursorMs = endMs + (isOfficial && !isSmall ? 550 : 300);
+    cursorMs = endMs + 220; // Crisp transition between skits — zero dead air!
   }
 
-  // Clamp official full intro around ~50-64s
   const introDurationMs = cursorMs;
   const countdownStartMs = introDurationMs;
   const countdownMs = 3000;
 
-  // 2. Plan box sealing times & mid-draw comedy events
+  // 2. Plan brisk box sealing times & strictly unique mid-draw comedy events
   const midEvents: MidDrawEventSegment[] = [];
   const boxSealTimesMs: number[] = [];
 
-  // Choose guaranteed mid-draw Freeze & Whack box index (right around halfway!)
+  // Guaranteed mid-draw Freeze & Whack (EXCLUSIVELY once per show, right around halfway!)
   const hasFreezeWhack = count >= 3;
   const freezeMinIdx = Math.max(1, Math.floor(count * 0.42));
   const freezeMaxIdx = Math.max(freezeMinIdx + 1, Math.min(count - 1, Math.floor(count * 0.58) + 1));
   const freezeBoxIdx = hasFreezeWhack ? randInt(freezeMinIdx, freezeMaxIdx) : -1;
 
-  // Pick additional random mid-draw gags for medium/full rosters
+  // Pick strictly distinct random mid-draw gags
   const extraGagPool = shuffleWithRng<MidDrawEventType>(
     ["turbo_rush", "suspense_heartbeat", "snowstorm_party", "ugur_photobomb"],
     randInt
   );
 
-  // First-half random gag (for rosters >= 10)
+  // First-half unique gag (for rosters >= 10)
   let firstHalfGagIdx = -1;
   let firstHalfGagType: MidDrawEventType | null = null;
   if (count >= 10) {
@@ -257,7 +307,7 @@ export function generateNewYearDrawShowPlan(
     firstHalfGagIdx = randInt(2, Math.max(3, maxFirst));
   }
 
-  // Second-half random gag (for rosters >= 14 in official mode, or >= 12 in demo)
+  // Second-half unique gag (guaranteed different from firstHalfGagType, for rosters >= 14)
   let secondHalfGagIdx = -1;
   let secondHalfGagType: MidDrawEventType | null = null;
   if (count >= 14) {
@@ -272,15 +322,15 @@ export function generateNewYearDrawShowPlan(
   // Final-3 dramatic finale buildup (for rosters >= 8)
   const finalThreeStartIdx = count >= 8 ? count - 3 : -1;
 
-  // Compute raw step durations for each box 0..count-1
+  // Turbo rush covers 4-5 rapid-fire boxes
   const turboRange = new Set<number>();
   if (firstHalfGagType === "turbo_rush" && firstHalfGagIdx >= 0) {
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < 5; k++) {
       if (firstHalfGagIdx + k < freezeBoxIdx) turboRange.add(firstHalfGagIdx + k);
     }
   }
   if (secondHalfGagType === "turbo_rush" && secondHalfGagIdx >= 0) {
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < 5; k++) {
       if (secondHalfGagIdx + k < count - 3) turboRange.add(secondHalfGagIdx + k);
     }
   }
@@ -289,31 +339,30 @@ export function generateNewYearDrawShowPlan(
 
   for (let i = 0; i < count; i++) {
     if (i === 0) {
-      // Box #1 seals right as Uğur's hand strikes the table at countdown end!
+      // Box #1 seals immediately as Uğur activates the table!
       boxSealTimesMs.push(boxCursor);
       continue;
     }
 
-    // Determine gap BEFORE sealing box `i`
     if (i === freezeBoxIdx) {
-      // GUARANTEED MID-DRAW FREEZE + UĞUR REACHES OVER AND WHACKS THE TABLE!
+      // ICONIC MID-DRAW FREEZE + UĞUR REACHES OVER AND WHACKS THE TABLE! (Snappy 5.6-7.4s!)
       const doubleWhack = isSmall ? false : randInt(0, 2) === 1;
       const freezeDuration = isOfficial
         ? doubleWhack
-          ? randInt(14800, 16800)
-          : randInt(11800, 13600)
+          ? randInt(6600, 7500)
+          : randInt(5400, 6200)
         : doubleWhack
-        ? 11200
-        : 9200;
+        ? 5800
+        : 4800;
 
-      const evStart = boxCursor + 450;
+      const evStart = boxCursor + 220;
       const evEnd = boxCursor + freezeDuration;
       const impactTimesMs = doubleWhack
         ? [
-            Math.round(evStart + (evEnd - evStart) * 0.56),
-            Math.round(evStart + (evEnd - evStart) * 0.84),
+            Math.round(evStart + (evEnd - evStart) * 0.54),
+            Math.round(evStart + (evEnd - evStart) * 0.8),
           ]
-        : [Math.round(evStart + (evEnd - evStart) * 0.76)];
+        : [Math.round(evStart + (evEnd - evStart) * 0.72)];
 
       midEvents.push({
         id: `mid_freeze_whack_${i}`,
@@ -324,73 +373,72 @@ export function generateNewYearDrawShowPlan(
         impactTimesMs,
         doubleWhack,
         headline: doubleWhack
-          ? "EYVAH! ÇEKİLİŞ DONDU — ÇİFTE MÜDAHALE!"
+          ? "EYVAH! ÇEKİLİŞ DONDU — ÇİFTE VURUŞ!"
           : "EYVAH! ÇEKİLİŞ YARIDA DONDU!",
         subline: doubleWhack
-          ? "İlk vuruş yetmedi! Uğur daha sert vuruyor..."
-          : "Tablo takıldı! Uğur uzanıp kutuya vurarak sistemi kurtarıyor...",
+          ? "İlk vuruş yetmedi! Uğur kutuya ikinci kez vuruyor..."
+          : "Tablo buz tuttu! Uğur uzanıp kutuya vurarak devam ettiriyor...",
       });
 
-      boxCursor = evEnd + 220;
+      boxCursor = evEnd + 160;
       boxSealTimesMs.push(boxCursor);
       continue;
     }
 
-    // Check first/second half special gag triggers at box `i`
     const triggerGag = (gagType: MidDrawEventType, idx: number, tag: string) => {
       if (gagType === "suspense_heartbeat") {
-        const dur = isOfficial ? randInt(6800, 8200) : 4200;
+        const dur = isOfficial ? randInt(3000, 3600) : 2400;
         midEvents.push({
           id: `mid_${tag}_suspense_${idx}`,
           type: "suspense_heartbeat",
-          startMs: boxCursor + 200,
+          startMs: boxCursor + 120,
           endMs: boxCursor + dur,
           targetBoxIndex: idx,
           headline: "KALP ATIŞLARI HIZLANDI...",
-          subline: "Işıklar kısıldı, sıradaki gizli kutu ağır çekimde mühürleniyor!",
+          subline: "Işıklar kısıldı, sıradaki gizli kutu nefesler tutularak açılıyor!",
         });
         boxCursor += dur;
         return true;
       }
       if (gagType === "snowstorm_party") {
-        const dur = isOfficial ? randInt(7200, 8600) : 4600;
+        const dur = isOfficial ? randInt(3800, 4600) : 3000;
         midEvents.push({
           id: `mid_${tag}_party_${idx}`,
           type: "snowstorm_party",
-          startMs: boxCursor + 150,
+          startMs: boxCursor + 100,
           endMs: boxCursor + dur,
           targetBoxIndex: idx,
-          headline: "STÜDYO COŞTU! KAR FIRTINASI!",
-          subline: "Konfetiler havada, spotlar çılgına döndü — kura tüm hızıyla sürüyor!",
+          headline: "STÜDYO COŞTU! KAR PARTİSİ!",
+          subline: "Konfetiler havada, spotlar çılgına döndü — kura son hızla sürüyor!",
         });
-        boxCursor += isOfficial ? randInt(3200, 3900) : 1600;
+        boxCursor += isOfficial ? randInt(950, 1250) : 750;
         return true;
       }
       if (gagType === "ugur_photobomb") {
-        const dur = isOfficial ? randInt(5800, 7200) : 4000;
+        const dur = isOfficial ? randInt(2800, 3400) : 2400;
         midEvents.push({
           id: `mid_${tag}_photobomb_${idx}`,
           type: "ugur_photobomb",
-          startMs: boxCursor + 150,
+          startMs: boxCursor + 100,
           endMs: boxCursor + dur,
           targetBoxIndex: idx,
           headline: "UĞUR KAMERAYA GÖZ KIRPTI!",
-          subline: "Sizi izliyorum... Merak etmeyin, herkesin eşi çok iyi olacak!",
+          subline: "Sizi izliyorum... Merak etmeyin, bomba eşleşmeler geliyor!",
         });
-        boxCursor += isOfficial ? randInt(3100, 3800) : 1550;
+        boxCursor += isOfficial ? randInt(1000, 1300) : 800;
         return true;
       }
       if (gagType === "turbo_rush") {
         midEvents.push({
           id: `mid_${tag}_turbo_${idx}`,
           type: "turbo_rush",
-          startMs: boxCursor + 100,
-          endMs: boxCursor + (isOfficial ? 4200 : 2800),
+          startMs: boxCursor + 80,
+          endMs: boxCursor + (isOfficial ? 2400 : 1800),
           targetBoxIndex: idx,
           headline: "UĞUR TURBOYA TAKTI!",
-          subline: "Arka arkaya hızlı mühürleme başlıyor — gözlerinizi ayırmayın!",
+          subline: "Süper hızlı seri mühürleme başladı — göz kırpmayın!",
         });
-        boxCursor += isOfficial ? 820 : 540;
+        boxCursor += isOfficial ? 360 : 280;
         return true;
       }
       return false;
@@ -408,21 +456,21 @@ export function generateNewYearDrawShowPlan(
       continue;
     }
 
-    // Turbo rush subsequent rapid boxes
+    // Turbo rush ultra-snappy rapid boxes
     if (turboRange.has(i)) {
-      boxCursor += isOfficial ? randInt(680, 920) : randInt(440, 620);
+      boxCursor += isOfficial ? randInt(280, 390) : randInt(220, 320);
       boxSealTimesMs.push(boxCursor);
       continue;
     }
 
-    // Final 3 dramatic buildup
+    // Final 3 punchy dramatic buildup (fast enough to stay thrilling!)
     if (finalThreeStartIdx >= 0 && i === finalThreeStartIdx) {
-      const fStep = isOfficial ? randInt(4600, 5400) : 2200;
-      const totalFinalSpan = fStep * 3 + 1200;
+      const fStep = isOfficial ? randInt(1500, 1850) : 1050;
+      const totalFinalSpan = fStep * 3 + 700;
       midEvents.push({
         id: `mid_final_three_${i}`,
         type: "final_three_drama",
-        startMs: boxCursor + 150,
+        startMs: boxCursor + 100,
         endMs: boxCursor + totalFinalSpan,
         targetBoxIndex: i,
         headline: "SON 3 KUTU! BÜYÜK FİNAL!",
@@ -434,24 +482,24 @@ export function generateNewYearDrawShowPlan(
     }
 
     if (finalThreeStartIdx >= 0 && i > finalThreeStartIdx) {
-      boxCursor += isOfficial ? randInt(4200, 5200) : randInt(1900, 2400);
+      boxCursor += isOfficial ? randInt(1450, 1850) : randInt(900, 1200);
       boxSealTimesMs.push(boxCursor);
       continue;
     }
 
-    // Regular dramatic box interval
+    // Regular crisp, energetic box sealing interval (~1.0 - 1.4s per box!)
     const stepMs = isOfficial
       ? isSmall
-        ? randInt(1800, 2400)
-        : randInt(3200, 4400)
+        ? randInt(950, 1250)
+        : randInt(950, 1400)
       : isSmall
-      ? randInt(900, 1200)
-      : randInt(1150, 1650);
+      ? randInt(550, 750)
+      : randInt(600, 880);
     boxCursor += stepMs;
     boxSealTimesMs.push(boxCursor);
   }
 
-  const completionBufferMs = isOfficial ? 2400 : 1400;
+  const completionBufferMs = isOfficial ? 1500 : 1000;
   let totalDurationMs = boxCursor + completionBufferMs;
 
   // Safety cap: official draw NEVER exceeds MAX_OFFICIAL_DRAW_DURATION_MS (235s < 4 min!)
@@ -569,7 +617,7 @@ export function getActiveShowMoment(
       midEvent: null,
       isFrozen: false,
       headline: activeIntro?.headline ?? "CANLI YAYIN BAŞLIYOR",
-      subline: activeIntro?.subline ?? "Uğur stüdyoda son hazırlıkları yapıyor...",
+      subline: activeIntro?.subline ?? "Uğur sahnede son hazırlıkları yapıyor...",
     };
   }
 
@@ -590,7 +638,7 @@ export function getActiveShowMoment(
     ? activeMid.impactTimesMs[activeMid.impactTimesMs.length - 1]
     : null;
   const isFrozen =
-    activeMid?.type === "freeze_whack" && (lastImpact === null || elapsedMs < lastImpact + 180);
+    activeMid?.type === "freeze_whack" && (lastImpact === null || elapsedMs < lastImpact + 160);
 
   return {
     stage: "drawing",

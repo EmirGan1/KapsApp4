@@ -312,8 +312,9 @@ const UgurCharacterRig = forwardRef<UgurRigHandle, UgurCharacterRigProps>(
           st.ikV[0] = 0;
           st.ikV[1] = 0;
         } else {
-          const stiff = 150;
-          const damp = 22;
+          // Snappy, energetic 2-bone IK spring for responsive broadcast gestures
+          const stiff = 260;
+          const damp = 27;
           for (let i = 0; i < 2; i++) {
             const acc = (goal[i] - st.ikT[i]) * stiff - st.ikV[i] * damp;
             st.ikV[i] += acc * dt;
@@ -498,4 +499,4 @@ const UgurCharacterRig = forwardRef<UgurRigHandle, UgurCharacterRigProps>(
   }
 );
 
-export default UgurCharacterRig;
+export default React.memo(UgurCharacterRig);

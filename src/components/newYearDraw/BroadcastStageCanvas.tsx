@@ -670,4 +670,4 @@ export const BroadcastBackdropLayer = forwardRef<
   );
 });
 
-export default BroadcastBackdropLayer;
+export default React.memo(BroadcastBackdropLayer);

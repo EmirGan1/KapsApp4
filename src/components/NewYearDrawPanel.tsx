@@ -339,17 +339,15 @@ export default function NewYearDrawPanel({
     return "drawing";
   }, [isDemoMode, demoSession, drawState, nowMs, clockOffsetMs]);
 
-  // High-frequency animation clock ONLY while a draw is actively animating
+  // Lightweight 10fps HUD clock while drawing (CinematicDrawStage runs its own zero-re-render 60fps loop!)
   const isAnimating = effectiveStatus === "drawing";
   useEffect(() => {
     if (!isAnimating) return;
-    let frameId = 0;
-    const tick = () => {
+    setNowMs(Date.now());
+    const intervalId = window.setInterval(() => {
       setNowMs(Date.now());
-      frameId = window.requestAnimationFrame(tick);
-    };
-    frameId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(frameId);
+    }, 100);
+    return () => window.clearInterval(intervalId);
   }, [isAnimating]);
 
   // Sync authoritative state right after official animation ends
@@ -1287,6 +1285,8 @@ export default function NewYearDrawPanel({
             ceremonyKey={ceremonyKey}
             status={effectiveStatus}
             elapsedMs={elapsedMs}
+            timelineStartedAtMs={activeStartedAtMs}
+            timelineOffsetMs={isDemoMode ? 0 : activeOffsetMs}
             countdownMs={activeTiming.countdownMs}
             totalDurationMs={activeTiming.totalDurationMs}
             countdownSecondsLeft={countdownSecondsLeft}

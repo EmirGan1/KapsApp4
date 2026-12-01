@@ -925,7 +925,7 @@ test("100% fair uniform matching: every participant can match every other partic
   }
 });
 
-test("Randomized showPlan includes ~1 min intro skits, guaranteed mid-draw freeze & whack, and stays strictly under 4 minutes", () => {
+test("Randomized showPlan is snappy, never repeats an animation within a show, includes freeze & whack, and stays well under 4 minutes", () => {
   const plans = Array.from({ length: 20 }, () => generateNewYearDrawShowPlan(24, "official"));
   const distinctSignatures = new Set<string>();
 
@@ -933,13 +933,21 @@ test("Randomized showPlan includes ~1 min intro skits, guaranteed mid-draw freez
     assert.equal(plan.mode, "official");
     assert.equal(plan.boxSealTimesMs.length, 24);
     assert.ok(
-      plan.introDurationMs >= 42_000 && plan.introDurationMs <= 72_000,
-      `Intro duration should be ~1 min, got ${plan.introDurationMs}ms`
+      plan.introDurationMs >= 30_000 && plan.introDurationMs <= 52_000,
+      `Intro duration should be snappy (~35-45s), got ${plan.introDurationMs}ms`
     );
     assert.ok(
-      plan.totalDurationMs <= MAX_OFFICIAL_DRAW_DURATION_MS && plan.totalDurationMs < 240_000,
-      `Official draw must stay strictly under 4 minutes, got ${plan.totalDurationMs}ms`
+      plan.totalDurationMs <= 145_000 && plan.totalDurationMs <= MAX_OFFICIAL_DRAW_DURATION_MS,
+      `Official draw must progress briskly (under 2.5 min) and stay strictly under 4 min, got ${plan.totalDurationMs}ms`
     );
+
+    // STRICT ZERO-REPEAT CHECK: no intro animation or mid-draw animation may ever repeat within the same show!
+    const introTypes = plan.introSkits.map((s) => s.type);
+    assert.equal(new Set(introTypes).size, introTypes.length, "Intro skits must never repeat in the same draw");
+    assert.ok(introTypes.length >= 7, "Official 24-person show should include at least 7 distinct opening animations");
+
+    const midTypes = plan.midEvents.map((e) => e.type);
+    assert.equal(new Set(midTypes).size, midTypes.length, "Mid-draw animations must never repeat in the same draw");
 
     const freezeEvent = plan.midEvents.find((e) => e.type === "freeze_whack");
     assert.ok(freezeEvent, "Official showPlan must include mid-draw freeze_whack gag");
@@ -962,11 +970,11 @@ test("Randomized showPlan includes ~1 min intro skits, guaranteed mid-draw freez
     assert.equal(raw.includes("recipient"), false);
 
     distinctSignatures.add(
-      `${plan.introSkits.map((s) => s.type).join(",")}|${plan.midEvents.map((e) => e.type).join(",")}`
+      `${introTypes.join(",")}|${midTypes.join(",")}`
     );
   }
 
-  assert.ok(distinctSignatures.size >= 5, "Show plans should vary randomly across runs");
+  assert.ok(distinctSignatures.size >= 8, "Show plans should vary randomly across runs");
 });
 
 test("Emirgan-only official draw reset wipes draw + old draw notifications, keeps account assignments, and allows a fresh official draw", async () => {

@@ -24,6 +24,10 @@ export interface CinematicDrawStageProps {
   ceremonyKey: string | null;
   status: "waiting" | "drawing" | "completed";
   elapsedMs: number;
+  /** Wall-clock start timestamp so the 60fps imperative loop runs smoothly without React re-renders */
+  timelineStartedAtMs?: number | null;
+  /** Clock offset (serverNow - clientNow) in ms */
+  timelineOffsetMs?: number;
   countdownMs: number;
   totalDurationMs: number;
   countdownSecondsLeft: number;
@@ -89,6 +93,8 @@ export default function CinematicDrawStage({
   ceremonyKey,
   status,
   elapsedMs,
+  timelineStartedAtMs = null,
+  timelineOffsetMs = 0,
   countdownMs,
   totalDurationMs,
   countdownSecondsLeft,
@@ -108,6 +114,9 @@ export default function CinematicDrawStage({
   const l3Ref = useRef<HTMLDivElement | null>(null);
   const activationGlowRef = useRef<HTMLDivElement | null>(null);
   const scanBeamRef = useRef<HTMLDivElement | null>(null);
+  const flashlightRef = useRef<HTMLDivElement | null>(null);
+  const letterboxTopRef = useRef<HTMLDivElement | null>(null);
+  const letterboxBotRef = useRef<HTMLDivElement | null>(null);
 
   const [metrics, setMetrics] = useState<StageLayoutMetrics>(() =>
     computeLayoutMetrics(
@@ -117,11 +126,13 @@ export default function CinematicDrawStage({
   );
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => prefersReducedMotionNow());
 
-  // Live prop mirror for the 60fps RAF loop
+  // Live prop mirror for the zero-React-re-render 60fps RAF loop
   const liveRef = useRef({
     ceremonyKey,
     status,
     elapsedMs,
+    timelineStartedAtMs,
+    timelineOffsetMs,
     countdownMs,
     totalDurationMs,
     revealedBoxCount,
@@ -136,6 +147,8 @@ export default function CinematicDrawStage({
     ceremonyKey,
     status,
     elapsedMs,
+    timelineStartedAtMs,
+    timelineOffsetMs,
     countdownMs,
     totalDurationMs,
     revealedBoxCount,
@@ -186,7 +199,7 @@ export default function CinematicDrawStage({
     initialized: false,
   });
 
-  // Main unified 60fps broadcast animation loop
+  // Main unified zero-jank 60fps broadcast animation loop
   useEffect(() => {
     let rafId = 0;
 
@@ -222,25 +235,30 @@ export default function CinematicDrawStage({
         st.fired.add("finale");
         if (plan) {
           for (const s of plan.introSkits) {
-            st.fired.add(`${s.id}:start`);
-            st.fired.add(`${s.id}:mid`);
-            st.fired.add(`${s.id}:impact`);
-            st.fired.add(`${s.id}:tick1`);
-            st.fired.add(`${s.id}:tick2`);
-            st.fired.add(`${s.id}:tick3`);
-            st.fired.add(`${s.id}:scratch`);
-            st.fired.add(`${s.id}:z1`);
-            st.fired.add(`${s.id}:z2`);
-            st.fired.add(`${s.id}:z3`);
-            st.fired.add(`${s.id}:wink`);
+            for (const tag of [
+              "start",
+              "mid",
+              "impact",
+              "tick1",
+              "tick2",
+              "tick3",
+              "tick4",
+              "tick5",
+              "scratch",
+              "z1",
+              "z2",
+              "z3",
+              "wink",
+              "vortex1",
+              "vortex2",
+            ]) {
+              st.fired.add(`${s.id}:${tag}`);
+            }
           }
           for (const ev of plan.midEvents) {
-            st.fired.add(`${ev.id}:start`);
-            st.fired.add(`${ev.id}:wink`);
-            st.fired.add(`${ev.id}:hb0`);
-            st.fired.add(`${ev.id}:hb1`);
-            st.fired.add(`${ev.id}:hb2`);
-            st.fired.add(`${ev.id}:hb3`);
+            for (const tag of ["start", "wink", "hb0", "hb1", "hb2"]) {
+              st.fired.add(`${ev.id}:${tag}`);
+            }
             ev.impactTimesMs?.forEach((_, idx) => st.fired.add(`${ev.id}:impact:${idx}`));
           }
         }
@@ -258,26 +276,29 @@ export default function CinematicDrawStage({
         if (plan) {
           for (const s of plan.introSkits) {
             const dur = Math.max(1, s.endMs - s.startMs);
-            if (elapsedNowMs > s.startMs + 400) st.fired.add(`${s.id}:start`);
-            if (elapsedNowMs > s.startMs + dur * 0.25) st.fired.add(`${s.id}:tick1`);
-            if (elapsedNowMs > s.startMs + dur * 0.44) st.fired.add(`${s.id}:tick2`);
-            if (elapsedNowMs > s.startMs + dur * 0.62) st.fired.add(`${s.id}:tick3`);
-            if (elapsedNowMs > s.startMs + dur * 0.72) st.fired.add(`${s.id}:scratch`);
-            if (elapsedNowMs > s.startMs + dur * 0.2) st.fired.add(`${s.id}:z1`);
-            if (elapsedNowMs > s.startMs + dur * 0.42) st.fired.add(`${s.id}:z2`);
-            if (elapsedNowMs > s.startMs + dur * 0.64) st.fired.add(`${s.id}:z3`);
-            if (elapsedNowMs > s.startMs + dur * 0.76) st.fired.add(`${s.id}:wink`);
-            if (s.impactMs && elapsedNowMs > s.impactMs + 250) st.fired.add(`${s.id}:impact`);
+            if (elapsedNowMs > s.startMs + 300) st.fired.add(`${s.id}:start`);
+            if (elapsedNowMs > s.startMs + dur * 0.16) st.fired.add(`${s.id}:tick1`);
+            if (elapsedNowMs > s.startMs + dur * 0.34) st.fired.add(`${s.id}:tick2`);
+            if (elapsedNowMs > s.startMs + dur * 0.52) st.fired.add(`${s.id}:tick3`);
+            if (elapsedNowMs > s.startMs + dur * 0.66) st.fired.add(`${s.id}:tick4`);
+            if (elapsedNowMs > s.startMs + dur * 0.78) st.fired.add(`${s.id}:tick5`);
+            if (elapsedNowMs > s.startMs + dur * 0.68) st.fired.add(`${s.id}:scratch`);
+            if (elapsedNowMs > s.startMs + dur * 0.18) st.fired.add(`${s.id}:z1`);
+            if (elapsedNowMs > s.startMs + dur * 0.4) st.fired.add(`${s.id}:z2`);
+            if (elapsedNowMs > s.startMs + dur * 0.62) st.fired.add(`${s.id}:z3`);
+            if (elapsedNowMs > s.startMs + dur * 0.35) st.fired.add(`${s.id}:vortex1`);
+            if (elapsedNowMs > s.startMs + dur * 0.68) st.fired.add(`${s.id}:vortex2`);
+            if (elapsedNowMs > s.startMs + dur * 0.74) st.fired.add(`${s.id}:wink`);
+            if (s.impactMs && elapsedNowMs > s.impactMs + 200) st.fired.add(`${s.id}:impact`);
           }
           for (const ev of plan.midEvents) {
-            if (elapsedNowMs > ev.startMs + 350) st.fired.add(`${ev.id}:start`);
-            if (elapsedNowMs > ev.startMs + 1400) st.fired.add(`${ev.id}:hb0`);
-            if (elapsedNowMs > ev.startMs + 2800) st.fired.add(`${ev.id}:hb1`);
-            if (elapsedNowMs > ev.startMs + 4200) st.fired.add(`${ev.id}:hb2`);
-            if (elapsedNowMs > ev.startMs + 5600) st.fired.add(`${ev.id}:hb3`);
-            if (elapsedNowMs > ev.endMs - 1000) st.fired.add(`${ev.id}:wink`);
+            if (elapsedNowMs > ev.startMs + 300) st.fired.add(`${ev.id}:start`);
+            if (elapsedNowMs > ev.startMs + 900) st.fired.add(`${ev.id}:hb0`);
+            if (elapsedNowMs > ev.startMs + 1800) st.fired.add(`${ev.id}:hb1`);
+            if (elapsedNowMs > ev.startMs + 2700) st.fired.add(`${ev.id}:hb2`);
+            if (elapsedNowMs > ev.endMs - 800) st.fired.add(`${ev.id}:wink`);
             ev.impactTimesMs?.forEach((tImp, idx) => {
-              if (elapsedNowMs > tImp + 250) st.fired.add(`${ev.id}:impact:${idx}`);
+              if (elapsedNowMs > tImp + 200) st.fired.add(`${ev.id}:impact:${idx}`);
             });
           }
         }
@@ -360,8 +381,12 @@ export default function CinematicDrawStage({
       const cdDurMs = Math.max(1500, plan ? plan.countdownMs : live.countdownMs);
       const cdStartSec = cdStartMs / 1000;
       const cdDurSec = cdDurMs / 1000;
-      const durSec = Math.max(cdStartSec + cdDurSec + 2, live.totalDurationMs / 1000);
-      const elapsedNowMs = live.elapsedMs;
+
+      // Compute exact continuous 60fps wall-clock elapsedMs without React re-renders!
+      const elapsedNowMs =
+        live.status === "drawing" && live.timelineStartedAtMs !== null
+          ? Math.max(0, Date.now() + (live.timelineOffsetMs ?? 0) - live.timelineStartedAtMs)
+          : live.elapsedMs;
       const tCer = elapsedNowMs / 1000;
 
       // Initialize or reset on ceremony change without replaying past cues
@@ -431,7 +456,7 @@ export default function CinematicDrawStage({
       if (
         live.status === "drawing" &&
         live.revealedBoxCount > st.lastPlaced &&
-        live.revealedBoxCount - st.lastPlaced <= 2 &&
+        live.revealedBoxCount - st.lastPlaced <= 3 &&
         !rm
       ) {
         const progress =
@@ -443,8 +468,8 @@ export default function CinematicDrawStage({
         const isFinal3 = live.totalParticipants - live.revealedBoxCount < 3;
         backdropRef.current?.burstNorm(xNorm, yNorm, isFinal3 ? 16 : 7, {
           kind: isFinal3 ? "spark" : "dust",
-          sp: isFinal3 ? 340 : 120,
-          life: isFinal3 ? 0.6 : 0.72,
+          sp: isFinal3 ? 340 : 140,
+          life: isFinal3 ? 0.6 : 0.68,
           g: 50,
           hue: 45,
           w: 10,
@@ -475,6 +500,10 @@ export default function CinematicDrawStage({
       let lowerThirdOpacity = 0.92;
       let scanBeamOpacity = 0;
       let scanBeamPos = 0;
+      let flashlightOpacity = 0;
+      let flashlightX = 50;
+      let flashlightY = 50;
+      let letterboxPx = 0;
       let tableGlitchX = 0;
 
       const scaleFactor = live.metrics.rigScale / 0.455;
@@ -499,312 +528,303 @@ export default function CinematicDrawStage({
         dustRate = 10;
 
         if (moment.stage === "intro_skit" && plan) {
-          // --- RANDOMIZED ~1-MINUTE COMEDY INTRO SKITS ---
+          // --- 10 COMPLETELY DISTINCT, SNAPPY OPENING ANIMATIONS (ZERO REPEATS!) ---
           const skit = moment.introSkit;
           if (!skit) {
-            // Brief studio beat between skits
-            smile = 0.65;
-            zoomAmount = rm ? 0 : 0.14;
-            headTurnExtraDeg = Math.sin(tAmb * 2) * 1.4;
+            smile = 0.72;
+            headTurnExtraDeg = Math.sin(tAmb * 3) * 1.5;
           } else {
             const sDur = Math.max(1, skit.endMs - skit.startMs);
             const u = clamp((elapsedNowMs - skit.startMs) / sDur, 0, 1);
 
             if (skit.type === "mic_check") {
-              zoomAmount = rm
-                ? 0
-                : evalKeyframes(u, [
-                    [0, 0.1],
-                    [0.2, 0.72, E.o],
-                    [0.78, 0.82],
-                    [1.0, 0.15, E.io],
-                  ]);
-              smile = evalKeyframes(u, [
-                [0, 0.4],
-                [0.4, 0.78],
-                [0.72, 1.0, E.oBack],
-                [1, 0.72],
-              ]);
-              headTurnExtraDeg = Math.sin(u * Math.PI * 3.2) * 4.8;
-              headNodExtraPx = Math.sin(u * Math.PI * 6) * 2.5;
-              // Playful presenter wave
+              // UNIQUE #1: Energetic crowd wave + live bouncing Audio Equalizer (NO zoom!)
+              smile = 0.85 + Math.sin(u * Math.PI * 4) * 0.15;
+              headTurnExtraDeg = Math.sin(u * Math.PI * 4) * 5.2;
+              headNodExtraPx = Math.sin(u * Math.PI * 8) * 3.2;
               idleArmSwingWeight = 0;
               handGoalFig = [
-                890 + Math.sin(u * Math.PI * 5) * 65,
-                560 + Math.cos(u * Math.PI * 5) * 35,
+                920 + Math.sin(u * Math.PI * 8) * 95,
+                500 + Math.cos(u * Math.PI * 8) * 55,
               ];
-              wink = evalKeyframes(u, [
-                [0.68, 0],
-                [0.74, 1, E.o],
-                [0.8, 1],
-                [0.88, 0, E.io],
-              ]);
-              if (u >= 0.73) {
-                fireOnce(`${skit.id}:wink`, () => {
-                  live.onCinematicCue?.("wink_glint");
-                  spawnEyeGlint(rm);
-                });
-              }
+              leanPx = Math.sin(u * Math.PI * 4) * 8 * scaleFactor;
+              leanRotDeg = Math.sin(u * Math.PI * 4) * 3.2;
+              fireOnce(`${skit.id}:start`, () => live.onCinematicCue?.("party_horn"));
             } else if (skit.type === "fake_countdown") {
-              // Build tension -> 3..2..1.. -> RECORD SCRATCH -> Uğur winks & laughs!
-              if (u >= 0.14) fireOnce(`${skit.id}:tick1`, () => live.onCinematicCue?.("fake_tick"));
-              if (u >= 0.34) fireOnce(`${skit.id}:tick2`, () => live.onCinematicCue?.("fake_tick"));
-              if (u >= 0.54) fireOnce(`${skit.id}:tick3`, () => live.onCinematicCue?.("fake_tick"));
+              // UNIQUE #2: Giant 3-2-1-ŞAKA! punch + record scratch pullback
+              if (u >= 0.12) fireOnce(`${skit.id}:tick1`, () => live.onCinematicCue?.("fake_tick"));
+              if (u >= 0.3) fireOnce(`${skit.id}:tick2`, () => live.onCinematicCue?.("fake_tick"));
+              if (u >= 0.48) fireOnce(`${skit.id}:tick3`, () => live.onCinematicCue?.("fake_tick"));
 
-              if (u < 0.7) {
+              if (u < 0.66) {
                 lightingMode = "suspense";
-                zoomAmount = rm ? 0 : evalKeyframes(u, [[0, 0.1], [0.68, 0.55, E.io]]);
-                smile = 0.55;
+                smile = 0.5;
                 idleArmSwingWeight = 0;
-                const reachU = clamp((u - 0.25) / 0.42, 0, 1);
+                const reachU = clamp((u - 0.12) / 0.5, 0, 1);
                 handGoalFig = [
-                  lerp(UGUR_REST_TIP[0], reachTarget[0] - 25, E.io(reachU)),
-                  lerp(UGUR_REST_TIP[1], reachTarget[1] + 20, E.io(reachU)),
+                  lerp(UGUR_REST_TIP[0], reachTarget[0] - 20, E.io(reachU)),
+                  lerp(UGUR_REST_TIP[1], reachTarget[1] + 10, E.io(reachU)),
                 ];
-                leanPx = reachU * 14 * scaleFactor;
-                leanRotDeg = reachU * 5.2;
+                leanPx = reachU * 16 * scaleFactor;
+                leanRotDeg = reachU * 6.0;
               } else {
                 fireOnce(`${skit.id}:scratch`, () => {
                   live.onCinematicCue?.("record_scratch");
-                  st.shake = 0.65;
-                  spawnEyeGlint(rm);
+                  st.shake = 0.72;
                 });
                 lightingMode = "normal";
-                zoomAmount = rm
-                  ? 0
-                  : evalKeyframes(u, [
-                      [0.7, 0.55],
-                      [0.78, 0.92, E.o],
-                      [0.92, 0.85],
-                      [1.0, 0.12, E.io],
-                    ]);
                 smile = 1.0;
-                wink = evalKeyframes(u, [
-                  [0.75, 0],
-                  [0.81, 1, E.o],
-                  [0.87, 1],
-                  [0.95, 0, E.io],
-                ]);
-                // Pull hand back cheekily
                 idleArmSwingWeight = 0;
-                handGoalFig = [810, 680];
-                leanPx = -6 * scaleFactor;
-                leanRotDeg = -2.2;
+                handGoalFig = [770, 620];
+                leanPx = -10 * scaleFactor;
+                leanRotDeg = -4.2;
+                headTurnExtraDeg = Math.sin(u * Math.PI * 10) * 5.0;
               }
             } else if (skit.type === "power_flicker") {
+              // UNIQUE #3: Studio blackout + sweeping emergency flashlight cone + overhead switch flick! (NO table smack!)
               const impactMs = skit.impactMs ?? skit.startMs + sDur * 0.62;
               const beforeImpact = elapsedNowMs < impactMs;
-              const timeToImpact = impactMs - elapsedNowMs;
 
-              if (u >= 0.08) {
+              if (u >= 0.06) {
                 fireOnce(`${skit.id}:start`, () => {
                   live.onCinematicCue?.("power_down");
-                  st.shake = 0.4;
+                  st.shake = 0.45;
                 });
               }
 
-              if (beforeImpact && u >= 0.08) {
+              if (beforeImpact && u >= 0.06) {
                 lightingMode = "blackout";
-                lampOn = 0.28;
-                snowSpeedScale = 0.5;
-                smile = 0.06;
-                headTurnExtraDeg = Math.sin(tAmb * 9) * 5.2;
-                if (timeToImpact < 950 && timeToImpact > 240) {
-                  // Wind up to smack console back on!
-                  idleArmSwingWeight = 0;
-                  handGoalFig = windupTarget;
-                  leanPx = -12 * scaleFactor;
-                  leanRotDeg = -4.5;
-                } else if (timeToImpact <= 240) {
-                  idleArmSwingWeight = 0;
-                  handGoalFig = smackTarget;
-                  leanPx = 22 * scaleFactor;
-                  leanRotDeg = 8.5;
-                }
+                lampOn = 0.16;
+                snowSpeedScale = 0.4;
+                smile = 0.05;
+                headTurnExtraDeg = Math.sin(tAmb * 11) * 6.0;
+                flashlightOpacity = 0.92;
+                flashlightX = 50 + Math.sin(u * Math.PI * 5.5) * 34;
+                flashlightY = 46 + Math.cos(u * Math.PI * 4.0) * 22;
+                // Reach UP toward studio ceiling lights
+                idleArmSwingWeight = 0;
+                handGoalFig = [860, 390];
+                leanPx = -4 * scaleFactor;
               } else if (!beforeImpact) {
                 fireOnce(`${skit.id}:impact`, () => {
-                  live.onCinematicCue?.("table_smack");
                   live.onCinematicCue?.("power_up");
-                  st.shake = 1.1;
-                  st.activationFlash = 0.9;
-                  st.tableJoltVel = 220;
-                  spawnHandImpact(rm, live.metrics.isCompact, false, 1.05);
+                  st.shake = 0.85;
+                  st.activationFlash = 1.0;
+                  backdropRef.current?.triggerFlash(0.32);
+                  backdropRef.current?.shockNorm(0.5, 0.25, 60, 650, 0.9);
                 });
                 lightingMode = "normal";
                 lampOn = 1.0;
                 smile = 1.0;
-                const postU = clamp((elapsedNowMs - impactMs) / Math.max(1, skit.endMs - impactMs), 0, 1);
-                idleArmSwingWeight = postU > 0.55 ? 0.8 : 0;
-                handGoalFig = [
-                  lerp(smackTarget[0], UGUR_REST_TIP[0], E.io(postU)),
-                  lerp(smackTarget[1], UGUR_REST_TIP[1], E.io(postU)),
-                ];
-                leanPx = lerp(22, 0, E.o(postU)) * scaleFactor;
-                leanRotDeg = lerp(8.5, 0, E.o(postU));
-                wink = evalKeyframes(postU, [
-                  [0.25, 0],
-                  [0.36, 1, E.o],
-                  [0.48, 1],
-                  [0.62, 0, E.io],
-                ]);
+                idleArmSwingWeight = 0;
+                handGoalFig = [930, 460];
+                leanRotDeg = 3.5;
               }
             } else if (skit.type === "soap_opera_zoom") {
+              // UNIQUE #4: Ultra-snappy Yeşilçam 3-step snap-zoom + cinematic letterbox bars!
               lightingMode = "suspense";
-              snowSpeedScale = 0.6;
-              if (u >= 0.16) {
+              snowSpeedScale = 0.55;
+              letterboxPx = u < 0.88 ? 44 : Math.round(lerp(44, 0, (u - 0.88) / 0.12));
+
+              if (u >= 0.18) {
                 fireOnce(`${skit.id}:z1`, () => {
                   live.onCinematicCue?.("dramatic_hit");
-                  st.shake = 0.32;
+                  st.shake = 0.38;
                 });
               }
-              if (u >= 0.38) {
+              if (u >= 0.4) {
                 fireOnce(`${skit.id}:z2`, () => {
                   live.onCinematicCue?.("dramatic_hit");
-                  st.shake = 0.42;
+                  st.shake = 0.48;
                 });
               }
-              if (u >= 0.6) {
+              if (u >= 0.62) {
                 fireOnce(`${skit.id}:z3`, () => {
                   live.onCinematicCue?.("dramatic_hit");
-                  st.shake = 0.55;
+                  st.shake = 0.62;
                 });
               }
-              if (u >= 0.74) {
-                fireOnce(`${skit.id}:wink`, () => {
-                  live.onCinematicCue?.("wink_glint");
-                  spawnEyeGlint(rm);
-                });
-              }
-              // Stepped comedic snap-zooms!
               zoomAmount = rm
                 ? 0
-                : u < 0.16
-                ? 0.08
-                : u < 0.38
-                ? 0.42
-                : u < 0.6
-                ? 0.74
-                : u < 0.9
+                : u < 0.18
+                ? 0.15
+                : u < 0.4
+                ? 0.48
+                : u < 0.62
+                ? 0.78
+                : u < 0.88
                 ? 1.0
-                : lerp(1.0, 0.1, (u - 0.9) / 0.1);
-              smile = evalKeyframes(u, [
-                [0, 0.18],
-                [0.58, 0.3],
-                [0.72, 1.0, E.oBack],
-                [1, 0.85],
-              ]);
-              wink = evalKeyframes(u, [
-                [0.71, 0],
-                [0.76, 1, E.o],
-                [0.83, 1],
-                [0.9, 0, E.io],
-              ]);
+                : lerp(1.0, 0.0, (u - 0.88) / 0.12);
+              smile = u < 0.62 ? 0.12 : 1.0;
+              headTurnExtraDeg = u < 0.62 ? -2.5 : 3.0;
             } else if (skit.type === "fake_99_freeze") {
-              const impactMs = skit.impactMs ?? skit.startMs + sDur * 0.66;
+              // UNIQUE #5: %99 stuck loader glitch -> Uğur snaps hand up -> pops to %100 green confetti! (NO table smack!)
+              const impactMs = skit.impactMs ?? skit.startMs + sDur * 0.64;
               const beforeImpact = elapsedNowMs < impactMs;
-              const timeToImpact = impactMs - elapsedNowMs;
 
-              if (u >= 0.25) {
+              if (u >= 0.22) {
                 fireOnce(`${skit.id}:start`, () => live.onCinematicCue?.("freeze_glitch"));
               }
 
               if (beforeImpact) {
-                lightingMode = u > 0.25 ? "frozen" : "normal";
-                snowSpeedScale = u > 0.25 ? 0 : 0.9;
-                smile = u > 0.25 ? 0.06 : 0.5;
-                headTurnExtraDeg = 3.5;
-                if (u > 0.25 && !rm) {
-                  tableGlitchX = Math.sin(tAmb * 55) * 2.2;
+                lightingMode = u > 0.22 ? "suspense" : "normal";
+                smile = u > 0.22 ? 0.08 : 0.55;
+                headTurnExtraDeg = Math.sin(tAmb * 10) * 4.5;
+                if (u > 0.22 && !rm) {
+                  tableGlitchX = Math.sin(tAmb * 65) * 2.5;
                 }
-                if (timeToImpact < 950 && timeToImpact > 240) {
-                  idleArmSwingWeight = 0;
-                  handGoalFig = windupTarget;
-                  leanPx = -13 * scaleFactor;
-                  leanRotDeg = -5.0;
-                } else if (timeToImpact <= 240) {
-                  idleArmSwingWeight = 0;
-                  handGoalFig = smackTarget;
-                  leanPx = 24 * scaleFactor;
-                  leanRotDeg = 9.5;
-                }
+                idleArmSwingWeight = 0;
+                handGoalFig = [840, 660];
               } else {
                 fireOnce(`${skit.id}:impact`, () => {
-                  live.onCinematicCue?.("table_smack");
-                  live.onCinematicCue?.("ice_shatter");
-                  st.shake = 1.2;
-                  st.activationFlash = 1.0;
-                  st.tableJoltVel = 260;
-                  spawnHandImpact(rm, live.metrics.isCompact, true, 1.15);
+                  live.onCinematicCue?.("wink_glint");
+                  st.activationFlash = 0.85;
+                  if (!rm) {
+                    backdropRef.current?.burstNorm(0.6, 0.48, 30, {
+                      kind: "spark",
+                      sp: 520,
+                      life: 0.65,
+                      g: 120,
+                      hue: 145,
+                      lit: 72,
+                      drag: 2.2,
+                    });
+                  }
                 });
                 lightingMode = "normal";
-                snowSpeedScale = 1.1;
                 smile = 1.0;
-                const postU = clamp((elapsedNowMs - impactMs) / Math.max(1, skit.endMs - impactMs), 0, 1);
-                idleArmSwingWeight = postU > 0.55 ? 0.7 : 0;
-                handGoalFig = [
-                  lerp(smackTarget[0], UGUR_REST_TIP[0], E.io(postU)),
-                  lerp(smackTarget[1], UGUR_REST_TIP[1], E.io(postU)),
-                ];
-                leanPx = lerp(24, 0, E.o(postU)) * scaleFactor;
-                leanRotDeg = lerp(9.5, 0, E.o(postU));
+                idleArmSwingWeight = 0;
+                handGoalFig = [920, 450];
+                leanRotDeg = 4.0;
               }
             } else if (skit.type === "fairness_scan") {
+              // UNIQUE #6: Fast golden laser scanner sweeping grid + orchestra conducting!
               lightingMode = "turbo";
-              dustRate = 18;
-              scanBeamOpacity = 0.85;
-              scanBeamPos = (Math.sin(u * Math.PI * 3.5 - Math.PI / 2) + 1) * 50;
-              smile = 0.88;
+              dustRate = 20;
+              scanBeamOpacity = 0.95;
+              scanBeamPos = (Math.sin(u * Math.PI * 5 - Math.PI / 2) + 1) * 50;
+              smile = 0.9;
               idleArmSwingWeight = 0;
               handGoalFig = [
-                conductTarget[0] + Math.cos(u * Math.PI * 4) * 55,
-                conductTarget[1] + Math.sin(u * Math.PI * 4) * 65,
+                conductTarget[0] + Math.cos(u * Math.PI * 6) * 65,
+                conductTarget[1] + Math.sin(u * Math.PI * 6) * 80,
               ];
-              leanPx = 10 * scaleFactor;
-              leanRotDeg = 4.0;
-              if (u >= 0.12) {
+              leanPx = 12 * scaleFactor;
+              leanRotDeg = 4.6;
+              if (u >= 0.08) {
                 fireOnce(`${skit.id}:start`, () => live.onCinematicCue?.("turbo_whoosh"));
               }
-            } else if (skit.type === "drumroll_tease") {
+            } else if (skit.type === "confetti_premature") {
+              // UNIQUE #7: Accidental premature confetti cannons BEFORE the draw starts!
               lightingMode = "disco";
-              dustRate = 15;
-              // Reach -> pull back -> reach closer -> pull back -> grin!
-              const tease = evalKeyframes(u, [
-                [0, 0],
-                [0.24, 0.72, E.o],
-                [0.38, 0.1, E.io],
-                [0.58, 0.92, E.o],
-                [0.74, 0.15, E.io],
-                [0.88, 0.65, E.o],
-                [1.0, 0, E.io],
-              ]);
+              dustRate = 24;
+              smile = 1.0;
+              headTurnExtraDeg = Math.sin(u * Math.PI * 12) * 7.5; // Laughing head shake!
               idleArmSwingWeight = 0;
               handGoalFig = [
-                lerp(UGUR_REST_TIP[0], reachTarget[0], tease),
-                lerp(UGUR_REST_TIP[1], reachTarget[1], tease),
+                900 + Math.sin(u * Math.PI * 10) * 85,
+                520 + Math.cos(u * Math.PI * 10) * 45,
               ];
-              leanPx = tease * 18 * scaleFactor;
-              leanRotDeg = tease * 6.5;
-              smile = 0.75 + tease * 0.25;
-              if (u >= 0.36) {
-                fireOnce(`${skit.id}:wink`, () => {
-                  live.onCinematicCue?.("wink_glint");
-                  spawnEyeGlint(rm);
+              if (u >= 0.2) {
+                fireOnce(`${skit.id}:impact`, () => {
+                  live.onCinematicCue?.("party_horn");
+                  st.shake = 0.7;
+                  if (!rm) {
+                    backdropRef.current?.triggerFlash(0.2);
+                    backdropRef.current?.burstNorm(0.16, 0.25, 42, {
+                      kind: "confetti",
+                      sp: 520,
+                      up: 170,
+                      life: 2.6,
+                      g: 490,
+                      hue: 44,
+                      lit: 64,
+                    });
+                    backdropRef.current?.burstNorm(0.84, 0.25, 42, {
+                      kind: "confetti",
+                      sp: 520,
+                      up: 170,
+                      life: 2.6,
+                      g: 490,
+                      hue: 345,
+                      lit: 62,
+                    });
+                  }
                 });
               }
-              wink = evalKeyframes(u, [
-                [0.34, 0],
-                [0.4, 1, E.o],
-                [0.46, 1],
-                [0.54, 0, E.io],
-              ]);
+            } else if (skit.type === "vip_spotlight") {
+              // UNIQUE #8: Champions League disco spotlights + rallying crowd pump!
+              lightingMode = "disco";
+              dustRate = 24;
+              snowSpeedScale = 1.4;
+              smile = 0.98;
+              idleArmSwingWeight = 0;
+              const pump = Math.abs(Math.sin(u * Math.PI * 6));
+              handGoalFig = [895 + pump * 65, 590 - pump * 165];
+              leanPx = (pump - 0.4) * 14 * scaleFactor;
+              leanRotDeg = (pump - 0.3) * 5.2;
+              fireOnce(`${skit.id}:start`, () => {
+                live.onCinematicCue?.("camera_whoosh");
+                if (!rm) backdropRef.current?.shockNorm(0.26, 0.42, 40, 420, 0.85);
+              });
+            } else if (skit.type === "shuffle_vortex") {
+              // UNIQUE #9: Blizzard snowstorm + expanding golden vortex rings!
+              lightingMode = "turbo";
+              snowSpeedScale = 2.9;
+              dustRate = 30;
+              smile = 0.92;
+              idleArmSwingWeight = 0;
+              handGoalFig = [
+                conductTarget[0] + Math.cos(tAmb * 9) * 80,
+                conductTarget[1] + Math.sin(tAmb * 9) * 80,
+              ];
+              leanPx = 11 * scaleFactor;
+              leanRotDeg = 4.4;
+              fireOnce(`${skit.id}:start`, () => {
+                live.onCinematicCue?.("turbo_whoosh");
+                if (!rm) backdropRef.current?.shockNorm(0.62, 0.5, 40, 520, 0.9);
+              });
+              if (u >= 0.35) {
+                fireOnce(`${skit.id}:vortex1`, () => {
+                  if (!rm) backdropRef.current?.shockNorm(0.62, 0.5, 40, 560, 0.9);
+                });
+              }
+              if (u >= 0.68) {
+                fireOnce(`${skit.id}:vortex2`, () => {
+                  if (!rm) backdropRef.current?.shockNorm(0.62, 0.5, 40, 620, 0.95);
+                });
+              }
+            } else if (skit.type === "drumroll_tease") {
+              // UNIQUE #10: Rapid accelerating drumroll ticks + trembling reach + cheeky pullback!
+              lightingMode = "normal";
+              dustRate = 16;
+              if (u >= 0.14) fireOnce(`${skit.id}:tick1`, () => live.onCinematicCue?.("fake_tick"));
+              if (u >= 0.32) fireOnce(`${skit.id}:tick2`, () => live.onCinematicCue?.("fake_tick"));
+              if (u >= 0.48) fireOnce(`${skit.id}:tick3`, () => live.onCinematicCue?.("fake_tick"));
+              if (u >= 0.6) fireOnce(`${skit.id}:tick4`, () => live.onCinematicCue?.("fake_tick"));
+              if (u >= 0.7) fireOnce(`${skit.id}:tick5`, () => live.onCinematicCue?.("fake_tick"));
+
+              const reach = u < 0.76 ? E.o(clamp(u / 0.74, 0, 1)) : lerp(1, 0, (u - 0.76) / 0.24);
+              const tremble = u < 0.76 ? Math.sin(tAmb * 42) * 14 * reach : 0;
+              idleArmSwingWeight = 0;
+              handGoalFig = [
+                lerp(UGUR_REST_TIP[0], reachTarget[0] - 18, reach) + tremble,
+                lerp(UGUR_REST_TIP[1], reachTarget[1], reach) + tremble * 0.6,
+              ];
+              leanPx = reach * 20 * scaleFactor;
+              leanRotDeg = reach * 7.2;
+              smile = u < 0.76 ? 0.65 : 1.0;
+              if (u >= 0.77) {
+                fireOnce(`${skit.id}:scratch`, () => live.onCinematicCue?.("record_scratch"));
+              }
             }
           }
         } else if (moment.stage === "real_countdown" || (!plan && tCer < cdDurSec)) {
           // --- REAL FINAL 3-2-1 COUNTDOWN + GOLDEN TABLE ACTIVATION STRIKE ---
           const localT = Math.max(0, tCer - cdStartSec);
-          const tCloseEnd = cdDurSec * 0.48;
-          const tWideEnd = cdDurSec * 0.8;
-          const tPreStart = cdDurSec * 0.62;
+          const tCloseEnd = cdDurSec * 0.44;
+          const tWideEnd = cdDurSec * 0.76;
+          const tPreStart = cdDurSec * 0.6;
           const tPreEnd = cdDurSec * 0.78;
           const tActivate = cdDurSec * 0.975;
 
@@ -812,35 +832,35 @@ export default function CinematicDrawStage({
             ? 0
             : evalKeyframes(localT, [
                 [0, 0],
-                [0.45, 1, E.o],
-                [tCloseEnd, 1],
+                [0.36, 0.9, E.o],
+                [tCloseEnd, 0.9],
                 [tWideEnd, 0, E.io],
                 [cdDurSec, 0],
               ]);
 
           smile = evalKeyframes(localT, [
-            [0, 0.55],
-            [0.6, 1.0, E.oBack],
+            [0, 0.65],
+            [0.45, 1.0, E.oBack],
             [cdDurSec, 0.96],
           ]);
 
           wink = evalKeyframes(localT, [
-            [cdDurSec * 0.22, 0],
-            [cdDurSec * 0.28, 1, E.o],
-            [cdDurSec * 0.35, 1],
-            [cdDurSec * 0.43, 0, E.io],
+            [cdDurSec * 0.2, 0],
+            [cdDurSec * 0.26, 1, E.o],
+            [cdDurSec * 0.34, 1],
+            [cdDurSec * 0.42, 0, E.io],
           ]);
 
           const leanNorm = evalKeyframes(localT, [
             [tPreStart, 0],
             [tActivate, 1, E.io],
           ]);
-          leanPx = leanNorm * 16 * scaleFactor;
-          leanRotDeg = leanNorm * (live.metrics.isCompact ? 4.2 : 6.8);
-          headTurnExtraDeg = leanNorm * (live.metrics.isCompact ? 1.8 : 2.8);
+          leanPx = leanNorm * 18 * scaleFactor;
+          leanRotDeg = leanNorm * (live.metrics.isCompact ? 4.5 : 7.2);
+          headTurnExtraDeg = leanNorm * (live.metrics.isCompact ? 2.0 : 3.2);
 
           idleArmSwingWeight = evalKeyframes(localT, [
-            [tPreStart - 0.2, 1],
+            [tPreStart - 0.15, 1],
             [tPreStart, 0],
           ]);
           if (localT > tPreStart) {
@@ -857,63 +877,48 @@ export default function CinematicDrawStage({
             handGoalFig = [gx, gy];
           }
 
-          if (localT >= cdDurSec * 0.28) {
+          if (localT >= cdDurSec * 0.26) {
             fireOnce("real_wink_glint", () => {
               live.onCinematicCue?.("wink_glint");
               spawnEyeGlint(rm);
             });
           }
-          if (localT >= cdDurSec * 0.49) {
+          if (localT >= cdDurSec * 0.46) {
             fireOnce("real_camera_whoosh", () => live.onCinematicCue?.("camera_whoosh"));
           }
           if (localT >= tActivate) {
             fireOnce("table_activate", () => {
-              st.shake = 0.65;
+              st.shake = 0.7;
               st.activationFlash = 1.0;
-              st.tableJoltVel = 160;
+              st.tableJoltVel = 180;
               live.onCinematicCue?.("table_activate");
               spawnHandImpact(rm, live.metrics.isCompact, false, 1.0);
             });
           }
         } else {
-          // --- LIVE BOX SEALING PHASE + RANDOMIZED MID-DRAW COMEDY EVENTS ---
-          // Ensure activation fires if exact countdown boundary just crossed
+          // --- LIVE BRISK BOX SEALING + STRICTLY UNIQUE MID-DRAW EVENTS ---
           fireOnce("table_activate", () => {
-            st.shake = 0.62;
+            st.shake = 0.65;
             st.activationFlash = 1.0;
             live.onCinematicCue?.("table_activate");
             spawnHandImpact(rm, live.metrics.isCompact, false, 1.0);
           });
 
           const sinceBoxesSec = Math.max(0, tCer - (cdStartSec + cdDurSec));
-          dustRate = 13;
-          smile = 0.88 + Math.sin(tAmb * 1.4) * 0.08;
-          headTurnExtraDeg = 1.6 + Math.sin(sinceBoxesSec * 1.8) * 1.1;
-          headNodExtraPx = Math.sin(sinceBoxesSec * 2.5) * 2.2;
+          dustRate = 14;
+          smile = 0.9 + Math.sin(tAmb * 2.2) * 0.08;
+          headTurnExtraDeg = 1.8 + Math.sin(sinceBoxesSec * 2.4) * 1.4;
+          headNodExtraPx = Math.sin(sinceBoxesSec * 3.2) * 2.4;
 
-          // Natural active presenter gesture during normal box sealing
-          const initialFollowThrough = clamp(1 - sinceBoxesSec / 3.2, 0, 1);
-          if (initialFollowThrough > 0.02) {
-            idleArmSwingWeight = 1 - initialFollowThrough;
-            handGoalFig = [
-              lerp(UGUR_REST_TIP[0], conductTarget[0], initialFollowThrough) +
-                Math.cos(tAmb * 2.2) * 18 * initialFollowThrough,
-              lerp(UGUR_REST_TIP[1], conductTarget[1], initialFollowThrough) +
-                Math.sin(tAmb * 2.7) * 16 * initialFollowThrough,
-            ];
-            leanPx = initialFollowThrough * 10 * scaleFactor;
-            leanRotDeg = initialFollowThrough * 4.2;
-          } else {
-            // Subtle rhythmic presenter waves every few seconds so Uğur stays lively throughout!
-            const gestureCycle = (Math.sin(tAmb * 0.65) + 1) * 0.5;
-            idleArmSwingWeight = 0.35;
-            handGoalFig = [
-              lerp(UGUR_REST_TIP[0] + 25, conductTarget[0] - 40, gestureCycle),
-              lerp(UGUR_REST_TIP[1] - 35, conductTarget[1] + 55, gestureCycle),
-            ];
-            leanPx = gestureCycle * 6 * scaleFactor;
-            leanRotDeg = gestureCycle * 2.5;
-          }
+          // Lively rhythmic presenter gestures as boxes seal briskly
+          const gestureCycle = (Math.sin(tAmb * 1.4) + 1) * 0.5;
+          idleArmSwingWeight = 0.2;
+          handGoalFig = [
+            lerp(UGUR_REST_TIP[0] + 45, conductTarget[0] - 20, gestureCycle),
+            lerp(UGUR_REST_TIP[1] - 45, conductTarget[1] + 40, gestureCycle),
+          ];
+          leanPx = gestureCycle * 8 * scaleFactor;
+          leanRotDeg = gestureCycle * 3.2;
 
           // --- MID-DRAW SPECIAL COMEDY EVENTS ---
           const midEv = moment.midEvent;
@@ -922,13 +927,13 @@ export default function CinematicDrawStage({
             const eu = clamp((elapsedNowMs - midEv.startMs) / evDur, 0, 1);
 
             if (midEv.type === "freeze_whack") {
-              // ICONIC MID-DRAW FREEZE + UĞUR REACHES OVER & WHACKS THE BOX TO RESUME!
+              // EXCLUSIVE ICONIC MID-DRAW FREEZE + UĞUR REACHES OVER & WHACKS THE BOX!
               fireOnce(`${midEv.id}:start`, () => {
                 live.onCinematicCue?.("freeze_glitch");
-                st.shake = 0.35;
+                st.shake = 0.4;
               });
 
-              const impacts = midEv.impactTimesMs ?? [midEv.startMs + evDur * 0.76];
+              const impacts = midEv.impactTimesMs ?? [midEv.startMs + evDur * 0.72];
               const finalImpactMs = impacts[impacts.length - 1];
               const isStillFrozen = elapsedNowMs < finalImpactMs;
 
@@ -936,48 +941,47 @@ export default function CinematicDrawStage({
                 lightingMode = "frozen";
                 snowSpeedScale = 0; // Snow literally freezes mid-air!
                 dustRate = 1;
-                smile = 0.05; // Puzzled serious expression!
+                smile = 0.04;
                 if (!rm) {
                   tableGlitchX =
-                    Math.sin(tAmb * 48) * (Math.sin(tAmb * 7) > 0.3 ? 2.8 : 0.5);
+                    Math.sin(tAmb * 52) * (Math.sin(tAmb * 8) > 0.25 ? 3.0 : 0.6);
                 }
 
-                // Check if we're winding up or smacking any scheduled impact
                 let inAction = false;
                 for (let k = 0; k < impacts.length; k++) {
                   const tImp = impacts[k];
                   const dtToImp = tImp - elapsedNowMs;
-                  if (dtToImp <= 1050 && dtToImp > 230) {
-                    // BIG COMICAL WIND-UP!
+                  if (dtToImp <= 850 && dtToImp > 200) {
+                    // SNAPPY COMICAL WIND-UP!
                     inAction = true;
-                    const wu = clamp(1 - (dtToImp - 230) / 820, 0, 1);
+                    const wu = clamp(1 - (dtToImp - 200) / 650, 0, 1);
                     idleArmSwingWeight = 0;
                     handGoalFig = [
                       lerp(UGUR_REST_TIP[0], windupTarget[0], E.io(wu)),
                       lerp(UGUR_REST_TIP[1], windupTarget[1], E.io(wu)),
                     ];
-                    leanPx = lerp(4, -15, E.io(wu)) * scaleFactor;
-                    leanRotDeg = lerp(2, -6.2, E.io(wu));
-                    headTurnExtraDeg = 4.2;
+                    leanPx = lerp(4, -16, E.io(wu)) * scaleFactor;
+                    leanRotDeg = lerp(2, -6.8, E.io(wu));
+                    headTurnExtraDeg = 4.6;
                     break;
-                  } else if (dtToImp <= 230 && dtToImp >= -260) {
-                    // HEROIC WHACK LUNGE INTO THE DRAW TABLE!
+                  } else if (dtToImp <= 200 && dtToImp >= -220) {
+                    // FAST HEROIC WHACK INTO THE DRAW TABLE!
                     inAction = true;
-                    const su = clamp((230 - dtToImp) / 230, 0, 1);
+                    const su = clamp((200 - dtToImp) / 200, 0, 1);
                     idleArmSwingWeight = 0;
                     handGoalFig = [
                       lerp(windupTarget[0], smackTarget[0], E.o(su)),
                       lerp(windupTarget[1], smackTarget[1], E.o(su)),
                     ];
-                    leanPx = lerp(-15, 28, E.o(su)) * scaleFactor;
-                    leanRotDeg = lerp(-6.2, 11.2, E.o(su));
-                    headTurnExtraDeg = 6.0;
-                    if (dtToImp <= 20) {
+                    leanPx = lerp(-16, 30, E.o(su)) * scaleFactor;
+                    leanRotDeg = lerp(-6.8, 11.8, E.o(su));
+                    headTurnExtraDeg = 6.2;
+                    if (dtToImp <= 25) {
                       fireOnce(`${midEv.id}:impact:${k}`, () => {
                         live.onCinematicCue?.("table_smack");
-                        st.shake = k === impacts.length - 1 ? 1.45 : 1.05;
-                        st.tableJoltVel = k === impacts.length - 1 ? 340 : 210;
-                        spawnHandImpact(rm, live.metrics.isCompact, true, 1.1);
+                        st.shake = k === impacts.length - 1 ? 1.5 : 1.1;
+                        st.tableJoltVel = k === impacts.length - 1 ? 360 : 230;
+                        spawnHandImpact(rm, live.metrics.isCompact, true, 1.15);
                       });
                     }
                     break;
@@ -985,27 +989,24 @@ export default function CinematicDrawStage({
                 }
 
                 if (!inAction) {
-                  // Looking puzzled at the frozen table, tapping foot/tilting head
-                  zoomAmount = rm ? 0 : evalKeyframes(eu, [[0, 0], [0.22, 0.16, E.o], [0.95, 0.16]]);
-                  headTurnExtraDeg = 4.5 + Math.sin(tAmb * 6) * 2.0;
+                  headTurnExtraDeg = 5.0 + Math.sin(tAmb * 8) * 2.5;
                   idleArmSwingWeight = 0;
                   handGoalFig = [830, 675];
                   leanPx = 6 * scaleFactor;
                   leanRotDeg = 2.6;
                 }
               } else {
-                // FINAL IMPACT HIT -> ICE SHATTERS & DRAW RESUMES!
                 const lastIdx = impacts.length - 1;
                 fireOnce(`${midEv.id}:impact:${lastIdx}`, () => {
                   live.onCinematicCue?.("table_smack");
                   live.onCinematicCue?.("ice_shatter");
-                  st.shake = 1.45;
+                  st.shake = 1.5;
                   st.activationFlash = 1.0;
-                  st.tableJoltVel = 360;
+                  st.tableJoltVel = 380;
                   spawnHandImpact(rm, live.metrics.isCompact, true, 1.25);
                 });
                 lightingMode = "normal";
-                snowSpeedScale = 1.3;
+                snowSpeedScale = 1.4;
                 dustRate = 24;
                 smile = 1.0;
                 const postU = clamp(
@@ -1013,20 +1014,20 @@ export default function CinematicDrawStage({
                   0,
                   1
                 );
-                idleArmSwingWeight = postU > 0.65 ? 0.5 : 0;
+                idleArmSwingWeight = postU > 0.6 ? 0.4 : 0;
                 handGoalFig = [
                   lerp(smackTarget[0], conductTarget[0], E.o(postU)),
                   lerp(smackTarget[1], conductTarget[1], E.o(postU)),
                 ];
-                leanPx = lerp(28, 6, E.o(postU)) * scaleFactor;
-                leanRotDeg = lerp(11.2, 2.0, E.o(postU));
+                leanPx = lerp(30, 6, E.o(postU)) * scaleFactor;
+                leanRotDeg = lerp(11.8, 2.0, E.o(postU));
                 wink = evalKeyframes(postU, [
-                  [0.2, 0],
-                  [0.34, 1, E.o],
-                  [0.5, 1],
-                  [0.7, 0, E.io],
+                  [0.18, 0],
+                  [0.32, 1, E.o],
+                  [0.52, 1],
+                  [0.72, 0, E.io],
                 ]);
-                if (postU >= 0.34) {
+                if (postU >= 0.32) {
                   fireOnce(`${midEv.id}:wink`, () => {
                     live.onCinematicCue?.("wink_glint");
                     spawnEyeGlint(rm);
@@ -1035,65 +1036,65 @@ export default function CinematicDrawStage({
               }
             } else if (midEv.type === "turbo_rush") {
               lightingMode = "turbo";
-              snowSpeedScale = 1.85;
-              dustRate = 26;
+              snowSpeedScale = 2.2;
+              dustRate = 28;
               smile = 1.0;
               idleArmSwingWeight = 0;
               handGoalFig = [
-                conductTarget[0] + Math.cos(tAmb * 7.5) * 75,
-                conductTarget[1] + Math.sin(tAmb * 7.5) * 65,
+                conductTarget[0] + Math.cos(tAmb * 11) * 80,
+                conductTarget[1] + Math.sin(tAmb * 11) * 70,
               ];
-              leanPx = 14 * scaleFactor;
-              leanRotDeg = 5.4;
+              leanPx = 16 * scaleFactor;
+              leanRotDeg = 6.0;
               fireOnce(`${midEv.id}:start`, () => {
                 live.onCinematicCue?.("turbo_whoosh");
-                backdropRef.current?.triggerFlash(0.14);
+                backdropRef.current?.triggerFlash(0.16);
               });
             } else if (midEv.type === "suspense_heartbeat") {
               lightingMode = "suspense";
-              snowSpeedScale = 0.32;
+              snowSpeedScale = 0.3;
               dustRate = 4;
               zoomAmount = rm
                 ? 0
                 : evalKeyframes(eu, [
                     [0, 0],
-                    [0.3, 0.22, E.o],
-                    [0.85, 0.25],
+                    [0.25, 0.2, E.o],
+                    [0.82, 0.24],
                     [1.0, 0, E.io],
                   ]);
               smile = 0.42;
-              const hbStep = Math.floor((elapsedNowMs - midEv.startMs) / 1450);
-              if (hbStep >= 0 && hbStep <= 3) {
+              const hbStep = Math.floor((elapsedNowMs - midEv.startMs) / 920);
+              if (hbStep >= 0 && hbStep <= 2) {
                 fireOnce(`${midEv.id}:hb${hbStep}`, () => {
                   live.onCinematicCue?.("heartbeat_pulse");
-                  st.shake = 0.16;
+                  st.shake = 0.2;
                 });
               }
             } else if (midEv.type === "snowstorm_party") {
               lightingMode = "disco";
-              snowSpeedScale = 2.6;
-              dustRate = 28;
+              snowSpeedScale = 2.8;
+              dustRate = 30;
               smile = 1.0;
               idleArmSwingWeight = 0;
               handGoalFig = [
-                920 + Math.sin(tAmb * 6) * 80,
-                530 + Math.cos(tAmb * 6) * 55,
+                920 + Math.sin(tAmb * 8) * 85,
+                520 + Math.cos(tAmb * 8) * 58,
               ];
               fireOnce(`${midEv.id}:start`, () => {
                 live.onCinematicCue?.("party_horn");
                 if (!rm) {
-                  backdropRef.current?.burstNorm(0.18, 0.28, 28, {
+                  backdropRef.current?.burstNorm(0.18, 0.28, 30, {
                     kind: "confetti",
-                    sp: 440,
+                    sp: 460,
                     up: 140,
                     life: 2.4,
                     g: 460,
                     hue: 44,
                     lit: 64,
                   });
-                  backdropRef.current?.burstNorm(0.84, 0.28, 28, {
+                  backdropRef.current?.burstNorm(0.84, 0.28, 30, {
                     kind: "confetti",
-                    sp: 440,
+                    sp: 460,
                     up: 140,
                     life: 2.4,
                     g: 460,
@@ -1107,13 +1108,13 @@ export default function CinematicDrawStage({
                 ? 0
                 : evalKeyframes(eu, [
                     [0, 0],
-                    [0.18, 0.88, E.o],
-                    [0.78, 0.88],
+                    [0.2, 0.9, E.o],
+                    [0.74, 0.9],
                     [1.0, 0, E.io],
                   ]);
               smile = 1.0;
               wink = evalKeyframes(eu, [
-                [0.34, 0],
+                [0.32, 0],
                 [0.42, 1, E.o],
                 [0.54, 1],
                 [0.66, 0, E.io],
@@ -1127,9 +1128,9 @@ export default function CinematicDrawStage({
               }
             } else if (midEv.type === "final_three_drama") {
               lightingMode = "turbo";
-              snowSpeedScale = 1.35;
-              dustRate = 22;
-              smile = 0.96;
+              snowSpeedScale = 1.5;
+              dustRate = 24;
+              smile = 0.98;
               fireOnce(`${midEv.id}:start`, () => {
                 live.onCinematicCue?.("intro_swell");
               });
@@ -1192,8 +1193,8 @@ export default function CinematicDrawStage({
 
       // --- 3. Update physical table recoil spring (when Uğur smacks it!) ---
       if (Math.abs(st.tableJoltX) > 0.05 || Math.abs(st.tableJoltVel) > 0.5) {
-        const kSpring = 240;
-        const cDamp = 14;
+        const kSpring = 260;
+        const cDamp = 15;
         const acc = -st.tableJoltX * kSpring - st.tableJoltVel * cDamp;
         st.tableJoltVel += acc * dt;
         st.tableJoltX += st.tableJoltVel * dt;
@@ -1241,7 +1242,7 @@ export default function CinematicDrawStage({
       if (tableFrameRef.current) {
         const tableOpacity =
           lightingMode === "blackout"
-            ? 0.25
+            ? 0.24
             : lerp(1, 0.14, clamp(zoomAmount * 1.25, 0, 1));
         tableFrameRef.current.style.opacity = tableOpacity.toFixed(3);
         const shiftX = rm ? 0 : st.tableJoltX + tableGlitchX;
@@ -1256,11 +1257,28 @@ export default function CinematicDrawStage({
         }
       }
 
-      st.shake *= Math.exp(-7 * dt);
+      if (flashlightRef.current) {
+        flashlightRef.current.style.opacity = flashlightOpacity.toFixed(2);
+        if (flashlightOpacity > 0.01) {
+          flashlightRef.current.style.background = `radial-gradient(circle 160px at ${flashlightX.toFixed(
+            1
+          )}% ${flashlightY.toFixed(1)}%, rgba(255,244,200,0.28) 0%, rgba(4,6,12,0.82) 72%, rgba(2,4,10,0.95) 100%)`;
+        }
+      }
+
+      if (letterboxTopRef.current && letterboxBotRef.current) {
+        const hStr = `${letterboxPx}px`;
+        if (letterboxTopRef.current.style.height !== hStr) {
+          letterboxTopRef.current.style.height = hStr;
+          letterboxBotRef.current.style.height = hStr;
+        }
+      }
+
+      st.shake *= Math.exp(-8 * dt);
       if (st.shake < 0.002) st.shake = 0;
 
       if (st.activationFlash > 0.001) {
-        st.activationFlash *= Math.exp(-2.8 * dt);
+        st.activationFlash *= Math.exp(-3.2 * dt);
         if (st.activationFlash < 0.004) st.activationFlash = 0;
         if (activationGlowRef.current) {
           activationGlowRef.current.style.opacity = st.activationFlash.toFixed(3);
@@ -1291,23 +1309,43 @@ export default function CinematicDrawStage({
   const showBroadcastCountdown = status === "drawing" && countdownSecondsLeft > 0;
   const remainingMs = Math.max(0, totalDurationMs - elapsedMs);
 
-  // Compute discrete comedy overlay indicators (lightweight, only during active skits/events)
+  // Compute discrete skit visual prop overlays (each skit has its OWN distinct overlay!)
   let fakeCountdownBadge: string | null = null;
   let fake99Percent: number | null = null;
+  let showEqualizer = false;
+  let showPowerOutageBadge = false;
+  let showFairnessBadge = false;
+  let showPrematureConfettiBadge = false;
+  let showShuffleVortexBadge = false;
+  let showTurboSpeedLines = false;
+
   if (status === "drawing" && moment.introSkit) {
     const s = moment.introSkit;
     const u = clamp((elapsedMs - s.startMs) / Math.max(1, s.endMs - s.startMs), 0, 1);
     if (s.type === "fake_countdown") {
-      if (u >= 0.14 && u < 0.34) fakeCountdownBadge = "3";
-      else if (u >= 0.34 && u < 0.54) fakeCountdownBadge = "2";
-      else if (u >= 0.54 && u < 0.7) fakeCountdownBadge = "1";
-      else if (u >= 0.7) fakeCountdownBadge = "ŞAKA!";
+      if (u >= 0.12 && u < 0.3) fakeCountdownBadge = "3";
+      else if (u >= 0.3 && u < 0.48) fakeCountdownBadge = "2";
+      else if (u >= 0.48 && u < 0.66) fakeCountdownBadge = "1";
+      else if (u >= 0.66) fakeCountdownBadge = "ŞAKA!";
     } else if (s.type === "fake_99_freeze") {
-      const imp = s.impactMs ?? s.startMs + (s.endMs - s.startMs) * 0.66;
+      const imp = s.impactMs ?? s.startMs + (s.endMs - s.startMs) * 0.64;
       if (elapsedMs >= imp) fake99Percent = 100;
-      else if (u < 0.25) fake99Percent = Math.min(99, Math.round((u / 0.25) * 99));
+      else if (u < 0.22) fake99Percent = Math.min(99, Math.round((u / 0.22) * 99));
       else fake99Percent = 99;
+    } else if (s.type === "mic_check") {
+      showEqualizer = true;
+    } else if (s.type === "power_flicker") {
+      const imp = s.impactMs ?? s.startMs + (s.endMs - s.startMs) * 0.62;
+      showPowerOutageBadge = u >= 0.06 && elapsedMs < imp;
+    } else if (s.type === "fairness_scan") {
+      showFairnessBadge = true;
+    } else if (s.type === "confetti_premature") {
+      showPrematureConfettiBadge = u >= 0.18;
+    } else if (s.type === "shuffle_vortex") {
+      showShuffleVortexBadge = true;
     }
+  } else if (status === "drawing" && moment.midEvent?.type === "turbo_rush") {
+    showTurboSpeedLines = true;
   }
 
   const isTableFrozen = status === "drawing" && moment.isFrozen;
@@ -1328,6 +1366,27 @@ export default function CinematicDrawStage({
     >
       {/* Multi-canvas broadcast studio lighting, LED wall, crowd, falling snow & FX */}
       <BroadcastBackdropLayer ref={backdropRef} reducedMotion={reducedMotion} />
+
+      {/* Yeşilçam cinematic letterbox bars (only active during soap_opera_zoom) */}
+      <div
+        ref={letterboxTopRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 z-[55] bg-black transition-[height] duration-200"
+        style={{ height: "0px" }}
+      />
+      <div
+        ref={letterboxBotRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[55] bg-black transition-[height] duration-200"
+        style={{ height: "0px" }}
+      />
+
+      {/* Sweeping emergency flashlight cone (only active during power_flicker) */}
+      <div
+        ref={flashlightRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[48] opacity-0 transition-opacity duration-150"
+      />
 
       {/* Top Broadcast HUD Bar */}
       <div className="pointer-events-none relative z-50 flex flex-wrap items-center justify-between gap-2 px-4 pt-3.5 sm:px-5 sm:pt-4">
@@ -1389,11 +1448,11 @@ export default function CinematicDrawStage({
         </div>
       </div>
 
-      {/* Live Broadcast Comedy Chyron Banner (projects super clearly on classroom smartboards!) */}
+      {/* Live Broadcast Comedy Chyron Banner */}
       {showChyron && (
         <div className="pointer-events-none relative z-50 mx-4 mt-2.5 sm:mx-5">
           <div
-            className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2 backdrop-blur-md shadow-lg transition-colors duration-300 ${
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2 backdrop-blur-md shadow-lg transition-colors duration-200 ${
               isTableFrozen
                 ? "border-cyan-300/65 bg-cyan-950/85 text-cyan-50"
                 : isResumedBanner
@@ -1416,7 +1475,7 @@ export default function CinematicDrawStage({
               </div>
               <div className="text-xs sm:text-sm font-medium text-white/90">
                 {isResumedBanner
-                  ? "Uğur'un efsane vuruşu işe yaradı — gizli kutular yeniden mühürleniyor!"
+                  ? "Uğur'un efsane vuruşu işe yaradı — gizli kutular hızla mühürleniyor!"
                   : moment.subline}
               </div>
             </div>
@@ -1498,6 +1557,8 @@ export default function CinematicDrawStage({
             className={`relative z-20 w-full min-w-0 flex-1 overflow-hidden rounded-2xl border p-2.5 sm:p-3.5 backdrop-blur-md shadow-[0_18px_50px_-20px_rgba(0,0,0,0.85)] transition-colors duration-300 ${
               isTableFrozen
                 ? "border-cyan-300/75 bg-[#071a2d]/85 shadow-[0_0_45px_rgba(56,189,248,0.35)]"
+                : showTurboSpeedLines
+                ? "border-amber-300/70 bg-[#071630]/85 shadow-[0_0_40px_rgba(251,191,36,0.3)]"
                 : "border-amber-300/20 bg-[#060c1b]/70"
             }`}
           >
@@ -1508,35 +1569,68 @@ export default function CinematicDrawStage({
               className="pointer-events-none absolute -inset-[2px] z-30 rounded-2xl border-2 border-amber-300 opacity-0 shadow-[0_0_48px_rgba(243,187,76,0.65),inset_0_0_32px_rgba(243,187,76,0.3)]"
             />
 
-            {/* Golden fairness scanner beam during fairness_scan intro skit */}
+            {/* Golden fairness scanner beam (ONLY during fairness_scan) */}
             <div
               ref={scanBeamRef}
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 z-30 h-14 -translate-y-1/2 opacity-0"
               style={{
                 background:
-                  "linear-gradient(180deg, transparent, rgba(243,187,76,0.38), rgba(255,244,206,0.65), rgba(243,187,76,0.38), transparent)",
+                  "linear-gradient(180deg, transparent, rgba(243,187,76,0.42), rgba(255,244,206,0.72), rgba(243,187,76,0.42), transparent)",
               }}
             />
 
-            {/* Icy freeze overlay during mid-draw freeze_whack */}
-            {isTableFrozen && (
+            {/* SKIT #1: Live Studio Audio Equalizer Overlay (mic_check) */}
+            {showEqualizer && (
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-2xl border-2 border-cyan-300/70 bg-cyan-400/12 backdrop-blur-[1.5px]"
+                className="pointer-events-none absolute inset-x-4 bottom-4 z-30 flex items-end justify-center gap-1.5 rounded-2xl border border-amber-300/40 bg-[#040a18]/85 px-5 py-3 backdrop-blur-sm"
               >
-                <div className="rounded-2xl border border-cyan-200/70 bg-[#041426]/90 px-5 py-3 text-center shadow-[0_12px_40px_rgba(14,165,233,0.45)]">
-                  <div className="font-mono text-sm sm:text-base font-black tracking-[0.18em] text-cyan-200">
-                    ❄️ TABLO DONDU!
-                  </div>
-                  <div className="mt-0.5 text-xs font-semibold text-cyan-100/90">
-                    Uğur uzanıp kutuya vuruyor...
+                {[0.5, 0.9, 0.65, 1.0, 0.45, 0.85, 0.95, 0.55, 0.8, 0.6, 0.9, 0.4].map((h, idx) => {
+                  const wave = 0.25 + 0.75 * Math.abs(Math.sin(elapsedMs / 160 + idx * 0.75)) * h;
+                  return (
+                    <span
+                      key={idx}
+                      className="w-2.5 rounded-t-sm bg-gradient-to-t from-amber-500 via-amber-300 to-yellow-100 transition-all duration-75"
+                      style={{ height: `${Math.round(wave * 44)}px` }}
+                    />
+                  );
+                })}
+                <span className="ml-3 font-mono text-xs font-extrabold tracking-widest text-amber-200">
+                  MİKROFON AKTİF · 100 dB
+                </span>
+              </div>
+            )}
+
+            {/* SKIT #2: Giant Fake 3-2-1-ŞAKA! Center Overlay */}
+            {fakeCountdownBadge && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-[#040814]/50 backdrop-blur-[1px]"
+              >
+                <div className="rounded-3xl border-2 border-amber-300/80 bg-[#071128]/92 px-10 py-5 text-center shadow-[0_0_60px_rgba(243,187,76,0.55)]">
+                  <div className="font-mono text-5xl sm:text-6xl font-black tracking-wider text-amber-300">
+                    {fakeCountdownBadge}
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Comical %99 Stuck Loader overlay during fake_99_freeze intro skit */}
+            {/* SKIT #3: Power Outage Emergency Badge */}
+            {showPowerOutageBadge && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+              >
+                <div className="rounded-2xl border border-rose-400/70 bg-rose-950/90 px-6 py-3 text-center shadow-[0_0_40px_rgba(244,63,94,0.45)]">
+                  <div className="font-mono text-sm font-black uppercase tracking-[0.22em] text-rose-200 animate-pulse">
+                    ⚡ YEDEK JENERATÖR DEVREYE ALINIYOR
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SKIT #5: Comical %99 Stuck Loader overlay */}
             {fake99Percent !== null && (
               <div
                 aria-hidden="true"
@@ -1550,7 +1644,7 @@ export default function CinematicDrawStage({
                   </div>
                   <div className="mt-2.5 h-3 w-full overflow-hidden rounded-full bg-white/10">
                     <div
-                      className={`h-full rounded-full transition-all duration-200 ${
+                      className={`h-full rounded-full transition-all duration-150 ${
                         fake99Percent >= 100
                           ? "bg-gradient-to-r from-emerald-400 to-amber-300"
                           : "bg-gradient-to-r from-cyan-400 to-amber-300"
@@ -1560,6 +1654,75 @@ export default function CinematicDrawStage({
                   </div>
                   <div className="mt-2 font-mono text-xl font-black text-white tabular-nums">
                     %{fake99Percent}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SKIT #6: Fairness Laser Readout Badge */}
+            {showFairnessBadge && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-4 top-4 z-30 flex justify-center"
+              >
+                <div className="rounded-xl border border-emerald-300/60 bg-emerald-950/90 px-4 py-1.5 font-mono text-xs font-black tracking-[0.16em] text-emerald-200 shadow-lg">
+                  TORPİL: %0,00 · EŞİT OLASILIK ONAYLANDI ✓
+                </div>
+              </div>
+            )}
+
+            {/* SKIT #7: Premature Confetti Alert */}
+            {showPrematureConfettiBadge && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+              >
+                <div className="rounded-2xl border-2 border-amber-300/75 bg-[#08132d]/92 px-6 py-3.5 text-center shadow-[0_0_45px_rgba(251,191,36,0.45)]">
+                  <div className="font-mono text-base sm:text-lg font-black tracking-[0.16em] text-amber-300">
+                    🎉 DURUN! DAHA BAŞLAMADIK!
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SKIT #9: Shuffle Vortex Readout */}
+            {showShuffleVortexBadge && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+              >
+                <div className="rounded-2xl border border-sky-300/65 bg-[#06142e]/90 px-6 py-3 text-center shadow-[0_0_40px_rgba(56,189,248,0.4)]">
+                  <div className="font-mono text-sm sm:text-base font-black tracking-[0.18em] text-sky-200">
+                    🌀 {totalParticipants} İSİM SON SÜRAT KARIŞTIRILIYOR!
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* MID-DRAW: Turbo Rush Speed Banner */}
+            {showTurboSpeedLines && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-4 top-3 z-30 flex justify-center"
+              >
+                <div className="rounded-xl border border-amber-300/70 bg-amber-400/20 px-4 py-1 font-mono text-xs font-black tracking-[0.22em] text-amber-200 backdrop-blur-sm">
+                  ⚡ TURBO MODU AKTİF · SERİ MÜHÜRLEME ⚡
+                </div>
+              </div>
+            )}
+
+            {/* MID-DRAW EXCLUSIVE: Icy Freeze Overlay (freeze_whack) */}
+            {isTableFrozen && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-2xl border-2 border-cyan-300/70 bg-cyan-400/12 backdrop-blur-[1.5px]"
+              >
+                <div className="rounded-2xl border border-cyan-200/70 bg-[#041426]/90 px-5 py-3 text-center shadow-[0_12px_40px_rgba(14,165,233,0.45)]">
+                  <div className="font-mono text-sm sm:text-base font-black tracking-[0.18em] text-cyan-200">
+                    ❄️ TABLO DONDU!
+                  </div>
+                  <div className="mt-0.5 text-xs font-semibold text-cyan-100/90">
+                    Uğur uzanıp kutuya vuruyor...
                   </div>
                 </div>
               </div>
