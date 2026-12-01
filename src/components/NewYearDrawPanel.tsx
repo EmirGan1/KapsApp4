@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import Avatar from "./Avatar";
+import CinematicDrawStage from "./newYearDraw/CinematicDrawStage";
 import { useNewYearDrawAudio } from "../utils/useNewYearDrawAudio";
 import { getApiUrl, getAuthHeaders } from "../utils/api";
 import {
@@ -60,29 +61,6 @@ interface DemoSessionLocal {
     displayOrder: number;
   }>;
 }
-
-interface SnowflakeSpec {
-  id: number;
-  leftPercent: number;
-  sizePx: number;
-  durationSec: number;
-  delaySec: number;
-  driftPx: number;
-  opacity: number;
-}
-
-const SNOWFLAKES: readonly SnowflakeSpec[] = Array.from({ length: 24 }, (_, idx) => {
-  const seed = (idx * 37 + 13) % 100;
-  return {
-    id: idx,
-    leftPercent: ((idx * 4.17 + (seed % 7)) % 98) + 1,
-    sizePx: 2 + (idx % 3),
-    durationSec: 11 + (idx % 7) * 1.8,
-    delaySec: -((idx * 1.35) % 16),
-    driftPx: (idx % 2 === 0 ? 1 : -1) * (10 + (seed % 22)),
-    opacity: 0.22 + (idx % 4) * 0.1,
-  };
-});
 
 /** Constant placeholder glyphs so every concealed box has identical geometry and width */
 const CONCEALED_MASK_TEXT = "İSİM SOYİSİM";
@@ -423,9 +401,18 @@ export default function NewYearDrawPanel({
       ? revealedBoxCount - 1
       : -1;
 
+  const ceremonyKey = isDemoMode
+    ? demoSession.sessionId
+    : activeStartedAtMs === null
+    ? null
+    : `official:${activeStartedAtMs}`;
+
   const drawAudio = useNewYearDrawAudio({
-    ceremony: isDemoMode ? demoSession.sessionId : activeStartedAtMs === null ? null : `official:${activeStartedAtMs}`,
-    status: effectiveStatus, countdown: countdownSecondsLeft, placed: revealedBoxCount, elapsedMs,
+    ceremony: ceremonyKey,
+    status: effectiveStatus,
+    countdown: countdownSecondsLeft,
+    placed: revealedBoxCount,
+    elapsedMs,
   });
 
   // Actions
@@ -652,38 +639,19 @@ export default function NewYearDrawPanel({
       ref={stageRootRef}
       className={
         isFullscreen
-          ? "fixed inset-0 z-[9990] flex flex-col overflow-y-auto bg-[#040a18] text-white"
-          : "relative flex-1 flex flex-col min-h-0 overflow-y-auto bg-[#040a18] text-white"
+          ? "fixed inset-0 z-[9990] flex flex-col overflow-y-auto bg-[#04060c] text-white"
+          : "relative flex-1 flex flex-col min-h-0 overflow-y-auto bg-[#04060c] text-white"
       }
     >
-      {/* Champions League Night Arena Atmospheric Background */}
+      {/* Subtle outer studio ambient glow */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
         style={{
           background:
-            "radial-gradient(68% 48% at 50% 0%, rgba(37, 84, 199, 0.28) 0%, rgba(11, 24, 58, 0.16) 46%, transparent 78%), radial-gradient(46% 36% at 88% 14%, rgba(245, 198, 92, 0.16) 0%, transparent 70%), radial-gradient(40% 34% at 12% 85%, rgba(245, 198, 92, 0.08) 0%, transparent 72%), linear-gradient(180deg, #040a18 0%, #07132c 48%, #040a18 100%)",
+            "radial-gradient(70% 45% at 50% 0%, rgba(243, 187, 76, 0.11) 0%, rgba(10, 14, 26, 0.28) 46%, transparent 78%), linear-gradient(180deg, #04060c 0%, #070b15 55%, #03050a 100%)",
         }}
-      >
-        {/* Lightweight GPU Snowfall (auto-disabled under prefers-reduced-motion) */}
-        {SNOWFLAKES.map((flake) => (
-          <span
-            key={flake.id}
-            className="nyd-snowflake absolute top-0 rounded-full bg-amber-100/80"
-            style={
-              {
-                left: `${flake.leftPercent}%`,
-                width: `${flake.sizePx}px`,
-                height: `${flake.sizePx}px`,
-                "--nyd-snow-duration": `${flake.durationSec}s`,
-                "--nyd-snow-delay": `${flake.delaySec}s`,
-                "--nyd-snow-drift": `${flake.driftPx}px`,
-                "--nyd-snow-opacity": flake.opacity,
-              } as React.CSSProperties
-            }
-          />
-        ))}
-      </div>
+      />
 
       {/* Top Stage Header Bar */}
       <header className="relative z-20 border-b border-amber-300/15 bg-[#050d20]/85 backdrop-blur-md">
@@ -1181,44 +1149,30 @@ export default function NewYearDrawPanel({
           </section>
         )}
 
-        {/* CEREMONIAL 24-PARTICIPANT DRAW STAGE GRID */}
+        {/* CINEMATIC BROADCAST DRAW STAGE + EXISTING 24-PARTICIPANT DRAW TABLE */}
         {loading && !drawState ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 py-20 text-slate-300">
             <Loader2 size={28} className="animate-spin text-amber-300" />
             <span className="text-sm font-medium">Yılbaşı Çekilişi sahnesi hazırlanıyor...</span>
           </div>
         ) : (
-          <section
-            aria-label="Katılımcı Kura Tablosu"
-            className="relative flex-1"
+          <CinematicDrawStage
+            ceremonyKey={ceremonyKey}
+            status={effectiveStatus}
+            elapsedMs={elapsedMs}
+            countdownMs={activeTiming.countdownMs}
+            totalDurationMs={activeTiming.totalDurationMs}
+            countdownSecondsLeft={countdownSecondsLeft}
+            revealedBoxCount={revealedBoxCount}
+            totalParticipants={visibleParticipants.length}
+            isDemoMode={isDemoMode}
+            onCinematicCue={drawAudio.playFx}
           >
-            {/* Synchronized 3-Second Countdown Overlay */}
-            {effectiveStatus === "drawing" && countdownSecondsLeft > 0 && (
-              <div
-                aria-live="assertive"
-                className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#040a18]/88 backdrop-blur-md px-4"
-              >
-                <div className="relative flex flex-col items-center justify-center gap-5 text-center">
-                  <div className="text-xs sm:text-sm font-bold uppercase tracking-[0.26em] text-amber-300">
-                    {isDemoMode ? "DENEME ÇEKİLİŞİ BAŞLIYOR" : "RESMİ YILBAŞI ÇEKİLİŞİ BAŞLIYOR"}
-                  </div>
-                  <div className="relative flex h-44 w-44 sm:h-52 sm:w-52 items-center justify-center rounded-full border-2 border-amber-300/60 bg-gradient-to-b from-[#0b1b40] to-[#050d20] shadow-[0_0_90px_-10px_rgba(245,198,92,0.55)]">
-                    <span
-                      key={countdownSecondsLeft}
-                      className="nyd-countdown-number font-mono text-7xl sm:text-8xl font-black text-amber-200 tabular-nums"
-                    >
-                      {countdownSecondsLeft}
-                    </span>
-                  </div>
-                  <p className="max-w-md text-sm text-slate-300">
-                    Her katılımcı için kendisi dışında rastgele bir hediye alıcısı belirlendi.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* 24-Card Responsive Grid (6x4 on XL screens, 4x6 LG, 3x8 MD, 2x12 SM, 1x24 Mobile) */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+            {/* Existing 24-Card Responsive Draw Table (logic & rules 100% preserved) */}
+            <div
+              aria-label="Katılımcı Kura Tablosu"
+              className="grid grid-cols-2 gap-2 sm:gap-2.5 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            >
               {visibleParticipants.map((participant, index) => {
                 const isBoxPlaced = index < revealedBoxCount;
                 const isJustPlaced = index === activePulseIndex;
@@ -1232,16 +1186,16 @@ export default function NewYearDrawPanel({
                   <article
                     data-draw-participant-id={participant.id}
                     key={participant.id}
-                    className={`group relative flex flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-300 ${
+                    className={`group relative flex flex-col justify-between gap-2 rounded-xl border p-2.5 transition-all duration-300 ${
                       isMyOfficialCard
-                        ? "border-amber-300/65 bg-gradient-to-b from-[#10234d]/95 to-[#091633]/95 shadow-[0_12px_30px_-16px_rgba(245,198,92,0.5)]"
+                        ? "border-amber-300/70 bg-gradient-to-b from-[#17284f]/95 to-[#0b1530]/95 shadow-[0_12px_30px_-14px_rgba(245,198,92,0.55)]"
                         : isJustPlaced
-                        ? "border-amber-300/75 bg-gradient-to-b from-[#102552]/95 to-[#081530]/95 shadow-[0_0_28px_-6px_rgba(245,198,92,0.55)]"
-                        : "border-white/10 bg-[#081530]/82 hover:border-white/20"
+                        ? "border-amber-300/85 bg-gradient-to-b from-[#202c4d]/95 to-[#0d162e]/95 shadow-[0_0_28px_-4px_rgba(245,198,92,0.65)] scale-[1.015]"
+                        : "border-white/10 bg-[#081226]/82 hover:border-amber-300/25"
                     }`}
                   >
                     {/* Participant Header Row */}
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-1.5">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 tabular-nums">
                           <span>#{String(index + 1).padStart(2, "0")}</span>
@@ -1252,13 +1206,13 @@ export default function NewYearDrawPanel({
                             </>
                           )}
                         </div>
-                        <h3 className="mt-1 text-[15px] font-extrabold leading-snug text-white break-words">
+                        <h3 className="mt-0.5 text-[13px] sm:text-[13.5px] font-extrabold leading-snug text-white break-words">
                           {participant.fullName}
                         </h3>
                       </div>
                       {!isDemoMode && participant.isAssigned && effectiveStatus === "waiting" && (
                         <CheckCircle2
-                          size={14}
+                          size={13}
                           className="mt-0.5 shrink-0 text-emerald-400/80"
                           aria-label="Hesap eşleştirildi"
                         />
@@ -1271,7 +1225,7 @@ export default function NewYearDrawPanel({
                         type="button"
                         onClick={() => handleRevealBox(participant.id)}
                         disabled={revealingParticipantId !== null}
-                        className="relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl border border-amber-300/75 bg-gradient-to-r from-amber-300 via-amber-200 to-amber-300 px-3 text-xs font-extrabold text-[#040a18] shadow-[0_6px_20px_-6px_rgba(251,191,36,0.7)] transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                        className="relative flex h-9 w-full items-center justify-center gap-1.5 overflow-hidden rounded-lg border border-amber-300/75 bg-gradient-to-r from-amber-300 via-amber-200 to-amber-300 px-2.5 text-xs font-extrabold text-[#040a18] shadow-[0_6px_20px_-6px_rgba(251,191,36,0.7)] transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
                       >
                         <span
                           aria-hidden="true"
@@ -1282,7 +1236,7 @@ export default function NewYearDrawPanel({
                         ) : (
                           <Eye size={14} className="shrink-0" />
                         )}
-                        <span aria-hidden="true" className="absolute w-36 select-none text-center font-mono tracking-widest blur-[7px] opacity-40">{CONCEALED_MASK_TEXT}</span>
+                        <span aria-hidden="true" className="absolute w-28 sm:w-36 select-none text-center font-mono tracking-widest blur-[7px] opacity-40">{CONCEALED_MASK_TEXT}</span>
                         <span className="relative z-10 truncate">
                           {isDemoMode ? "Deneme Eşini Gör" : "Eşini Gör"}
                         </span>
@@ -1290,24 +1244,24 @@ export default function NewYearDrawPanel({
                     ) : (
                       <div
                         aria-label={isBoxPlaced ? "Gizli eşleşme mühürlendi" : "Kura bekleniyor"}
-                        className={`relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl border px-3 transition-all duration-[420ms] ease-out ${
+                        className={`relative flex h-9 w-full items-center justify-center gap-1.5 overflow-hidden rounded-lg border px-2.5 transition-all duration-[420ms] ease-out ${
                           isBoxPlaced
-                            ? "border-amber-300/35 bg-gradient-to-r from-[#0e224b] via-[#132c61] to-[#0e224b] opacity-100 translate-y-0"
-                            : "border-dashed border-white/12 bg-[#040b1b]/65 opacity-60"
+                            ? "border-amber-300/40 bg-gradient-to-r from-[#112247] via-[#1a2f60] to-[#112247] opacity-100 translate-y-0"
+                            : "border-dashed border-white/12 bg-[#040a18]/65 opacity-60"
                         }`}
                       >
                         {isBoxPlaced ? (
                           <>
-                            <Lock size={13} className="shrink-0 text-amber-300/80" />
+                            <Lock size={12} className="shrink-0 text-amber-300/85" />
                             <span
                               aria-hidden="true"
-                              className="select-none font-mono text-xs inline-block w-36 text-center tracking-[0.22em] text-amber-100/75 blur-[7px]"
+                              className="select-none font-mono text-[11px] inline-block w-28 sm:w-36 text-center tracking-[0.2em] text-amber-100/75 blur-[7px]"
                             >
                               {CONCEALED_MASK_TEXT}
                             </span>
                           </>
                         ) : (
-                          <span className="text-[11px] font-medium text-slate-500">Kura Bekleniyor</span>
+                          <span className="text-[11px] font-medium text-slate-400">Kura Bekleniyor</span>
                         )}
                       </div>
                     )}
@@ -1315,7 +1269,7 @@ export default function NewYearDrawPanel({
                 );
               })}
             </div>
-          </section>
+          </CinematicDrawStage>
         )}
       </main>
 

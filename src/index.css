@@ -548,6 +548,21 @@ html[data-chat-keyboard] .kaps-chat-bottom-nav { display: none !important; }
   }
 }
 
+@keyframes nyd-live-dot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.78);
+  }
+}
+
+.nyd-live-dot {
+  animation: nyd-live-dot 1.5s ease-in-out infinite;
+}
+
 .nyd-snowflake {
   will-change: transform, opacity;
   animation: nyd-snow-fall var(--nyd-snow-duration, 14s) linear var(--nyd-snow-delay, 0s) infinite;
@@ -566,7 +581,8 @@ html[data-chat-keyboard] .kaps-chat-bottom-nav { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .nyd-snowflake,
   .nyd-countdown-number,
-  .nyd-shimmer-sweep {
+  .nyd-shimmer-sweep,
+  .nyd-live-dot {
     animation: none !important;
   }
   .nyd-snowflake {
