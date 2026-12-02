@@ -1320,7 +1320,8 @@ export class KapsStrikeServerManager {
         const thrower = room.players.get(grenade.actor);
         for (const target of room.players.values()) {
           const member = bomb.players[target.id];
-          if (!member || target.state.hp <= 0 || room.tick < target.state.protectedUntil) continue;
+          if (!member || target.state.hp <= 0) continue;
+          if (grenade.kind !== "flash" && room.tick < target.state.protectedUntil) continue;
           const facing = aimDirection(target.state.yaw,target.state.pitch);
           const effect = grenadeEffect(grenade.kind,mapDef,grenade.position,eye(target.state),facing);
           if (!effect) continue;

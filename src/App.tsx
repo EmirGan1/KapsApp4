@@ -333,6 +333,10 @@ export default function App() {
       const isW = e.key === "w" || e.key === "W" || e.code === "KeyW" || e.keyCode === 87;
       if (isCtrlOrCmd && isW) {
         e.preventDefault();
+        if (document.body.dataset.state) {
+          // KapsCraft handles its own non-intrusive WebGL-safe shortcut toast and movement continuity
+          return;
+        }
         e.stopPropagation();
         e.stopImmediatePropagation();
         setCtrlWWarn(true);
@@ -502,6 +506,7 @@ export default function App() {
   // Global Command Palette Shortcut (Ctrl+K / Cmd+K)
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
+      if (document.body.dataset.state) return;
       if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
         e.preventDefault();
         setIsCommandPaletteOpen((prev) => !prev);

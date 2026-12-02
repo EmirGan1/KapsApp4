@@ -46,9 +46,17 @@ export function grenadeLaunch(
 export function grenadeLineClear(map: MapDefinition, from: Vec3, to: Vec3) {
   const x = to.x - from.x, y = to.y - from.y, z = to.z - from.z;
   const distance = Math.hypot(x, y, z);
-  if (distance < 0.001) return true;
+  if (distance < 0.05) return true;
   const direction = { x: x / distance, y: y / distance, z: z / distance };
-  return !collisionSolids(map).some(solid => raySolid(from, direction, solid, distance) < distance - 0.01);
+  const margin = Math.min(0.05, distance * 0.25);
+  const start = {
+    x: from.x + direction.x * margin,
+    y: from.y + direction.y * margin,
+    z: from.z + direction.z * margin,
+  };
+  const span = distance - margin * 2;
+  if (span <= 0.001) return true;
+  return !collisionSolids(map).some(solid => raySolid(start, direction, solid, span) < span);
 }
 
 type SweepHit = {
@@ -368,11 +376,27 @@ export function stepGrenade(grenade: Grenade, map: MapDefinition, dt: number, no
 }
 
 export function grenadeEffect(kind: GrenadeKind, map: MapDefinition, origin: Vec3, eye: Vec3, facing: Vec3) {
+  if (kind === "smoke") return 0;
   const dx = origin.x - eye.x, dy = origin.y - eye.y, dz = origin.z - eye.z;
   const distance = Math.hypot(dx, dy, dz);
-  const range = kind === "flash" ? 15 : FRAG_RADIUS;
-  if (kind === "smoke" || distance >= range || !grenadeLineClear(map, origin, eye)) return 0;
-  if (kind === "frag") return Math.ceil(82 * (1 - distance / range));
-  const dot = distance > 0.001 ? (dx * facing.x + dy * facing.y + dz * facing.z) / distance : 1;
-  return (1 - distance / range) * (dot > 0.25 ? 2.8 : 0.55);
+  if (kind === "frag") {
+    if (distance >= FRAG_RADIUS || !grenadeLineClear(map, origin, eye)) return 0;
+    return Math.ceil(82 * (1 - distance / FRAG_RADIUS));
+  }
+  // Flashbang: blind anywhere (in mid-air or on the ground, at any distance across the map)
+  // as long as the flash is visible (clear line of sight) and the character is looking toward it.
+  if (!grenadeLineClear(map, eye, origin)) return 0;
+  const fLen = Math.hypot(facing.x, facing.y, facing.z) || 1;
+  const dot = distance > 0.001
+    ? (dx * facing.x + dy * facing.y + dz * facing.z) / (distance * fLen)
+    : 1;
+  if (dot <= 0) {
+    // Turned away: only brief close-proximity half-flash when detonating right behind the player
+    if (distance >= 7) return 0;
+    return 0.55 * (1 - distance / 7);
+  }
+  // Looking toward a visible flashbang: strong blind at any range/altitude, smoothly scaled by distance & view angle
+  const distFactor = 0.65 + 0.35 * Math.exp(-distance / 32);
+  const angleFactor = dot >= 0.35 ? 1 : 0.45 + 0.55 * (dot / 0.35);
+  return 3.6 * distFactor * angleFactor;
 }

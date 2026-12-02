@@ -184,3 +184,77 @@ test('late join balances TDM and queues a new bomb player until the next round',
   }
  }
 });
+
+test('airborne flashbang blinds at any distance/altitude when visible and player faces it, while walls and looking away protect', async () => {
+ const { grenadeEffect, grenadeLaunch, stepGrenade } = await import('../src/games/kapsstrike/grenades');
+ const { aimDirection } = await import('../src/games/kapsstrike/combat');
+ const { PHYSICS } = await import('../src/games/kapsstrike/config');
+ const { KapsStrikeServerManager } = await import('../src/server/kapsstrikeServer');
+ const open: MapDefinition = { ...MAPS.district, bounds: 120, solids: [] };
+ const wall: MapDefinition = {
+  ...open,
+  solids: [{ id: 'wall', kind: 'box', x: 0, y: 0, z: 12, w: 12, h: 12, d: 0.4, color: '#888' }],
+ };
+ const playerEye = { x: 0, y: 1.62, z: 0 };
+ const lookingForward = aimDirection(0, 0);
+ const lookingAway = aimDirection(Math.PI, 0);
+
+ // 1. Full throw straight ahead pops midair ~30m+ away and high in the air — MUST strongly blind!
+ const thrown = grenadeLaunch('air', 'flash', 'a', 'T', playerEye, aimDirection(0, -0.2), 0, false, { x: 0, y: 0, z: 0 });
+ let popped = false;
+ for (let tick = 1; tick <= 200; tick++) {
+  if (stepGrenade(thrown, open, PHYSICS.dt, tick * PHYSICS.dt)) {
+   popped = true;
+   break;
+  }
+ }
+ assert.equal(popped, true);
+ assert.ok(thrown.position.y > 2, `Flashbang should detonate midair (y=${thrown.position.y})`);
+ assert.ok(thrown.position.z > 20, `Flashbang should detonate far downrange (z=${thrown.position.z})`);
+
+ const blindLooking = grenadeEffect('flash', open, thrown.position, playerEye, lookingForward);
+ const blindBlocked = grenadeEffect('flash', wall, thrown.position, playerEye, lookingForward);
+ const blindAway = grenadeEffect('flash', open, thrown.position, playerEye, lookingAway);
+ assert.ok(blindLooking >= 2.0, `Airborne visible flash must strongly blind (got ${blindLooking})`);
+ assert.equal(blindBlocked, 0, 'Solid wall must block flashbang');
+ assert.equal(blindAway, 0, 'Looking away from distant airborne flash must not blind');
+
+ // 2. High overhead pop-flash (40m away, 18m up) visible when looking up at it
+ const highFlash = { x: 0, y: 18, z: 40 };
+ const lookingUpAtFlash = aimDirection(0, -0.38);
+ assert.ok(grenadeEffect('flash', open, highFlash, playerEye, lookingUpAtFlash) >= 2.0);
+
+ // 3. Server-authoritative bomb room: airborne flash blinds player looking at it even during initial spawn protection
+ const io: any = { to: () => ({ emit() {} }), emit() {} };
+ const server = new KapsStrikeServerManager(io);
+ const room = server.createRoom({ id: 1, username: 'a', avatar: null }, 'a', { mode: 'bomb' });
+ server.joinRoom(room.roomCode, { id: 2, username: 'b', avatar: null }, 'b');
+ server.setReady('b', true);
+ server.startGame('a');
+ server.stopRoomSimulationLoop(room);
+ const pA = room.players.get('a')!;
+ const bomb = room.bomb!;
+ bomb.phase = 'active';
+ bomb.deadline = 1000;
+ pA.state.yaw = 0;
+ pA.state.pitch = -0.15;
+ pA.state.protectedUntil = room.tick + 400; // active spawn protection must NOT suppress flashbang blindness
+ const now = room.tick * PHYSICS.dt;
+ const dir = aimDirection(pA.state.yaw, pA.state.pitch);
+ const safeMidAir = {
+  x: pA.state.movement.position.x + dir.x * 4,
+  y: pA.state.movement.position.y + 1.62 + dir.y * 4 + 1.2,
+  z: pA.state.movement.position.z + dir.z * 4,
+ };
+ bomb.grenades = [{
+  id: 'srv-air-flash',
+  kind: 'flash',
+  actor: 'b',
+  team: 'CT',
+  position: safeMidAir,
+  velocity: { x: 0, y: 0, z: 0 },
+  detonate: now,
+ }];
+ server.tickSimulation(room);
+ assert.ok((bomb.players.a.flashedUntil ?? 0) > now + 2.0, 'Server must blind player on mid-air flash detonation');
+});

@@ -1,4 +1,4 @@
-import { GRENADE_KEYS, grenadeLaunch, stepGrenade, type Grenade, type GrenadeKind } from "./grenades";
+import { GRENADE_KEYS, grenadeEffect, grenadeLaunch, stepGrenade, type Grenade, type GrenadeKind } from "./grenades";
 import {FootstepTracker,stepSurface} from "./footsteps";
 import {touchAimDelta, TouchCombatAssist, type TouchCombatTarget} from './aimAssist';
 import {TeamSpectator} from './spectator';
@@ -23,7 +23,7 @@ import {
 } from "./types";
 import { MAPS } from "./maps";
 import {touchControls,currentInputDevice} from '../../utils/gameInput';
-import { createTraining, simulate, shouldAutoReload, eye } from "./combat";
+import { createTraining, simulate, shouldAutoReload, eye, aimDirection } from "./combat";
 import { PHYSICS as C, WEAPONS, WEAPON_ORDER, ownsWeapon } from "./config";
 import { clamp, fits, support } from "./physics";
 
@@ -68,6 +68,7 @@ export interface StrikeHUD {
   utilityCount?: number;
   utilityEquipped?:GrenadeKind;
   utilityInventory?:Partial<Record<GrenadeKind, number>>;
+  flashAlpha?: number;
   spectating?:string;
   spectatorCount?:number;
   spectatorNumber?:number;
@@ -195,6 +196,7 @@ export class StrikeController {
   private utilityEquipped?:GrenadeKind;
   private localUtility: Partial<Record<GrenadeKind, number>> = { frag: 2, flash: 2, smoke: 2 };
   private localGrenades: Grenade[] = [];
+  private localFlashedUntil = 0;
   private lastDefuseAudioTick=0;
   private lastActionKind?: 'plant' | 'defuse';
   equipBomb(){this.bombEquipped=!this.bombEquipped;this.clearInput();}
@@ -938,6 +940,33 @@ export class StrikeController {
         const beforeShot=this.state.player.weapon.shotIndex;
         if (!frozen&&(!this.isMultiplayer || this.state.player.hp > 0)) simulate(this.state, cmd, !this.isMultiplayer);
 
+        if (!this.isMultiplayer) {
+          const offlineList = this.state.bomb?.grenades ?? this.localGrenades;
+          if (offlineList.length > 0) {
+            const nowSec = this.state.tick * C.dt;
+            const mapDef = MAPS[this.state.map];
+            for (const g of offlineList) {
+              if (!stepGrenade(g, mapDef, C.dt, nowSec) || g.kind !== "flash") continue;
+              if (this.state.player.hp <= 0) continue;
+              const effect = grenadeEffect(
+                "flash",
+                mapDef,
+                g.position,
+                eye(this.state.player),
+                aimDirection(this.yaw, this.pitch)
+              );
+              if (effect > 0) {
+                this.localFlashedUntil = Math.max(this.localFlashedUntil, nowSec + effect);
+                const bp = this.state.bomb?.players[this.state.player.id];
+                if (bp) bp.flashedUntil = Math.max(bp.flashedUntil ?? 0, nowSec + effect);
+              }
+            }
+            const remaining = offlineList.filter((g) => g.expires === undefined || g.expires > nowSec);
+            if (this.state.bomb?.grenades) this.state.bomb.grenades = remaining;
+            else this.localGrenades = remaining;
+          }
+        }
+
         if (!frozen&&this.isMultiplayer && this.socket && this.state.player.hp>0) {
           if (this.state.eventId !== beforeEvent) {
             const immediate = this.state.events.filter(event =>
@@ -1005,15 +1034,7 @@ export class StrikeController {
         }
       }
 
-      if (!this.isMultiplayer && this.localGrenades.length > 0) {
-        const nowSec = this.state.tick * C.dt;
-        for (const g of this.localGrenades) {
-          stepGrenade(g, MAPS[this.state.map], C.dt, nowSec);
-        }
-        this.localGrenades = this.localGrenades.filter(
-          (g) => g.expires === undefined || g.expires > nowSec
-        );
-      }
+      // Offline grenades are now stepped inside the fixed C.dt simulation loop above.
 
       const bomb=this.state.bomb;
       const activeGrenades = bomb?.grenades ?? (!this.isMultiplayer ? this.localGrenades : undefined);
@@ -1061,7 +1082,8 @@ export class StrikeController {
         this.correction,
         this.spectator,
         this.bombEquipped&&(this.state.bomb?.carrier===this.socket?.id||(!this.isMultiplayer&&this.state.bomb?.carrier===this.state.player.id)),
-        this.utilityEquipped
+        this.utilityEquipped,
+        !this.isMultiplayer ? this.localGrenades : undefined
       );
 
       if (
@@ -1321,6 +1343,9 @@ export class StrikeController {
       utilityEquipped:this.utilityEquipped,
       utilityCount:this.utilityEquipped ? utilInv?.[this.utilityEquipped] : undefined,
       utilityInventory:utilInv ? { ...utilInv } : undefined,
+      flashAlpha: !this.isMultiplayer && this.localFlashedUntil > s.tick * C.dt
+        ? Math.min(1, (this.localFlashedUntil - s.tick * C.dt) / 0.75)
+        : 0,
       bombEquipped:this.bombEquipped && isCarrier,
       isBombCarrier:isCarrier,
       spectating:this.spectator?.username,
@@ -1552,11 +1577,7 @@ export class StrikeController {
         const p = this.state.player;
         const nowSec = this.state.tick * C.dt;
         const origin = short ? { ...p.movement.position, y: p.movement.position.y + 0.65 } : eye(p);
-        const dir = {
-          x: Math.sin(this.yaw) * Math.cos(this.pitch),
-          y: Math.sin(this.pitch),
-          z: Math.cos(this.yaw) * Math.cos(this.pitch),
-        };
+        const dir = aimDirection(this.yaw, this.pitch);
         const launched = grenadeLaunch(
           `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           item,

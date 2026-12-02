@@ -17,6 +17,9 @@ interface KapsCraftHudProps {
   onOpenPause: () => void;
   onOpenChat: () => void;
   onRequestLock: () => void;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
+  keyGuardNotice?: string | null;
   roomCode?: string;
 }
 
@@ -84,6 +87,9 @@ export const KapsCraftHud: React.FC<KapsCraftHudProps> = ({
   onOpenPause,
   onOpenChat,
   onRequestLock,
+  isFullscreen,
+  onToggleFullscreen,
+  keyGuardNotice,
   roomCode,
 }) => {
   const chatInputRef = useRef<HTMLInputElement>(null);
@@ -133,10 +139,19 @@ export const KapsCraftHud: React.FC<KapsCraftHudProps> = ({
           <button
             type="button"
             onClick={onRequestLock}
-            className="px-4 py-1.5 bg-[#1e1e1e]/90 border-2 border-[#7a7a7a] text-white text-xs font-mono tracking-wide hover:bg-[#2c2c2c] cursor-pointer shadow-md"
+            className="px-3.5 py-1.5 bg-[#1e1e1e]/92 border-2 border-[#7a7a7a] text-white text-xs font-mono tracking-wide hover:bg-[#2c2c2c] cursor-pointer shadow-md whitespace-nowrap"
           >
-            Fareyi Kilitlemek İçin Ekrana Tıkla · WASD Hareket · Sol Kaz · Sağ Koy · E Envanter
+            Tıkla: Fareyi Kilitle · WASD · Çift W / R Koş · V Oto-Koşu
           </button>
+        </div>
+      )}
+
+      {/* Keyboard Safety Toast (e.g. accidental Ctrl+W sprint habit) */}
+      {keyGuardNotice && (
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 pointer-events-none z-30">
+          <div className="px-4 py-1.5 bg-[#291a0b]/95 border-2 border-amber-400 text-amber-100 text-xs font-mono shadow-lg">
+            {keyGuardNotice}
+          </div>
         </div>
       )}
 
@@ -169,6 +184,23 @@ export const KapsCraftHud: React.FC<KapsCraftHudProps> = ({
 
       {/* Top-Right Compact Utility Buttons */}
       <div className="absolute top-3 right-3 flex items-center gap-1.5 pointer-events-auto">
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onToggleFullscreen();
+          }}
+          aria-label={isFullscreen ? 'Tam Ekrandan Çık' : 'Tam Ekran (Kısayol Korumalı)'}
+          title="Tam Ekran modu Ctrl+W ve F5 gibi tarayıcı kısayollarını tamamen kilitler"
+          className={`px-2.5 py-1.5 border-2 text-white text-xs font-mono font-bold cursor-pointer ${
+            isFullscreen
+              ? 'bg-[#366b27] hover:bg-[#448432] border-t-[#7bd65e] border-l-[#7bd65e] border-b-[#1a3812] border-r-[#1a3812]'
+              : 'bg-[#2a2a2a]/90 hover:bg-[#3f3f3f] border-t-[#5c5c5c] border-l-[#5c5c5c] border-b-[#111] border-r-[#111]'
+          }`}
+        >
+          {isFullscreen ? 'Tam Ekran: AÇIK' : 'Tam Ekran'}
+        </button>
         <button
           type="button"
           tabIndex={-1}

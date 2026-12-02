@@ -2,21 +2,18 @@ import { BLOCK, getBlockDef, isBlockOpaque, isBlockLiquid } from './blocks';
 import { CHUNK_SIZE, WORLD_HEIGHT } from './types';
 import type { BlockGetter } from './physics';
 
+export interface MeshBufferGroup {
+  positions: Float32Array;
+  normals: Float32Array;
+  uvs: Float32Array;
+  colors: Float32Array;
+  indices: Uint32Array;
+}
+
 export interface ChunkMeshBuffers {
-  opaque: {
-    positions: Float32Array;
-    normals: Float32Array;
-    uvs: Float32Array;
-    colors: Float32Array;
-    indices: Uint32Array;
-  };
-  transparent: {
-    positions: Float32Array;
-    normals: Float32Array;
-    uvs: Float32Array;
-    colors: Float32Array;
-    indices: Uint32Array;
-  };
+  opaque: MeshBufferGroup;
+  cutout: MeshBufferGroup;
+  transparent: MeshBufferGroup;
 }
 
 export const ATLAS_GRID = 16; // 16x16 tiles = 256 tile slots
@@ -103,7 +100,7 @@ const FACES: FaceDef[] = [
   },
 ];
 
-// Simple baked voxel ambient occlusion for top/side vertices
+// Baked voxel ambient occlusion for top/side vertices
 function vertexAO(side1: boolean, side2: boolean, corner: boolean): number {
   if (side1 && side2) return 0.62;
   const occ = (side1 ? 1 : 0) + (side2 ? 1 : 0) + (corner ? 1 : 0);
@@ -123,49 +120,67 @@ function getTileUvBounds(tileIdx: number): [number, number, number, number] {
   return [u0, v0, u1, v1];
 }
 
+type RenderLayer = 'opaque' | 'cutout' | 'transparent';
+
+interface BuilderArrays {
+  pos: number[];
+  norm: number[];
+  uv: number[];
+  col: number[];
+  idx: number[];
+}
+
+function createArrays(): BuilderArrays {
+  return { pos: [], norm: [], uv: [], col: [], idx: [] };
+}
+
+function toBuffers(a: BuilderArrays): MeshBufferGroup {
+  return {
+    positions: new Float32Array(a.pos),
+    normals: new Float32Array(a.norm),
+    uvs: new Float32Array(a.uv),
+    colors: new Float32Array(a.col),
+    indices: new Uint32Array(a.idx),
+  };
+}
+
 /**
- * Pure geometry builder for a 16x64x16 chunk (works in Node tests and browser Three.js).
+ * Pure 3-pass geometry builder for a 16x64x16 chunk:
+ * - opaque: solid blocks (depthWrite true, front-face culled)
+ * - cutout: alpha-tested leaves, plants, torches, glass (depthWrite true, zero sorting bugs)
+ * - transparent: translucent water & ice (depthWrite false, smooth blending)
  */
 export function buildChunkMeshData(
   cx: number,
   cz: number,
-  getBlock: BlockGetter
+  getBlock: BlockGetter,
+  isChunkLoaded?: (wx: number, wz: number) => boolean
 ): ChunkMeshBuffers {
-  const opPos: number[] = [];
-  const opNorm: number[] = [];
-  const opUv: number[] = [];
-  const opCol: number[] = [];
-  const opIdx: number[] = [];
-
-  const trPos: number[] = [];
-  const trNorm: number[] = [];
-  const trUv: number[] = [];
-  const trCol: number[] = [];
-  const trIdx: number[] = [];
+  const layers: Record<RenderLayer, BuilderArrays> = {
+    opaque: createArrays(),
+    cutout: createArrays(),
+    transparent: createArrays(),
+  };
 
   const baseX = cx * CHUNK_SIZE;
   const baseZ = cz * CHUNK_SIZE;
 
   const pushQuad = (
-    transparent: boolean,
+    layer: RenderLayer,
     verts: [number, number, number, number, number, number][], // x,y,z,u,v,shade
     nx: number,
     ny: number,
     nz: number
   ) => {
-    const pos = transparent ? trPos : opPos;
-    const norm = transparent ? trNorm : opNorm;
-    const uv = transparent ? trUv : opUv;
-    const col = transparent ? trCol : opCol;
-    const idx = transparent ? trIdx : opIdx;
-    const start = pos.length / 3;
+    const arr = layers[layer];
+    const start = arr.pos.length / 3;
     for (const [x, y, z, u, v, sh] of verts) {
-      pos.push(x, y, z);
-      norm.push(nx, ny, nz);
-      uv.push(u, v);
-      col.push(sh, sh, sh);
+      arr.pos.push(x, y, z);
+      arr.norm.push(nx, ny, nz);
+      arr.uv.push(u, v);
+      arr.col.push(sh, sh, sh);
     }
-    idx.push(start, start + 1, start + 2, start, start + 2, start + 3);
+    arr.idx.push(start, start + 1, start + 2, start, start + 2, start + 3);
   };
 
   for (let y = 0; y < WORLD_HEIGHT; y++) {
@@ -178,7 +193,7 @@ export function buildChunkMeshData(
 
         const def = getBlockDef(id);
 
-        // Cross-shaped plants, flowers, torches, ladders
+        // Cross-shaped plants, flowers, torches, ladders -> cutout pass (alphaTest, depthWrite true)
         if (def.crossPlant) {
           const tile = def.texSide ?? def.texTop ?? 0;
           const [u0, v0, u1, v1] = getTileUvBounds(tile);
@@ -192,7 +207,7 @@ export function buildChunkMeshData(
           ];
           for (const [x0, z0, x1, z1] of planes) {
             pushQuad(
-              true,
+              'cutout',
               [
                 [x0, y, z0, u0, v0, sh],
                 [x1, y, z1, u1, v0, sh],
@@ -203,38 +218,40 @@ export function buildChunkMeshData(
               1,
               0
             );
-            pushQuad(
-              true,
-              [
-                [x1, y, z1, u0, v0, sh],
-                [x0, y, z0, u1, v0, sh],
-                [x0, topY, z0, u1, v1, sh],
-                [x1, topY, z1, u0, v1, sh],
-              ],
-              0,
-              1,
-              0
-            );
           }
           continue;
         }
 
-        const isTrans = def.transparent;
         const isWater = isBlockLiquid(id);
+        const isTranslucent = isWater || id === BLOCK.ICE;
+        const isCutout = !isTranslucent && def.transparent;
+        const layer: RenderLayer = isTranslucent ? 'transparent' : isCutout ? 'cutout' : 'opaque';
         const topHeight = isWater && getBlock(wx, y + 1, wz) !== id ? 0.88 : 1.0;
 
         for (const face of FACES) {
           const [dx, dy, dz] = face.dir;
-          const nId = getBlock(wx + dx, y + dy, wz + dz);
+          const nwx = wx + dx;
+          const nwy = y + dy;
+          const nwz = wz + dz;
+
+          // Skip emitting giant fake chunk-border walls facing unloaded outer chunks
+          if (dy === 0 && isChunkLoaded && !isChunkLoaded(nwx, nwz)) {
+            continue;
+          }
+
+          const nId = getBlock(nwx, nwy, nwz);
 
           // Face culling rules
-          if (nId === id && (isWater || id === BLOCK.GLASS || id === BLOCK.ICE)) {
+          if (nId === id && (isTranslucent || id === BLOCK.GLASS)) {
             continue;
           }
-          if (!isTrans && isBlockOpaque(nId)) {
+          if (layer === 'opaque' && isBlockOpaque(nId)) {
             continue;
           }
-          if (isTrans && !isWater && isBlockOpaque(nId)) {
+          if (layer === 'cutout' && isBlockOpaque(nId)) {
+            continue;
+          }
+          if (layer === 'transparent' && isBlockOpaque(nId)) {
             continue;
           }
 
@@ -251,7 +268,7 @@ export function buildChunkMeshData(
           const verts: [number, number, number, number, number, number][] = [];
           for (const [cxOff, cyOff, czOff, cu, cv] of face.corners) {
             let ao = 1.0;
-            if (!isTrans && face.sideType === 'top') {
+            if (layer === 'opaque' && face.sideType === 'top') {
               const sx = cxOff === 0 ? -1 : 1;
               const sz = czOff === 0 ? -1 : 1;
               const s1 = isBlockOpaque(getBlock(wx + sx, y + 1, wz));
@@ -270,26 +287,15 @@ export function buildChunkMeshData(
             ]);
           }
 
-          pushQuad(isTrans, verts, dx, dy, dz);
+          pushQuad(layer, verts, dx, dy, dz);
         }
       }
     }
   }
 
   return {
-    opaque: {
-      positions: new Float32Array(opPos),
-      normals: new Float32Array(opNorm),
-      uvs: new Float32Array(opUv),
-      colors: new Float32Array(opCol),
-      indices: new Uint32Array(opIdx),
-    },
-    transparent: {
-      positions: new Float32Array(trPos),
-      normals: new Float32Array(trNorm),
-      uvs: new Float32Array(trUv),
-      colors: new Float32Array(trCol),
-      indices: new Uint32Array(trIdx),
-    },
+    opaque: toBuffers(layers.opaque),
+    cutout: toBuffers(layers.cutout),
+    transparent: toBuffers(layers.transparent),
   };
 }

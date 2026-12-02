@@ -860,8 +860,9 @@ export class StrikeRenderer {
     spectator?:{position:Vec3;yaw:number;pitch:number;stance:string;selectedWeapon?:WeaponId;weaponSkin?:string},
     bombEquipped=false,
     equippedUtility?:GrenadeKind,
+    localGrenades?:Grenade[],
   ) {
-    this.renderUtility(state.bomb?.grenades, state.tick * C.dt);
+    this.renderUtility(state.bomb?.grenades ?? localGrenades, state.tick * C.dt);
     this.visualTick=state.tick;
     const p = state.player,
       m = p.movement;

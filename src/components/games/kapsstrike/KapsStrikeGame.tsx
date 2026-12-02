@@ -2629,6 +2629,7 @@ export default function KapsStrikeGame({
         </div>
       )}
 
+      {currentRoom?.mode!=='bomb'&&view==='play'&&(hud?.flashAlpha??0)>0&&<div className="ks-utility-flash" style={{opacity:hud!.flashAlpha}} aria-hidden="true" />}
       {currentRoom?.mode==='bomb'&&view==='play'&&<StrikeBombHUD utility={hud?.utilityEquipped} onSelectUtility={item=>game.current?.selectUtility(item)} onThrowUtility={short=>game.current?.throwUtility(short)} touch={isMobile} onEquipBomb={()=>game.current?.equipBomb()} socket={socket} players={currentRoom.players} interactKey={settings.bindings?.interact||"KeyE"} onShopChange={open=>game.current?.setMenuOverlay(open)}/>}
       {/* Pause has one clear primary action; detailed settings live in dismissible panels. */}
       {view === "pause" && !panel && (

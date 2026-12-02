@@ -56,21 +56,32 @@ test('world generation is deterministic across seeds and all 5 world types', () 
   assert.equal(flat[voxelIndex(4, 17, 4)], BLOCK.AIR);
 });
 
-test('chunk face-culling mesher culls interior faces and separates transparent geometry', () => {
-  // Build a simple 3x3x3 solid stone cube inside chunk (0,0) plus 1 water block on top
+test('chunk face-culling mesher separates opaque/cutout/transparent passes and skips unloaded chunk borders', () => {
+  // Build a simple 3x3x3 solid stone cube inside chunk (0,0) plus 1 water block and 1 leaf/flower block on top
   const getBlock = (x: number, y: number, z: number): number => {
     if (x >= 4 && x <= 6 && y >= 10 && y <= 12 && z >= 4 && z <= 6) return BLOCK.STONE;
     if (x === 5 && y === 13 && z === 5) return BLOCK.WATER;
+    if (x === 4 && y === 13 && z === 4) return BLOCK.OAK_LEAVES;
+    if (x === 6 && y === 13 && z === 6) return BLOCK.POPPY;
     return BLOCK.AIR;
   };
 
   const buffers = buildChunkMeshData(0, 0, getBlock);
   // A 3x3x3 solid cube has 6 faces * 9 quads = 54 visible quads -> 54 * 4 = 216 vertices, 54 * 6 = 324 indices
-  // Minus 1 top face covered? Water is transparent, so stone under water STILL emits its top face!
+  // Water, leaves, and poppy are all non-opaque, so stone underneath STILL emits its top face!
   assert.equal(buffers.opaque.positions.length / 3, 54 * 4);
   assert.equal(buffers.opaque.indices.length, 54 * 6);
+  assert.ok(buffers.cutout.positions.length > 0, 'Leaves and cross-plants should go to cutout pass');
   assert.ok(buffers.transparent.positions.length > 0, 'Water block should generate transparent vertices');
   assert.equal(buffers.opaque.colors.length, buffers.opaque.positions.length);
+
+  // Border block at x=0 should NOT emit its -X face when neighbor chunk (-1, 0) is unloaded
+  const borderBlock = (x: number, y: number, z: number): number =>
+    x === 0 && y === 10 && z === 4 ? BLOCK.STONE : BLOCK.AIR;
+  const loadedAll = buildChunkMeshData(0, 0, borderBlock, () => true);
+  const unloadedLeft = buildChunkMeshData(0, 0, borderBlock, (wx) => wx >= 0);
+  assert.equal(loadedAll.opaque.indices.length, 6 * 6, 'Isolated block has 6 faces when neighbors loaded');
+  assert.equal(unloadedLeft.opaque.indices.length, 5 * 6, 'Unloaded neighbor chunk face must be culled');
 });
 
 test('crafting 2x2 and 3x3 recipes, inventory quick-craft, and furnace smelting work accurately', () => {

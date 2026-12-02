@@ -57,6 +57,7 @@ interface ChunkEntry {
   cz: number;
   blocks: Uint8Array;
   opaqueMesh: THREE.Mesh | null;
+  cutoutMesh: THREE.Mesh | null;
   transparentMesh: THREE.Mesh | null;
   dirty: boolean;
 }
@@ -126,6 +127,7 @@ export class KapsCraftEngine {
   private hemiLight: THREE.HemisphereLight;
 
   private opaqueMat: THREE.MeshStandardMaterial;
+  private cutoutMat: THREE.MeshStandardMaterial;
   private transparentMat: THREE.MeshStandardMaterial;
 
   // Sky objects
@@ -136,11 +138,13 @@ export class KapsCraftEngine {
   private cloudGroup: THREE.Group;
   private rainPoints: THREE.Points;
 
-  // Selection, crack overlay, first-person arm, third-person self avatar
+  // Selection, crack overlay, first-person arm/tool/block viewmodel, third-person self avatar
   private highlightBox: THREE.LineSegments;
   private crackMesh: THREE.Mesh;
   private handGroup: THREE.Group;
+  private handArmMesh: THREE.Mesh;
   private handItemMesh: THREE.Mesh;
+  private handToolGroup: THREE.Group;
   private selfAvatar: THREE.Group;
 
   // Zero-GC pooled break/explosion particles
@@ -209,10 +213,12 @@ export class KapsCraftEngine {
   private jumpJustPressed = false;
   private lastSpaceTap = 0;
   private lastWTap = 0;
+  private autoSprint = false;
   private mouseLeftHeld = false;
   private mouseRightHeld = false;
   private rightClickCooldown = 0;
   private pointerLocked = false;
+  private contextLost = false;
 
   // Mining & swing animation
   private currentTarget: VoxelRaycastHit | null = null;
@@ -320,17 +326,29 @@ export class KapsCraftEngine {
     this.opaqueMat = new THREE.MeshStandardMaterial({
       map: this.atlasBundle.atlasTexture,
       vertexColors: true,
-      roughness: 0.88,
-      metalness: 0.04,
+      roughness: 0.9,
+      metalness: 0.02,
+      color: 0xffffff,
+    });
+    this.cutoutMat = new THREE.MeshStandardMaterial({
+      map: this.atlasBundle.atlasTexture,
+      vertexColors: true,
+      transparent: false,
+      alphaTest: 0.45,
+      depthWrite: true,
+      roughness: 0.85,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
       color: 0xffffff,
     });
     this.transparentMat = new THREE.MeshStandardMaterial({
       map: this.atlasBundle.atlasTexture,
       vertexColors: true,
       transparent: true,
-      alphaTest: 0.12,
-      roughness: 0.45,
-      metalness: 0.06,
+      opacity: 0.78,
+      depthWrite: false,
+      roughness: 0.28,
+      metalness: 0.08,
       side: THREE.DoubleSide,
       color: 0xffffff,
     });
@@ -421,24 +439,29 @@ export class KapsCraftEngine {
     this.crackMesh.visible = false;
     this.scene.add(this.crackMesh);
 
-    // First-person held hand / item viewmodel attached to camera
+    // First-person held hand / block / 3D voxel tool viewmodel attached to camera
     this.handGroup = new THREE.Group();
-    const armMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.18, 0.42, 0.18),
-      new THREE.MeshStandardMaterial({ color: 0xdba882, roughness: 0.75 })
+    this.handArmMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.38, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0xdba882, roughness: 0.8 })
     );
-    armMesh.position.set(0.38, -0.34, -0.52);
-    armMesh.rotation.set(0.35, -0.25, 0.25);
+    this.handArmMesh.position.set(0.36, -0.34, -0.48);
+    this.handArmMesh.rotation.set(0.38, -0.22, 0.22);
 
     this.handItemMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.24, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0x8d6e63, roughness: 0.65 })
+      new THREE.BoxGeometry(0.22, 0.22, 0.22),
+      new THREE.MeshStandardMaterial({ color: 0x8d6e63, roughness: 0.72 })
     );
-    this.handItemMesh.position.set(0.34, -0.24, -0.56);
-    this.handItemMesh.rotation.set(0.25, 0.55, 0.12);
+    this.handItemMesh.position.set(0.35, -0.26, -0.52);
+    this.handItemMesh.rotation.set(0.22, 0.58, 0.08);
     this.handItemMesh.visible = false;
 
-    this.handGroup.add(armMesh, this.handItemMesh);
+    this.handToolGroup = new THREE.Group();
+    this.handToolGroup.position.set(0.36, -0.27, -0.52);
+    this.handToolGroup.rotation.set(-0.22, -0.35, 0.18);
+    this.handToolGroup.visible = false;
+
+    this.handGroup.add(this.handArmMesh, this.handItemMesh, this.handToolGroup);
     this.handGroup.visible = false;
     this.camera.add(this.handGroup);
 
@@ -482,6 +505,8 @@ export class KapsCraftEngine {
     window.addEventListener('blur', this.onWindowBlur);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     this.renderer.domElement.addEventListener('contextmenu', this.onContextMenu);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored, false);
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -503,6 +528,23 @@ export class KapsCraftEngine {
     e.preventDefault();
   };
 
+  private onContextLost = (e: Event) => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.keys.clear();
+    this.mouseLeftHeld = false;
+    this.mouseRightHeld = false;
+  };
+
+  private onContextRestored = () => {
+    this.contextLost = false;
+    this.atlasBundle.atlasTexture.needsUpdate = true;
+    for (const c of this.chunks.values()) {
+      c.dirty = true;
+    }
+    this.rebuildDirtyChunks(64);
+  };
+
   private onWindowBlur = () => {
     this.keys.clear();
     this.mouseLeftHeld = false;
@@ -514,6 +556,8 @@ export class KapsCraftEngine {
     if (!this.pointerLocked) {
       this.mouseLeftHeld = false;
       this.mouseRightHeld = false;
+      this.miningElapsed = 0;
+      this.crackMesh.visible = false;
     }
     this.callbacks.onPointerLockChange(this.pointerLocked);
     this.emitHud();
@@ -523,7 +567,10 @@ export class KapsCraftEngine {
     if (this.mode !== 'playing') return;
     this.audio.unlock();
     try {
-      this.renderer.domElement.requestPointerLock?.();
+      const maybePromise = this.renderer.domElement.requestPointerLock?.() as unknown as Promise<void> | undefined;
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {});
+      }
     } catch {}
   }
 
@@ -575,6 +622,10 @@ export class KapsCraftEngine {
       if (c.opaqueMesh) {
         this.scene.remove(c.opaqueMesh);
         c.opaqueMesh.geometry.dispose();
+      }
+      if (c.cutoutMesh) {
+        this.scene.remove(c.cutoutMesh);
+        c.cutoutMesh.geometry.dispose();
       }
       if (c.transparentMesh) {
         this.scene.remove(c.transparentMesh);
@@ -785,6 +836,9 @@ export class KapsCraftEngine {
 
   public selectHotbarSlot(index: number) {
     this.selectedSlot = ((index % 9) + 9) % 9;
+    this.miningElapsed = 0;
+    this.miningBlockKey = '';
+    this.crackMesh.visible = false;
     this.updateHeldItemVisual();
     this.emitHud();
   }
@@ -936,6 +990,7 @@ export class KapsCraftEngine {
       cz,
       blocks: gen.blocks,
       opaqueMesh: null,
+      cutoutMesh: null,
       transparentMesh: null,
       dirty: true,
     };
@@ -949,6 +1004,12 @@ export class KapsCraftEngine {
 
     return entry;
   }
+
+  private isChunkLoaded = (wx: number, wz: number): boolean => {
+    const cx = Math.floor(wx / CHUNK_SIZE);
+    const cz = Math.floor(wz / CHUNK_SIZE);
+    return this.chunks.has(chunkKey(cx, cz));
+  };
 
   public getBlock = (wx: number, y: number, wz: number): number => {
     if (y < 0 || y >= WORLD_HEIGHT) return BLOCK.AIR;
@@ -989,14 +1050,27 @@ export class KapsCraftEngine {
     }
   }
 
-  private rebuildDirtyChunks(budget = 3) {
-    let built = 0;
+  private rebuildDirtyChunks(budget = 4) {
+    const pcx = Math.floor(this.body.x / CHUNK_SIZE);
+    const pcz = Math.floor(this.body.z / CHUNK_SIZE);
+    const dirtyList: ChunkEntry[] = [];
     for (const c of this.chunks.values()) {
-      if (!c.dirty) continue;
+      if (c.dirty) dirtyList.push(c);
+    }
+    if (dirtyList.length === 0) return;
+
+    // Prioritize chunks closest to the player so edits and nearby terrain never lag behind
+    dirtyList.sort((a, b) => {
+      const da = (a.cx - pcx) * (a.cx - pcx) + (a.cz - pcz) * (a.cz - pcz);
+      const db = (b.cx - pcx) * (b.cx - pcx) + (b.cz - pcz) * (b.cz - pcz);
+      return da - db;
+    });
+
+    const count = Math.min(budget, dirtyList.length);
+    for (let i = 0; i < count; i++) {
+      const c = dirtyList[i];
       this.buildThreeChunkMesh(c);
       c.dirty = false;
-      built++;
-      if (built >= budget) break;
     }
   }
 
@@ -1006,24 +1080,34 @@ export class KapsCraftEngine {
       c.opaqueMesh.geometry.dispose();
       c.opaqueMesh = null;
     }
+    if (c.cutoutMesh) {
+      this.scene.remove(c.cutoutMesh);
+      c.cutoutMesh.geometry.dispose();
+      c.cutoutMesh = null;
+    }
     if (c.transparentMesh) {
       this.scene.remove(c.transparentMesh);
       c.transparentMesh.geometry.dispose();
       c.transparentMesh = null;
     }
 
-    const buffers = buildChunkMeshData(c.cx, c.cz, this.getBlock);
+    const buffers = buildChunkMeshData(c.cx, c.cz, this.getBlock, this.isChunkLoaded);
     const ox = c.cx * CHUNK_SIZE;
     const oz = c.cz * CHUNK_SIZE;
 
-    if (buffers.opaque.indices.length > 0) {
+    const makeGeo = (b: typeof buffers.opaque) => {
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(buffers.opaque.positions, 3));
-      geo.setAttribute('normal', new THREE.BufferAttribute(buffers.opaque.normals, 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(buffers.opaque.uvs, 2));
-      geo.setAttribute('color', new THREE.BufferAttribute(buffers.opaque.colors, 3));
-      geo.setIndex(new THREE.BufferAttribute(buffers.opaque.indices, 1));
-      const mesh = new THREE.Mesh(geo, this.opaqueMat);
+      geo.setAttribute('position', new THREE.BufferAttribute(b.positions, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(b.normals, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(b.uvs, 2));
+      geo.setAttribute('color', new THREE.BufferAttribute(b.colors, 3));
+      geo.setIndex(new THREE.BufferAttribute(b.indices, 1));
+      geo.computeBoundingSphere();
+      return geo;
+    };
+
+    if (buffers.opaque.indices.length > 0) {
+      const mesh = new THREE.Mesh(makeGeo(buffers.opaque), this.opaqueMat);
       mesh.position.set(ox, 0, oz);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -1031,16 +1115,19 @@ export class KapsCraftEngine {
       c.opaqueMesh = mesh;
     }
 
-    if (buffers.transparent.indices.length > 0) {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(buffers.transparent.positions, 3));
-      geo.setAttribute('normal', new THREE.BufferAttribute(buffers.transparent.normals, 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(buffers.transparent.uvs, 2));
-      geo.setAttribute('color', new THREE.BufferAttribute(buffers.transparent.colors, 3));
-      geo.setIndex(new THREE.BufferAttribute(buffers.transparent.indices, 1));
-      const mesh = new THREE.Mesh(geo, this.transparentMat);
+    if (buffers.cutout.indices.length > 0) {
+      const mesh = new THREE.Mesh(makeGeo(buffers.cutout), this.cutoutMat);
       mesh.position.set(ox, 0, oz);
-      mesh.renderOrder = 2;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      c.cutoutMesh = mesh;
+    }
+
+    if (buffers.transparent.indices.length > 0) {
+      const mesh = new THREE.Mesh(makeGeo(buffers.transparent), this.transparentMat);
+      mesh.position.set(ox, 0, oz);
+      mesh.renderOrder = 3;
       this.scene.add(mesh);
       c.transparentMesh = mesh;
     }
@@ -1052,7 +1139,7 @@ export class KapsCraftEngine {
     const pcz = Math.floor(this.body.z / CHUNK_SIZE);
     const rad = this.isSoftwareGl ? Math.min(3, this.settings.renderDistance) : this.settings.renderDistance;
 
-    // Load 1 missing chunk per tick (closest first)
+    // Load up to 2 missing chunks per tick (closest first)
     let created = 0;
     for (let r = 0; r <= rad && created < 2; r++) {
       for (let dz = -r; dz <= r && created < 2; dz++) {
@@ -1075,6 +1162,10 @@ export class KapsCraftEngine {
           this.scene.remove(c.opaqueMesh);
           c.opaqueMesh.geometry.dispose();
         }
+        if (c.cutoutMesh) {
+          this.scene.remove(c.cutoutMesh);
+          c.cutoutMesh.geometry.dispose();
+        }
         if (c.transparentMesh) {
           this.scene.remove(c.transparentMesh);
           c.transparentMesh.geometry.dispose();
@@ -1083,19 +1174,48 @@ export class KapsCraftEngine {
       }
     }
 
-    this.rebuildDirtyChunks(2);
+    this.rebuildDirtyChunks(4);
+  }
+
+  public cycleCameraMode() {
+    if (this.mode !== 'playing') return;
+    this.cameraMode =
+      this.cameraMode === 'first'
+        ? 'third_back'
+        : this.cameraMode === 'third_back'
+          ? 'third_front'
+          : 'first';
+    this.handGroup.visible = this.cameraMode === 'first';
+    this.selfAvatar.visible = this.cameraMode !== 'first';
+    this.emitHud();
   }
 
   // --- INPUT HANDLERS ---
   private onKeyDown = (e: KeyboardEvent) => {
-    if (this.mode !== 'playing') return;
     const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
     const code = e.code;
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
+    // Block browser-hazard keys in ALL modes so F5 never reloads, Tab/Alt/Backspace never steal focus
+    if (
+      code === 'F5' ||
+      code === 'F3' ||
+      code === 'F1' ||
+      code === 'Tab' ||
+      code === 'AltLeft' ||
+      code === 'AltRight' ||
+      code === 'Backspace' ||
+      code === 'Space' ||
+      code === 'ArrowUp' ||
+      code === 'ArrowDown' ||
+      code === 'ArrowLeft' ||
+      code === 'ArrowRight' ||
+      ((e.ctrlKey || e.metaKey) && ['KeyW', 'KeyR', 'KeyS', 'KeyD', 'KeyA', 'KeyF', 'KeyG', 'KeyH', 'KeyK', 'KeyL', 'KeyP', 'KeyT', 'KeyE', 'KeyQ', 'KeyU'].includes(code))
+    ) {
       e.preventDefault();
     }
+
+    if (this.mode !== 'playing') return;
 
     if (!this.keys.has(code)) {
       this.keys.add(code);
@@ -1111,27 +1231,24 @@ export class KapsCraftEngine {
       }
       if (code === 'KeyW') {
         const now = performance.now();
-        if (now - this.lastWTap < 260) this.keys.add('__doubleW');
+        if (now - this.lastWTap < 280) this.keys.add('__doubleW');
         this.lastWTap = now;
+      }
+      if (code === 'KeyV') {
+        this.autoSprint = !this.autoSprint;
+        this.pushSystemChat(
+          this.autoSprint ? 'Otomatik koşu: AÇIK (V ile kapatabilirsin)' : 'Otomatik koşu: KAPALI',
+          '#86efac'
+        );
       }
       if (code.startsWith('Digit')) {
         const n = Number(code.slice(5));
         if (n >= 1 && n <= 9) this.selectHotbarSlot(n - 1);
       }
-      if (code === 'KeyF5' || code === 'F5') {
-        e.preventDefault();
-        this.cameraMode =
-          this.cameraMode === 'first'
-            ? 'third_back'
-            : this.cameraMode === 'third_back'
-              ? 'third_front'
-              : 'first';
-        this.handGroup.visible = this.cameraMode === 'first';
-        this.selfAvatar.visible = this.cameraMode !== 'first';
-        this.emitHud();
+      if (code === 'F5') {
+        this.cycleCameraMode();
       }
       if (code === 'KeyQ') {
-        // Pick-block (creative) or drop 1 item feedback
         if (this.worldData?.config.gameMode === 'creative' && this.currentTarget) {
           this.inventory[this.selectedSlot] = { id: this.currentTarget.blockId, count: 64 };
           this.updateHeldItemVisual();
@@ -1475,20 +1592,77 @@ export class KapsCraftEngine {
 
   private updateHeldItemVisual() {
     const held = this.inventory[this.selectedSlot];
+    // Clear previous tool children
+    while (this.handToolGroup.children.length > 0) {
+      const child = this.handToolGroup.children.pop() as THREE.Mesh;
+      child.geometry?.dispose?.();
+      if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+      else (child.material as THREE.Material)?.dispose?.();
+    }
+
     if (!held) {
+      this.handArmMesh.visible = true;
       this.handItemMesh.visible = false;
+      this.handToolGroup.visible = false;
       return;
     }
+
     const def = getBlockDef(held.id);
+    const mainColor = def.iconColor.startsWith('#') ? def.iconColor : '#94a3b8';
+
+    if (def.toolKind) {
+      // Authentic multi-part 3D voxel tool (handle + head/blade)
+      this.handArmMesh.visible = false;
+      this.handItemMesh.visible = false;
+      this.handToolGroup.visible = true;
+
+      const handleMat = new THREE.MeshStandardMaterial({ color: 0x7a5229, roughness: 0.85 });
+      const headMat = new THREE.MeshStandardMaterial({
+        color: mainColor,
+        roughness: def.toolKind === 'sword' ? 0.35 : 0.48,
+        metalness: mainColor === '#38bdf8' || mainColor === '#cbd5e1' || mainColor === '#facc15' ? 0.35 : 0.08,
+      });
+
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.34, 0.036), handleMat);
+      handle.position.set(0, -0.02, 0);
+      this.handToolGroup.add(handle);
+
+      if (def.toolKind === 'pickaxe') {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.048, 0.24), headMat);
+        bar.position.set(0, 0.14, 0);
+        const tipF = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.055, 0.045), headMat);
+        tipF.position.set(0, 0.10, -0.11);
+        const tipB = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.055, 0.045), headMat);
+        tipB.position.set(0, 0.10, 0.11);
+        this.handToolGroup.add(bar, tipF, tipB);
+      } else if (def.toolKind === 'axe') {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.13, 0.13), headMat);
+        blade.position.set(0, 0.11, -0.05);
+        this.handToolGroup.add(blade);
+      } else if (def.toolKind === 'shovel') {
+        const scoop = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.11, 0.036), headMat);
+        scoop.position.set(0, 0.17, 0);
+        this.handToolGroup.add(scoop);
+      } else if (def.toolKind === 'sword') {
+        const guard = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.032, 0.14), handleMat);
+        guard.position.set(0, 0.02, 0);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.32, 0.068), headMat);
+        blade.position.set(0, 0.19, 0);
+        this.handToolGroup.add(guard, blade);
+      }
+      return;
+    }
+
+    // Block or item held in hand
+    this.handArmMesh.visible = false;
+    this.handToolGroup.visible = false;
     this.handItemMesh.visible = true;
     const mat = this.handItemMesh.material as THREE.MeshStandardMaterial;
-    mat.color.set(def.iconColor.startsWith('#') ? def.iconColor : '#94a3b8');
+    mat.color.set(mainColor);
     if (def.isBlock) {
       this.handItemMesh.scale.set(1, 1, 1);
-    } else if (def.toolKind) {
-      this.handItemMesh.scale.set(0.32, 1.55, 0.32);
     } else {
-      this.handItemMesh.scale.set(0.6, 0.6, 0.25);
+      this.handItemMesh.scale.set(0.65, 0.65, 0.24);
     }
   }
 
@@ -1605,6 +1779,7 @@ export class KapsCraftEngine {
       this.camera.position.z + 28
     );
     this.sunLight.target.position.set(this.camera.position.x, this.camera.position.y, this.camera.position.z);
+    this.sunLight.target.updateMatrixWorld();
     this.sunLight.intensity = (0.28 + daylight * 1.15) * (this.weather === 'clear' ? 1 : 0.65);
     this.hemiLight.intensity = 0.34 + daylight * 0.62;
     (this.starsPoints.material as THREE.PointsMaterial).opacity = THREE.MathUtils.clamp(1 - daylight * 1.4, 0, 0.85);
@@ -1656,7 +1831,7 @@ export class KapsCraftEngine {
       jumpHeld: this.keys.has('Space'),
       jumpJustPressed: this.jumpJustPressed,
       sneakHeld: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
-      sprintHeld: this.keys.has('ControlLeft') || this.keys.has('KeyR') || this.keys.has('__doubleW'),
+      sprintHeld: this.autoSprint || this.keys.has('KeyR') || this.keys.has('__doubleW'),
     };
     this.jumpJustPressed = false;
 
@@ -1791,7 +1966,11 @@ export class KapsCraftEngine {
         const stage = Math.min(9, Math.floor(ratio * 10));
         this.crackMesh.visible = ratio > 0.05 && gameMode !== 'creative';
         this.crackMesh.position.set(this.currentTarget.x + 0.5, this.currentTarget.y + 0.5, this.currentTarget.z + 0.5);
-        (this.crackMesh.material as THREE.MeshBasicMaterial).map = this.atlasBundle.crackTextures[stage];
+        const crackMat = this.crackMesh.material as THREE.MeshBasicMaterial;
+        if (crackMat.map !== this.atlasBundle.crackTextures[stage]) {
+          crackMat.map = this.atlasBundle.crackTextures[stage];
+          crackMat.needsUpdate = true;
+        }
 
         if (this.miningElapsed >= this.miningDuration) {
           const { x, y, z, blockId } = this.currentTarget;
@@ -2049,30 +2228,36 @@ export class KapsCraftEngine {
         this.fpsFrames = 0;
       }
 
-      if (this.mode === 'panorama') {
-        this.handGroup.visible = false;
-        this.panoramaAngle += dt * 0.11;
-        const r = 24;
-        const camX = Math.cos(this.panoramaAngle) * r + 14;
-        const camZ = Math.sin(this.panoramaAngle) * r + 8;
-        const seedNum = this.worldData?.config.seedNum ?? 20260405;
-        const groundAtCam = getTerrainHeightAt(Math.floor(camX), Math.floor(camZ), seedNum, 'default');
-        const camY = Math.max(40, groundAtCam + 14) + Math.sin(this.panoramaAngle * 0.5) * 1.5;
-        this.camera.position.set(camX, camY, camZ);
-        this.camera.lookAt(14, 22, 6);
-        this.updateSkyAndLighting(dt);
-      } else if (this.mode === 'playing') {
-        this.tickPlaying(dt);
-        this.tickParticles(dt);
-        this.updateSkyAndLighting(dt);
-        this.hudTimer += dt;
-        if (this.hudTimer >= 0.12) {
-          this.hudTimer = 0;
-          this.emitHud();
+      try {
+        if (this.mode === 'panorama') {
+          this.handGroup.visible = false;
+          this.panoramaAngle += dt * 0.11;
+          const r = 24;
+          const camX = Math.cos(this.panoramaAngle) * r + 14;
+          const camZ = Math.sin(this.panoramaAngle) * r + 8;
+          const seedNum = this.worldData?.config.seedNum ?? 20260405;
+          const groundAtCam = getTerrainHeightAt(Math.floor(camX), Math.floor(camZ), seedNum, 'default');
+          const camY = Math.max(40, groundAtCam + 14) + Math.sin(this.panoramaAngle * 0.5) * 1.5;
+          this.camera.position.set(camX, camY, camZ);
+          this.camera.lookAt(14, 22, 6);
+          this.updateSkyAndLighting(dt);
+        } else if (this.mode === 'playing') {
+          this.tickPlaying(dt);
+          this.tickParticles(dt);
+          this.updateSkyAndLighting(dt);
+          this.hudTimer += dt;
+          if (this.hudTimer >= 0.12) {
+            this.hudTimer = 0;
+            this.emitHud();
+          }
         }
-      }
 
-      this.renderer.render(this.scene, this.camera);
+        if (!this.contextLost) {
+          this.renderer.render(this.scene, this.camera);
+        }
+      } catch (err) {
+        console.warn('[KapsCraft] Frame recovered:', err);
+      }
 
       if (this.isSoftwareGl) {
         this.afterDraw(tick);
@@ -2103,10 +2288,13 @@ export class KapsCraftEngine {
     window.removeEventListener('resize', this.handleResize);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.resizeObserver?.disconnect();
 
     this.clearWorldMeshes();
     this.opaqueMat.dispose();
+    this.cutoutMat.dispose();
     this.transparentMat.dispose();
     this.atlasBundle.atlasTexture.dispose();
     this.atlasBundle.crackTextures.forEach((t) => t.dispose());

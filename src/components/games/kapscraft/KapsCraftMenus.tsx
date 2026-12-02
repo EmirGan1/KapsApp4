@@ -178,7 +178,7 @@ export const KapsCraftMenus: React.FC<KapsCraftMenusProps> = ({
           className="text-xs font-mono text-white/95 text-center bg-[#141210]/72 px-4 py-1.5 border border-white/15"
           style={{ textShadow: '1px 1px 0 #000' }}
         >
-          WASD Hareket · Space Zıpla · Shift Eğil · Sol Kaz · Sağ Koy · E Envanter · T Sohbet · Esc Menü
+          WASD Hareket · Çift W / R Koş · Space Zıpla · Shift Eğil · Sol Kaz · Sağ Koy · E Envanter · Esc Menü
         </div>
       </div>
     );
@@ -654,7 +654,7 @@ export const KapsCraftMenus: React.FC<KapsCraftMenusProps> = ({
         </div>
 
         <div className="bg-[#181512] border border-[#3f3833] p-3 text-[11px] text-stone-300 leading-relaxed">
-          <strong>Kontroller:</strong> WASD Hareket · Space Zıpla (Yaratıcıda Çift Space = Uçuş) · Shift Eğil · Ctrl Koş · Sol Tık Kaz / Saldır · Sağ Tık Koy / Kullan · 1-9 veya Tekerlek Slot · E Envanter · F3 Bilgi · F5 Kamera · T veya / Sohbet & Komutlar · Esc Duraklat
+          <strong>Kontroller:</strong> WASD Hareket · Çift W veya R Koş (V Otomatik Koşu) · Space Zıpla (Yaratıcıda Çift Space = Uçuş) · Shift Eğil · Sol Tık Kaz / Saldır · Sağ Tık Koy / Kullan · 1-9 veya Tekerlek Slot · E Envanter · F3 Bilgi · F5 Kamera · T veya / Sohbet · Esc Duraklat · Tam Ekran tüm tarayıcı kısayollarını kilitler
         </div>
 
         <div className="flex justify-end pt-2 border-t-2 border-[#3f3833]">

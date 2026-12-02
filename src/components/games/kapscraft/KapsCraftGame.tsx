@@ -71,7 +71,67 @@ const INITIAL_HUD: HudSnapshot = {
   seed: '',
 };
 
-export default function KapsCraftGame({
+interface ErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class KapsCraftErrorBoundary extends React.Component<
+  { onBack: () => void; children: React.ReactNode },
+  ErrorBoundaryState
+> {
+  state: ErrorBoundaryState = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, message: error?.message || 'Beklenmeyen görüntüleme hatası.' };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('[KapsCraft] Boundary caught error:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="fixed inset-0 z-50 bg-[#141210] flex items-center justify-center p-6 font-mono text-white">
+          <div className="max-w-md w-full bg-[#24201c] border-2 border-[#6e665f] p-6 space-y-4 text-center">
+            <h2 className="text-xl font-black text-amber-300">KapsCraft Kurtarma Modu</h2>
+            <p className="text-xs text-stone-300">
+              3D motor beklenmedik bir hata ile karşılaştı ({this.state.message}). Dünyan güvende.
+            </p>
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, message: '' })}
+                className="px-4 py-2 bg-[#4a852c] hover:bg-[#589c36] border-2 border-t-[#8ee05e] border-l-[#8ee05e] border-b-[#244414] border-r-[#244414] text-xs font-bold cursor-pointer"
+              >
+                Yeniden Başlat
+              </button>
+              <button
+                type="button"
+                onClick={this.props.onBack}
+                className="px-4 py-2 bg-[#5a5a5a] hover:bg-[#6e6e6e] border-2 border-t-[#969696] border-l-[#969696] border-b-[#2c2c2c] border-r-[#2c2c2c] text-xs font-bold cursor-pointer"
+              >
+                Oyunlara Dön
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default function KapsCraftGame(props: KapsCraftGameProps) {
+  return (
+    <KapsCraftErrorBoundary onBack={props.onBack}>
+      <KapsCraftGameInner {...props} />
+    </KapsCraftErrorBoundary>
+  );
+}
+
+function KapsCraftGameInner({
   socket,
   currentUserId,
   username,
@@ -79,6 +139,7 @@ export default function KapsCraftGame({
   targetRoomCode,
   onBack,
 }: KapsCraftGameProps) {
+  const rootRef = useRef<HTMLElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<KapsCraftEngine | null>(null);
   const socketRef = useRef<Socket | null>(socket);
@@ -102,7 +163,68 @@ export default function KapsCraftGame({
   const [mpLoading, setMpLoading] = useState(false);
   const [mpError, setMpError] = useState<string | null>(null);
   const [showF3, setShowF3] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [keyGuardNotice, setKeyGuardNotice] = useState<string | null>(null);
+  const keyGuardTimerRef = useRef<number | null>(null);
   const [, setInvRevision] = useState(0);
+
+  const showKeyNotice = useCallback((msg: string) => {
+    setKeyGuardNotice(msg);
+    if (keyGuardTimerRef.current) window.clearTimeout(keyGuardTimerRef.current);
+    keyGuardTimerRef.current = window.setTimeout(() => setKeyGuardNotice(null), 4200);
+  }, []);
+
+  // Fullscreen + Keyboard Lock API (physically locks Ctrl+W, F5, Esc in Chromium/Opera/Edge)
+  const handleToggleFullscreen = useCallback(async () => {
+    try {
+      const navKb = (navigator as any).keyboard;
+      if (!document.fullscreenElement) {
+        const target = rootRef.current || document.documentElement;
+        await target.requestFullscreen?.();
+        if (navKb && typeof navKb.lock === 'function') {
+          await navKb.lock([
+            'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyR', 'KeyT', 'KeyQ', 'KeyV',
+            'Space', 'ShiftLeft', 'ControlLeft', 'F3', 'F5',
+          ]).catch(() => {});
+        }
+      } else {
+        if (navKb && typeof navKb.unlock === 'function') {
+          try { navKb.unlock(); } catch {}
+        }
+        await document.exitFullscreen?.();
+      }
+    } catch {
+      showKeyNotice('Tam ekran tarayıcı tarafından engellendi; koşmak için Çift W veya R kullan.');
+    }
+  }, [showKeyNotice]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setIsFullscreen(active);
+      if (!active) {
+        try { (navigator as any).keyboard?.unlock?.(); } catch {}
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      if (keyGuardTimerRef.current) window.clearTimeout(keyGuardTimerRef.current);
+      try { (navigator as any).keyboard?.unlock?.(); } catch {}
+    };
+  }, []);
+
+  // Dedicated beforeunload protection whenever player is inside a KapsCraft world
+  useEffect(() => {
+    if (!inWorld) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = 'KapsCraft dünyan açık! Sayfayı kapatmak istediğine emin misin?';
+      return e.returnValue;
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [inWorld]);
 
   // Mirror game state to document.body.dataset.state
   useEffect(() => {
@@ -381,27 +503,62 @@ export default function KapsCraftGame({
     };
   }, [socket]);
 
-  // Global Game Key Shortcuts (E, T, /, Esc, F3, Enter/Space on Title)
+  // Capture-Phase Browser Shortcut Shield & Game Key Shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
+      const code = e.code;
+      const ctrlOrMeta = e.ctrlKey || e.metaKey;
+
+      // Always intercept dangerous browser shortcuts while KapsCraft is open
+      const isMovementWithCtrl = ctrlOrMeta && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(code);
+      const isOtherCtrlHazard =
+        ctrlOrMeta && ['KeyR', 'KeyT', 'KeyF', 'KeyG', 'KeyH', 'KeyK', 'KeyL', 'KeyP', 'KeyE', 'KeyQ', 'KeyU'].includes(code);
+
+      if (isMovementWithCtrl) {
+        e.preventDefault();
+        if (code === 'KeyW' && inWorld) {
+          showKeyNotice('Koşmak için Çift W veya R kullan (V = otomatik koşu). Tam Ekran Ctrl+W tuşunu da kilitler.');
+        }
+        return;
+      }
+
+      if (
+        code === 'F5' ||
+        code === 'F3' ||
+        code === 'F1' ||
+        code === 'F6' ||
+        code === 'Tab' ||
+        code === 'AltLeft' ||
+        code === 'AltRight' ||
+        code === 'Backspace' ||
+        isOtherCtrlHazard
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (code === 'F5' && inWorld && !activeModal) {
+          engineRef.current?.cycleCameraMode();
+          return;
+        }
+        if (isOtherCtrlHazard) return;
+      }
+
       if (!inWorld) {
-        if (menuScreen === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
+        if (menuScreen === 'title' && (code === 'Enter' || code === 'Space')) {
           e.preventDefault();
           handleQuickStart();
         }
         return;
       }
 
-      if (e.code === 'F3') {
-        e.preventDefault();
+      if (code === 'F3') {
         setShowF3((v) => !v);
         return;
       }
 
-      if (e.code === 'Escape') {
+      if (code === 'Escape') {
         e.preventDefault();
         if (activeModal === 'death') return;
         if (activeModal) {
@@ -414,7 +571,7 @@ export default function KapsCraftGame({
         return;
       }
 
-      if (e.code === 'KeyE') {
+      if (code === 'KeyE' && !ctrlOrMeta) {
         e.preventDefault();
         if (activeModal === 'inventory' || activeModal === 'creative' || activeModal === 'crafting_table' || activeModal === 'furnace' || activeModal === 'chest') {
           setActiveModal(null);
@@ -426,16 +583,16 @@ export default function KapsCraftGame({
         return;
       }
 
-      if ((e.code === 'KeyT' || e.key === '/') && !activeModal) {
+      if ((code === 'KeyT' || e.key === '/') && !ctrlOrMeta && !activeModal) {
         e.preventDefault();
         setChatDraft(e.key === '/' ? '/' : '');
         setActiveModal('chat');
         engineRef.current?.exitPointerLock();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inWorld, menuScreen, activeModal, hud.gameMode, handleQuickStart]);
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
+  }, [inWorld, menuScreen, activeModal, hud.gameMode, handleQuickStart, showKeyNotice]);
 
   const handleSaveAndQuit = () => {
     const eng = engineRef.current;
@@ -500,6 +657,7 @@ export default function KapsCraftGame({
 
   return (
     <section
+      ref={rootRef}
       className="fixed inset-0 z-50 bg-[#0d1522] overflow-hidden"
       aria-label="KapsCraft 3D Voxel Oyunu"
       data-testid="kapscraft-root"
@@ -589,6 +747,9 @@ export default function KapsCraftGame({
             engineRef.current?.exitPointerLock();
           }}
           onRequestLock={() => engineRef.current?.requestPointerLock()}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={handleToggleFullscreen}
+          keyGuardNotice={keyGuardNotice}
           roomCode={activeRoomCode}
         />
       )}

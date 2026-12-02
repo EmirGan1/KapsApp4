@@ -89,7 +89,7 @@ export default function StrikeBombHUD({socket,players,interactKey,onShopChange,t
   const typedCode=bomb.action?.kind==='plant'?c4Code.slice(0,Math.max(1,Math.ceil(actionRatio*c4Code.length))).padEnd(c4Code.length,'_'):'';
   const soloOrBotMatch=players.filter(p=>!String(p.id).startsWith('bot-')).length<=1;
   return <>
-    {(me?.flashedUntil ?? 0)>now && <div className="ks-utility-flash" style={{opacity:Math.min(.94,((me?.flashedUntil ?? 0)-now)/.38)}} aria-hidden="true" />}
+    {(me?.flashedUntil ?? 0)>now && <div className="ks-utility-flash" style={{opacity:Math.min(1,((me?.flashedUntil ?? 0)-now)/0.75)}} aria-hidden="true" />}
     <header className="ks-tactical-bar">{cards('CT')}<div className="ks-bomb-score"><div><b>CT {bomb.scores.CT}</b><strong>{Math.max(0,Math.ceil(bomb.deadline-now))}<small>sn</small></strong><b>{bomb.scores.T} T</b></div><small>RAUND {bomb.round} · {phases[bomb.phase]}</small></div>{cards('T')}</header>
     {(bomb.phase==='result'||bomb.phase==='finished')&&bomb.winner&&<div className={`ks-round-banner ks-round-${bomb.winner}`} role="status"><b>{bomb.explosion?'💥 C4 PATLADI · ':''}{bomb.winner==='CT'?'CT · Savunma':'T · Saldırı'} kazandı</b><span>{bomb.reason}</span><small>{bomb.phase==='finished'?'Maç tamamlandı':`Yeni raund ${Math.max(0,Math.ceil(bomb.deadline-now))} sn içinde`}</small></div>}
     <aside className={`ks-bomb-objective ${touch?'is-touch':'is-desktop'}`} aria-label="Envanter İçeriği">
