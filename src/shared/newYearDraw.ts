@@ -7,17 +7,38 @@ export type {
   NewYearDrawShowPlan,
   ActiveShowMoment,
   DrawCountdownParts,
+  FilmSceneId,
+  FilmSceneDef,
+  FilmMusicMood,
+  FilmSfxId,
+  FilmSfxCue,
+  FilmSpeaker,
+  FilmSubtitleCue,
+  FilmCueSheetRow,
 } from "./newYearDrawShow";
 export {
+  FILM_TITLE_TR,
+  FILM_FINAL_TITLE_TR,
+  FILM_FINAL_SUBTITLE_TR,
+  FILM_TOTAL_DURATION_MS,
+  FILM_SCENES,
+  FILM_SUBTITLE_CUES,
+  FILM_SFX_CUES,
+  FILM_MASTER_CUE_SHEET,
   MAX_OFFICIAL_DRAW_DURATION_MS,
   DRAW_SCHEDULED_TARGET_ISO,
   DRAW_SCHEDULED_TARGET_MS,
   DRAW_PRE_CREEP_WINDOW_MS,
+  formatTimecodeMs,
+  computeBoxSealTimesMs,
+  getFilmSceneAt,
+  getActiveSubtitleAt,
   getDrawCountdownParts,
   generateNewYearDrawShowPlan,
   getRevealedBoxCountAt,
   getRealCountdownSecondsLeft,
   getActiveShowMoment,
+  FilmCueScheduler,
 } from "./newYearDrawShow";
 
 export const NEW_YEAR_DRAW_KEY = "yilbasi_2026" as const;
@@ -54,19 +75,21 @@ export const DRAW_MANAGER_USERNAME = "emirgan" as const;
 
 export const NEW_YEAR_DRAW_TIMING = {
   countdownMs: 3000,
-  stepIntervalMs: 360,
-  completionBufferMs: 900,
+  stepIntervalMs: 750,
+  completionBufferMs: 11_000,
   get totalDurationMs(): number {
-    return this.countdownMs + NEW_YEAR_DRAW_PARTICIPANTS.length * this.stepIntervalMs + this.completionBufferMs;
+    return 220_000;
   },
 } as const;
 
 export type NewYearDrawStatus = "waiting" | "drawing" | "completed";
 
 export function getNewYearDrawTiming(count: number) {
-  return { countdownMs: NEW_YEAR_DRAW_TIMING.countdownMs,
-    stepIntervalMs: NEW_YEAR_DRAW_TIMING.stepIntervalMs,
-    totalDurationMs: NEW_YEAR_DRAW_TIMING.countdownMs + count * NEW_YEAR_DRAW_TIMING.stepIntervalMs + NEW_YEAR_DRAW_TIMING.completionBufferMs };
+  return {
+    countdownMs: NEW_YEAR_DRAW_TIMING.countdownMs,
+    stepIntervalMs: Math.max(250, Math.round(18_000 / Math.max(1, count))),
+    totalDurationMs: NEW_YEAR_DRAW_TIMING.totalDurationMs,
+  };
 }
 
 export interface NewYearDrawParticipantPublic {
