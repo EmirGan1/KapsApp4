@@ -23,7 +23,6 @@ import StrikeBoundary from './games/kapsstrike/StrikeBoundary';
 import './games/kapsstrike/kapsstrike.css';
 const GeceNobetiGame = lazy(() => import('./games/gece-nobeti/GeceNobetiGame'));
 const KapsStrikeGame = lazy(() => import('./games/kapsstrike/KapsStrikeGame'));
-const KapsCraft2Game = lazy(() => import('./games/kapscraft2/KapsCraft2Game'));
 const KapsCraftGame = lazy(() => import('./games/kapscraft/KapsCraftGame'));
 import DungeonGame from './games/dungeon/DungeonGame';
 import KapstorialGame from './games/kapstorial/KapstorialGame';
@@ -61,7 +60,7 @@ interface LeaderboardUser {
 }
 
 type GameCategory = 'all' | 'cards' | 'arcade' | 'strategy' | 'active_lobbies';
-type SelectedGameType = 'hub' | 'okey' | 'okey101' | 'uno' | 'drawguess' | 'blackjack' | 'batak' | 'poker' | 'battleroyale' | 'party' | 'billiards' | 'kapstorial' | 'dungeon' | 'kapsstrike' | 'kapscraft2' | 'kapscraft' | 'gece-nobeti';
+type SelectedGameType = 'hub' | 'okey' | 'okey101' | 'uno' | 'drawguess' | 'blackjack' | 'batak' | 'poker' | 'battleroyale' | 'party' | 'billiards' | 'kapstorial' | 'dungeon' | 'kapsstrike' | 'kapscraft' | 'gece-nobeti';
 
 export default function Games(props: GamesProps) {
   const location = useLocation();
@@ -82,7 +81,7 @@ export default function Games(props: GamesProps) {
 
   return <>
     <GamesContent {...props} selectedGame={selectedGame} setSelectedGame={setSelectedGame} />
-    {selectedGame !== 'hub' && selectedGame !== 'kapscraft2' && <div className="absolute bottom-16 left-3 z-40 max-w-[calc(100%-1.5rem)] rounded-xl bg-white p-1 text-slate-900 shadow dark:bg-slate-950 dark:text-white">
+    {selectedGame !== 'hub' && <div className="absolute bottom-16 left-3 z-40 max-w-[calc(100%-1.5rem)] rounded-xl bg-white p-1 text-slate-900 shadow dark:bg-slate-950 dark:text-white">
       <InvitePlayer key={selectedGame} socket={props.socket} activity={selectedGame} userId={props.currentUserId} />
     </div>}
   </>;
@@ -119,9 +118,6 @@ function GamesContent({
           setSelectedGameTableId(room);
         }
         sessionStorage.removeItem('pending_join_strike');
-      } else if (oyun === 'kapscraft2') {
-        setSelectedGame('kapscraft2');
-        if (room) setSelectedGameTableId(room);
       } else if (oyun === 'kapscraft') {
         setSelectedGame('kapscraft');
         if (room) {
@@ -137,9 +133,6 @@ function GamesContent({
         if (e.detail?.roomId) {
           setSelectedGameTableId(String(e.detail.roomId));
         }
-      } else if (e.detail?.game === 'kapscraft2') {
-        setSelectedGame('kapscraft2');
-        if (e.detail?.roomId) setSelectedGameTableId(String(e.detail.roomId));
       } else if (e.detail?.game === 'kapscraft') {
         setSelectedGame('kapscraft');
         if (e.detail?.roomId) {
@@ -498,24 +491,6 @@ function GamesContent({
     );
   }
 
-  if (selectedGame === 'kapscraft2') {
-    return (
-      <Suspense fallback={<div role="status" className="p-8 text-center font-bold text-emerald-400">KapsCraft 2 dünyası yükleniyor...</div>}>
-        <KapsCraft2Game
-          socket={socket}
-          currentUserId={currentUserId}
-          username={username}
-          color={color}
-          targetRoomCode={selectedGameTableId}
-          onBack={() => {
-            setSelectedGame('hub');
-            setSelectedGameTableId(null);
-          }}
-        />
-      </Suspense>
-    );
-  }
-
   if (selectedGame === 'kapscraft') {
     return (
       <Suspense fallback={<div role="status" className="p-8 text-center font-bold text-emerald-400">KapsCraft 3D dünyası yükleniyor...</div>}>
@@ -558,47 +533,6 @@ function GamesContent({
 
   // Games definition list
   const allGames = [
-    {
-      id: 'kapscraft2',
-      title: 'KapsCraft 2',
-      subtitle: 'Tek & Çok Oyunculu Voxel Sandbox • Dünya Özelleştirme, Crafting, Moblar & Hayatta Kalma',
-      category: ['arcade', 'strategy'],
-      badge: 'YENİ 3D',
-      badgeColor: 'bg-gradient-to-r from-emerald-500 to-lime-500 text-slate-950 font-black shadow-md ring-1 ring-emerald-300',
-      gradient: 'from-emerald-600 via-green-600 to-amber-700',
-      icon: '⛏️',
-      capacity: 'Tek & 16 Oyuncu Sunucu',
-      activeRooms: activeTables.filter(t => (t.gameType as any) === 'kapscraft2').length,
-      features: [
-        'Tek Oyunculu yerel kayıtlı dünyalar & Çok Oyunculu canlı 3D sunucular',
-        'Dünya Oluşturma: Seed, Varsayılan / Süper Düz / Geniş Biyomlar / Yükseltilmiş / Gökyüzü Adaları',
-        'Hayatta Kalma, Yaratıcı (Uçuş + Katalog), Macera, Hardcore, Zorluk & Komutlar (/time, /tp, /give)',
-        '60+ Blok & Eşya, 3x3 Crafting Masası, Ocak Eritme, Sandık, TNT, Gece/Gündüz, Hava Durumu ve Moblar'
-      ],
-      preview: (
-        <div className="flex flex-col sm:flex-row items-center justify-between py-2.5 px-3.5 w-full gap-2 rounded-xl bg-gradient-to-r from-emerald-950/90 via-stone-900/90 to-sky-950/90 border border-emerald-500/30">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg border-2 border-emerald-400/70 bg-gradient-to-b from-emerald-500 from-35% to-amber-800 to-35% shadow-inner shrink-0" />
-            <div className="text-left">
-              <div className="text-base font-black tracking-wider uppercase text-white leading-tight">
-                KAPS<span className="text-emerald-400">CRAFT 2</span>
-              </div>
-              <div className="text-[10px] font-mono text-emerald-200/80">3D Voxel Sandbox Engine</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-bold border border-emerald-500/30">🌍 Biyom & Seed</span>
-            <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-mono font-bold border border-amber-500/30">⚒️ Craft & Ocak</span>
-            <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-mono font-bold border border-sky-500/30">👥 Çok Oyunculu</span>
-          </div>
-        </div>
-      ),
-      actionPrimary: 'KapsCraft 2 Oyna',
-      onClick: () => {
-        setSelectedGameTableId(null);
-        setSelectedGame('kapscraft2');
-      }
-    },
     {
       id: 'kapscraft',
       title: 'KapsCraft 3D',
@@ -1121,7 +1055,6 @@ function GamesContent({
                   t.gameType === 'drawguess' ? { icon: '🎨', label: 'Çiz Bakalım', badge: 'bg-fuchsia-500/20 text-fuchsia-300' } :
                   t.gameType === 'billiards' ? { icon: '🎱', label: '8-Ball Bilardo', badge: 'bg-emerald-500/20 text-emerald-300' } :
                   t.gameType === 'kapstorial' ? { icon: '🗺️', label: 'Kapstorial', badge: 'bg-rose-500/20 text-rose-300' } :
-                  (t.gameType as any) === 'kapscraft2' ? { icon: '🧱', label: 'KapsCraft 2', badge: 'bg-emerald-500/20 text-emerald-300' } :
                   (t.gameType as any) === 'kapscraft' ? { icon: '⛏️', label: 'KapsCraft 3D', badge: 'bg-emerald-500/20 text-emerald-300' } :
                   t.gameType === 'royale' || t.gameType === 'battleroyale' ? { icon: '🎯', label: 'Battle Royale', badge: 'bg-rose-500/20 text-rose-300' } :
                   { icon: '🎮', label: 'Oyun', badge: 'bg-blue-500/20 text-blue-300' };
@@ -1154,7 +1087,6 @@ function GamesContent({
                         setSelectedGameTableId(t.id);
                         const targetRoute: SelectedGameType = 
                           (t.gameType as any) === 'strike' || (t.gameType as any) === 'kapsstrike' ? 'kapsstrike' :
-                          (t.gameType as any) === 'kapscraft2' ? 'kapscraft2' :
                           (t.gameType as any) === 'kapscraft' ? 'kapscraft' :
                           t.gameType === 'poker' ? 'poker' :
                           t.gameType === 'okey101' ? 'okey101' :
@@ -1166,7 +1098,7 @@ function GamesContent({
                           t.gameType === 'kapstorial' ? 'kapstorial' :
                           t.gameType === 'royale' || t.gameType === 'battleroyale' ? 'battleroyale' :
                           'blackjack';
-                        if (targetRoute !== 'kapsstrike' && targetRoute !== 'kapscraft' && targetRoute !== 'kapscraft2' && socket && socket.connected) {
+                        if (targetRoute !== 'kapsstrike' && targetRoute !== 'kapscraft' && socket && socket.connected) {
                           socket.emit('join_table', { tableId: t.id, gameType: t.gameType });
                         }
                         setSelectedGame(targetRoute);

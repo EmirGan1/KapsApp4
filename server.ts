@@ -96,7 +96,6 @@ import { BilliardsManager } from "./src/server/billiardsServer.ts";
 import { DungeonManager } from "./src/server/dungeonServer.ts";
 import { KapstorialManager } from "./src/server/kapstorialServer.ts";
 import { KapsStrikeServerManager } from "./src/server/kapsstrikeServer.ts";
-import { KapsCraft2ServerManager } from "./src/server/kapscraft2Server.ts";
 import { KapsCraftServerManager } from "./src/server/kapscraftServer.ts";
 
 dotenv.config();
@@ -2654,8 +2653,6 @@ async function startServer() {
   const kapstorialManager = new KapstorialManager(io, client);
   const dungeonManager = new DungeonManager(io, client);
   const kapsstrikeManager = new KapsStrikeServerManager(io, client);
-  const kapscraft2Manager = new KapsCraft2ServerManager(io, client);
-  await kapscraft2Manager.initialize();
   const kapscraftManager = new KapsCraftServerManager(io, client);
   await dungeonManager.initialize().catch(() => console.error("Dungeon progression storage is unavailable; game remains playable."));
   await kapscraftManager.initialize().catch(() => console.error("KapsCraft world storage is unavailable; running in-memory."));
@@ -2850,7 +2847,7 @@ async function startServer() {
     }
 
     // 11. KapsCraft 3D multiplayer worlds
-    for (const kcTable of [...kapscraftManager.getUnifiedTables(), ...kapscraft2Manager.getUnifiedTables()]) {
+    for (const kcTable of kapscraftManager.getUnifiedTables()) {
       const tid = String(kcTable.id);
       if (!addedIds.has(tid)) {
         list.push(kcTable as any);
@@ -8259,7 +8256,6 @@ async function startServer() {
     dungeonManager.register(socket, user);
     kapsstrikeManager.register(socket, user);
     kapscraftManager.register(socket, user);
-    kapscraft2Manager.register(socket, user);
 
     socket.on("kapstorial:send_invite", (data: { targetUserId: number; roomCode: string; mapName?: string; bet?: number }) => {
       const targetSockId = onlineUsers.get(Number(data.targetUserId));
@@ -11951,7 +11947,6 @@ async function startServer() {
       }
       kapsstrikeManager.handleDisconnect(socket, userIdNum);
       kapscraftManager.handleDisconnect(socket);
-      kapscraft2Manager.handleDisconnect(socket);
       broadcastActiveTables();
 
       const voiceRoomId = socket.data.currentVoiceRoom;

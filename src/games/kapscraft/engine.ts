@@ -10,6 +10,7 @@ import {
   isBlockInteractable,
   isBlockSolid,
 } from './blocks';
+import { createHeldBlockGeometry, createItemSpriteGeometry } from './itemVisuals';
 import { KapsCraftAudio } from './audio';
 import { parseMinecraftCommand } from './commands';
 import { buildChunkMeshData } from './mesher';
@@ -25,7 +26,7 @@ import {
   type VoxelRaycastHit,
 } from './physics';
 import { addItemToInventory, getFuelBurnTime, getSmeltResult } from './recipes';
-import { createProceduralAtlas, type KapsCraftAtlasBundle } from './textures';
+import { createProceduralAtlas, getItemSpriteCanvas, type KapsCraftAtlasBundle } from './textures';
 import {
   CHUNK_SIZE,
   SEA_LEVEL,
@@ -1592,77 +1593,44 @@ export class KapsCraftEngine {
 
   private updateHeldItemVisual() {
     const held = this.inventory[this.selectedSlot];
-    // Clear previous tool children
-    while (this.handToolGroup.children.length > 0) {
-      const child = this.handToolGroup.children.pop() as THREE.Mesh;
-      child.geometry?.dispose?.();
-      if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
-      else (child.material as THREE.Material)?.dispose?.();
-    }
-
-    if (!held) {
-      this.handArmMesh.visible = true;
-      this.handItemMesh.visible = false;
-      this.handToolGroup.visible = false;
-      return;
-    }
+    this.clearHeldItemVisual();
+    this.handArmMesh.visible = !held;
+    this.handItemMesh.visible = false;
+    this.handToolGroup.visible = false;
+    if (!held) return;
 
     const def = getBlockDef(held.id);
-    const mainColor = def.iconColor.startsWith('#') ? def.iconColor : '#94a3b8';
-
-    if (def.toolKind) {
-      // Authentic multi-part 3D voxel tool (handle + head/blade)
-      this.handArmMesh.visible = false;
-      this.handItemMesh.visible = false;
-      this.handToolGroup.visible = true;
-
-      const handleMat = new THREE.MeshStandardMaterial({ color: 0x7a5229, roughness: 0.85 });
-      const headMat = new THREE.MeshStandardMaterial({
-        color: mainColor,
-        roughness: def.toolKind === 'sword' ? 0.35 : 0.48,
-        metalness: mainColor === '#38bdf8' || mainColor === '#cbd5e1' || mainColor === '#facc15' ? 0.35 : 0.08,
-      });
-
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.34, 0.036), handleMat);
-      handle.position.set(0, -0.02, 0);
-      this.handToolGroup.add(handle);
-
-      if (def.toolKind === 'pickaxe') {
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.048, 0.24), headMat);
-        bar.position.set(0, 0.14, 0);
-        const tipF = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.055, 0.045), headMat);
-        tipF.position.set(0, 0.10, -0.11);
-        const tipB = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.055, 0.045), headMat);
-        tipB.position.set(0, 0.10, 0.11);
-        this.handToolGroup.add(bar, tipF, tipB);
-      } else if (def.toolKind === 'axe') {
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.13, 0.13), headMat);
-        blade.position.set(0, 0.11, -0.05);
-        this.handToolGroup.add(blade);
-      } else if (def.toolKind === 'shovel') {
-        const scoop = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.11, 0.036), headMat);
-        scoop.position.set(0, 0.17, 0);
-        this.handToolGroup.add(scoop);
-      } else if (def.toolKind === 'sword') {
-        const guard = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.032, 0.14), handleMat);
-        guard.position.set(0, 0.02, 0);
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.32, 0.068), headMat);
-        blade.position.set(0, 0.19, 0);
-        this.handToolGroup.add(guard, blade);
-      }
-      return;
-    }
-
-    // Block or item held in hand
-    this.handArmMesh.visible = false;
-    this.handToolGroup.visible = false;
-    this.handItemMesh.visible = true;
-    const mat = this.handItemMesh.material as THREE.MeshStandardMaterial;
-    mat.color.set(mainColor);
-    if (def.isBlock) {
+    if (def.isBlock && !def.crossPlant) {
+      this.handItemMesh.geometry.dispose();
+      this.handItemMesh.geometry = createHeldBlockGeometry(held.id);
+      const mat = this.handItemMesh.material as THREE.MeshStandardMaterial;
+      mat.color.set(0xffffff);
+      mat.map = this.atlasBundle.atlasTexture;
+      mat.transparent = !!def.liquid;
+      mat.opacity = def.liquid ? 0.85 : 1;
+      mat.alphaTest = 0.1;
+      mat.needsUpdate = true;
       this.handItemMesh.scale.set(1, 1, 1);
+      this.handItemMesh.visible = true;
     } else {
-      this.handItemMesh.scale.set(0.65, 0.65, 0.24);
+      const sprite = getItemSpriteCanvas(held.id, this.atlasBundle.atlasCanvas);
+      const pixels = sprite.getContext('2d')!.getImageData(0, 0, sprite.width, sprite.height);
+      const mesh = new THREE.Mesh(
+        createItemSpriteGeometry(pixels.data, sprite.width, sprite.height),
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: def.toolTier && def.toolTier >= 3 ? 0.18 : 0 }),
+      );
+      this.handToolGroup.add(mesh);
+      this.handToolGroup.visible = true;
+    }
+  }
+
+  private clearHeldItemVisual() {
+    for (const child of [...this.handToolGroup.children]) {
+      this.handToolGroup.remove(child);
+      const mesh = child as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      materials.forEach(material => material?.dispose());
     }
   }
 
@@ -2298,6 +2266,11 @@ export class KapsCraftEngine {
     this.transparentMat.dispose();
     this.atlasBundle.atlasTexture.dispose();
     this.atlasBundle.crackTextures.forEach((t) => t.dispose());
+    this.clearHeldItemVisual();
+    this.handItemMesh.geometry.dispose();
+    (this.handItemMesh.material as THREE.Material).dispose();
+    this.handArmMesh.geometry.dispose();
+    (this.handArmMesh.material as THREE.Material).dispose();
     this.audio.dispose();
     this.renderer.dispose();
   }

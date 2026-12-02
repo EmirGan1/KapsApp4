@@ -43,7 +43,10 @@ function fillNoise(
 ) {
   for (let y = 0; y < 16; y++) {
     for (let x = 0; x < 16; x++) {
-      const d = Math.floor((rand() - 0.5) * 2 * spread);
+      // Low-frequency mineral patches plus restrained grain, instead of TV static.
+      const patchSeed = (Math.floor(x / 3) * 73856093) ^ (Math.floor(y / 3) * 19349663);
+      const patch = seeded(patchSeed)() - 0.5;
+      const d = Math.floor(patch * spread + (rand() - 0.5) * spread * 0.65);
       px(x, y, shadeHex(base, d));
     }
   }
@@ -148,18 +151,29 @@ export function createProceduralAtlas(maxAnisotropy = 4): KapsCraftAtlasBundle {
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
 
-  drawTile(ctx, TEX.GRASS_TOP, (px, r) => fillNoise(px, r, '#5ca832', 20));
+  drawTile(ctx, TEX.GRASS_TOP, (px, r) => {
+    fillNoise(px, r, '#69a344', 15);
+    for (let i = 0; i < 24; i++) {
+      const x = Math.floor(r() * 16), y = Math.floor(r() * 16);
+      px(x, y, '#80b552'); px((x + 1) % 16, y, '#588b3b');
+    }
+  });
   drawTile(ctx, TEX.GRASS_SIDE, (px, r) => {
     fillNoise(px, r, '#8a613e', 16);
     for (let x = 0; x < 16; x++) {
       const grassDepth = 3 + Math.floor(r() * 3);
       for (let y = 0; y < grassDepth; y++) {
-        px(x, y, shadeHex('#5ba631', Math.floor((r() - 0.5) * 24)));
+        px(x, y, shadeHex('#69a344', y == grassDepth - 1 ? -24 : Math.floor((r() - 0.5) * 16)));
       }
     }
   });
   drawTile(ctx, TEX.DIRT, (px, r) => fillNoise(px, r, '#8a613e', 18));
-  drawTile(ctx, TEX.STONE, (px, r) => fillNoise(px, r, '#808080', 17));
+  drawTile(ctx, TEX.STONE, (px, r) => {
+    fillNoise(px, r, '#878b8c', 13);
+    for (const [x, y, length] of [[1, 4, 5], [9, 10, 4], [4, 14, 3]]) {
+      for (let i = 0; i < length; i++) { px(x + i, y, '#747a7c'); px(x + i, y + 1, '#929798'); }
+    }
+  });
   drawTile(ctx, TEX.COBBLESTONE, (px, r) => {
     fillNoise(px, r, '#737373', 20);
     for (let y = 0; y < 16; y += 4) {
@@ -529,67 +543,70 @@ export function createProceduralAtlas(maxAnisotropy = 4): KapsCraftAtlasBundle {
 /**
  * Generates crisp 32x32 pixel-art icon DataURLs for every block & item (zero 404s, cached).
  */
-const iconCache = new Map<number, string>();
+const iconCaches = new WeakMap<HTMLCanvasElement, Map<number, string>>();
+let fallbackAtlas: HTMLCanvasElement | undefined;
+
+/** Raw sprite shared by the inventory and the extruded first-person mesh. */
+export function getItemSpriteCanvas(id: number, atlasCanvas?: HTMLCanvasElement | null): HTMLCanvasElement {
+  const def = getBlockDef(id);
+  const c = document.createElement('canvas');
+  c.width = c.height = 16;
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+  if (def.isBlock) {
+    const atlas = atlasCanvas ?? (fallbackAtlas ??= createProceduralAtlas().atlasCanvas);
+    const tile = def.texSide ?? 0;
+    ctx.drawImage(atlas, (tile % ATLAS_GRID) * TILE_PX, Math.floor(tile / ATLAS_GRID) * TILE_PX, 16, 16, 0, 0, 16, 16);
+  } else {
+    const large = document.createElement('canvas');
+    large.width = large.height = 32;
+    drawItemPixelSprite(large.getContext('2d')!, def);
+    ctx.drawImage(large, 0, 0, 16, 16);
+    // Outline outside the silhouette so the original shape and highlights survive.
+    const image = ctx.getImageData(0, 0, 16, 16);
+    const mask = image.data.slice();
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const i = (y * 16 + x) * 4;
+      if (mask[i + 3]) continue;
+      if ([[x-1,y],[x+1,y],[x,y-1],[x,y+1]].some(([nx,ny]) => nx >= 0 && nx < 16 && ny >= 0 && ny < 16 && mask[(ny*16+nx)*4+3])) {
+        image.data.set([35, 30, 30, 255], i);
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+  return c;
+}
 
 export function getItemIconDataUrl(id: number, atlasCanvas?: HTMLCanvasElement | null): string {
   if (id === BLOCK.AIR) return '';
-  const cached = iconCache.get(id);
+  const atlas = atlasCanvas ?? (fallbackAtlas ??= createProceduralAtlas().atlasCanvas);
+  let cache = iconCaches.get(atlas);
+  if (!cache) { cache = new Map(); iconCaches.set(atlas, cache); }
+  const cached = cache.get(id);
   if (cached) return cached;
-
   const def = getBlockDef(id);
   const c = document.createElement('canvas');
-  c.width = 32;
-  c.height = 32;
+  c.width = c.height = 64;
   const ctx = c.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
-
-  if (def.isBlock && atlasCanvas && def.texSide !== undefined) {
-    if (def.crossPlant) {
-      const tile = def.texSide;
-      const sx = (tile % ATLAS_GRID) * TILE_PX;
-      const sy = Math.floor(tile / ATLAS_GRID) * TILE_PX;
-      ctx.drawImage(atlasCanvas, sx, sy, TILE_PX, TILE_PX, 2, 2, 28, 28);
-    } else {
-      // Crisp isometric block preview drawn from real atlas tiles
-      const topTile = def.texTop ?? def.texSide;
-      const sideTile = def.texSide;
-      const tsx = (topTile % ATLAS_GRID) * TILE_PX;
-      const tsy = Math.floor(topTile / ATLAS_GRID) * TILE_PX;
-      const ssx = (sideTile % ATLAS_GRID) * TILE_PX;
-      const ssy = Math.floor(sideTile / ATLAS_GRID) * TILE_PX;
-
-      // Top diamond
+  if (def.isBlock && !def.crossPlant) {
+    // Three faces share EXACT edges: top (32,4)-(60,18)-(32,32)-(4,18).
+    const face = (tile: number, matrix: number[], shadow: number) => {
       ctx.save();
-      ctx.translate(16, 4);
-      ctx.transform(0.86, 0.43, -0.86, 0.43, 0, 0);
-      ctx.drawImage(atlasCanvas, tsx, tsy, TILE_PX, TILE_PX, 0, 0, 14, 14);
+      ctx.setTransform(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]);
+      ctx.drawImage(atlas, (tile % ATLAS_GRID) * 16, Math.floor(tile / ATLAS_GRID) * 16, 16, 16, 0, 0, 16, 16);
+      if (shadow) { ctx.fillStyle = `rgba(0,0,0,${shadow})`; ctx.fillRect(0, 0, 16, 16); }
       ctx.restore();
-
-      // Left face
-      ctx.save();
-      ctx.translate(4, 10);
-      ctx.transform(0.86, 0.43, 0, 0.96, 0, 0);
-      ctx.drawImage(atlasCanvas, ssx, ssy, TILE_PX, TILE_PX, 0, 0, 14, 15);
-      ctx.fillStyle = 'rgba(0,0,0,0.16)';
-      ctx.fillRect(0, 0, 14, 15);
-      ctx.restore();
-
-      // Right face
-      ctx.save();
-      ctx.translate(16, 16);
-      ctx.transform(0.86, -0.43, 0, 0.96, 0, 0);
-      ctx.drawImage(atlasCanvas, ssx, ssy, TILE_PX, TILE_PX, 0, 0, 14, 15);
-      ctx.fillStyle = 'rgba(0,0,0,0.32)';
-      ctx.fillRect(0, 0, 14, 15);
-      ctx.restore();
-    }
+    };
+    const side = def.texSide ?? 0;
+    face(def.texTop ?? side, [1.75, .875, -1.75, .875, 32, 4], 0);
+    face(side, [1.75, .875, 0, 1.75, 4, 18], .14);
+    face(side, [1.75, -.875, 0, 1.75, 32, 32], .28);
   } else {
-    // Pixel-art non-block item sprite (tools, armor, food, gems, ingots, sticks)
-    drawItemPixelSprite(ctx, def);
+    ctx.drawImage(getItemSpriteCanvas(id, atlas), 0, 0, 64, 64);
   }
-
   const url = c.toDataURL();
-  iconCache.set(id, url);
+  cache.set(id, url);
   return url;
 }
 
@@ -636,7 +653,7 @@ function drawItemPixelSprite(ctx: CanvasRenderingContext2D, def: ReturnType<type
   } else if (def.armorSlot === 'leggings') {
     for (let x = 4; x <= 11; x++) for (let y = 3; y <= 13; y++) {
       if (y >= 8 && x >= 7 && x <= 8) continue;
-      px(x, y, col);
+      px(x, y, x < 6 ? hi : x > 10 ? dark : col);
     }
   } else if (def.armorSlot === 'boots') {
     for (let y = 6; y <= 12; y++) {
@@ -649,6 +666,50 @@ function drawItemPixelSprite(ctx: CanvasRenderingContext2D, def: ReturnType<type
       px(i, 15 - i, '#8a6032');
       px(i, 14 - i, '#694722');
     }
+  } else if (def.key.includes('bucket')) {
+    for (let y = 5; y <= 12; y++) for (let x = 4; x <= 11; x++) {
+      if (y > 10 && (x === 4 || x === 11)) continue;
+      px(x, y, x === 4 ? hi : x === 11 || y === 12 ? dark : col);
+    }
+    for (let x = 4; x <= 11; x++) px(x, 5, '#e5e7eb');
+    for (let x = 5; x <= 10; x++) px(x, 6, def.key === 'water_bucket' ? '#38a8ef' : '#424952');
+    for (let x = 5; x <= 10; x++) px(x, 7, def.key === 'water_bucket' ? '#2176cc' : '#303740');
+  } else if (def.key === 'feather') {
+    for (let i = 3; i <= 12; i++) {
+      px(i, 15-i, '#c8bda2');
+      if (i > 4 && i < 12) { px(i-1, 15-i, '#faf8e7'); px(i, 14-i, '#fffdf0'); px(i+1, 14-i, '#dedbc6'); }
+    }
+  } else if (def.key === 'wheat') {
+    for (let y = 3; y <= 13; y++) { px(8, y, '#b48d37'); if (y < 10 && y % 2) { px(6, y, '#efd170'); px(7, y+1, '#e4b54d'); px(9, y, '#d6a53c'); } }
+  } else if (def.key === 'string') {
+    for (const [x,y] of [[5,5],[6,4],[7,4],[8,5],[9,6],[9,7],[8,8],[7,8],[6,7],[5,8],[5,9],[6,10],[7,11],[8,11],[9,10],[10,9]]) px(x,y,'#e5e1d5');
+  } else if (def.key === 'leather') {
+    for (let y = 3; y <= 12; y++) for (let x = 4; x <= 11; x++) {
+      if ((y < 5 || y > 10) && x > 5 && x < 10) continue;
+      px(x,y, x < 6 ? hi : x > 10 ? dark : col);
+    }
+  } else if (def.key === 'flint_and_steel') {
+    for (let y = 4; y <= 11; y++) { px(5,y,'#b1b8c0'); px(10,y,'#5b626a'); }
+    for (let x = 5; x <= 10; x++) { px(x,4,'#e6e9ec'); px(x,11,'#767e88'); }
+    px(8,8,'#404149'); px(9,7,'#5c5961'); px(7,9,'#292a30');
+  } else if (def.key === 'bread') {
+    for (let y = 6; y <= 11; y++) for (let x = 3; x <= 12; x++) {
+      if ((x === 3 || x === 12) && (y === 6 || y === 11)) continue;
+      px(x,y,y === 6 ? '#efc87d' : y === 11 ? '#95602e' : '#cc924c');
+    }
+    for (const x of [5,8,11]) { px(x,7,'#f9d991'); px(x-1,8,'#a36b33'); }
+  } else if (def.key.includes('beef') || def.key.includes('pork') || def.key.includes('chicken')) {
+    for (let y = 4; y <= 10; y++) for (let x = 4; x <= 11; x++) {
+      if ((x === 4 || x === 11) && (y === 4 || y === 10)) continue;
+      px(x,y, y === 4 || x === 5 ? hi : y === 10 ? dark : col);
+    }
+    px(10,11,'#e2d9be'); px(11,12,'#f4eedc'); px(12,12,'#f4eedc');
+  } else if (def.key === 'redstone' || def.key === 'gunpowder') {
+    for (let y = 7; y <= 12; y++) for (let x = 3; x <= 12; x++) {
+      if (Math.abs(x-7.5) > (y-6)) continue;
+      px(x,y,(x+y)%3 === 0 ? hi : col);
+    }
+    px(4,5,col); px(11,6,dark); px(6,4,hi);
   } else if (def.foodHunger) {
     // Food oval with highlight
     for (let x = 4; x <= 11; x++) for (let y = 5; y <= 12; y++) {
