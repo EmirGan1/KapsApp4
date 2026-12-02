@@ -2,19 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DrawAudioTimeline,
   NewYearDrawAudio,
-  getScoreMoodAt,
   type DrawAudioFrame,
   type DrawCinematicFx,
   type DrawSound,
 } from './newYearDrawAudio';
-import { FilmCueScheduler } from '../shared/newYearDrawShow';
 import { getStoredPreferences } from './preferences';
 
 export function useNewYearDrawAudio(frame: DrawAudioFrame) {
   const audio = useRef<NewYearDrawAudio | null>(null);
   const timeline = useRef(new DrawAudioTimeline());
-  const filmCueScheduler = useRef(new FilmCueScheduler());
-
   const [enabled, setEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -26,7 +22,6 @@ export function useNewYearDrawAudio(frame: DrawAudioFrame) {
       return 0.55;
     }
   });
-
   const enabledRef = useRef(enabled);
   const volumeRef = useRef(volume);
   const userMutedRef = useRef(false);
@@ -35,31 +30,19 @@ export function useNewYearDrawAudio(frame: DrawAudioFrame) {
   enabledRef.current = enabled;
   volumeRef.current = volume;
 
-  const getEffectiveVolume = useCallback(() => {
+  const play = useCallback((cue: DrawSound) => {
     const preferences = getStoredPreferences();
-    if (!preferences.soundEnabled) return 0;
-    return (volumeRef.current * preferences.soundVolume) / 100;
+    if (!enabledRef.current || document.visibilityState !== 'visible' || !preferences.soundEnabled)
+      return;
+    audio.current?.play(cue, (volumeRef.current * preferences.soundVolume) / 100);
   }, []);
 
-  const play = useCallback(
-    (cue: DrawSound) => {
-      if (!enabledRef.current || document.visibilityState !== 'visible') return;
-      const vol = getEffectiveVolume();
-      if (vol <= 0) return;
-      audio.current?.play(cue, vol);
-    },
-    [getEffectiveVolume]
-  );
-
-  const playFx = useCallback(
-    (fx: DrawCinematicFx) => {
-      if (!enabledRef.current || document.visibilityState !== 'visible') return;
-      const vol = getEffectiveVolume();
-      if (vol <= 0) return;
-      audio.current?.playFx(fx, vol);
-    },
-    [getEffectiveVolume]
-  );
+  const playFx = useCallback((fx: DrawCinematicFx) => {
+    const preferences = getStoredPreferences();
+    if (!enabledRef.current || document.visibilityState !== 'visible' || !preferences.soundEnabled)
+      return;
+    audio.current?.playFx(fx, (volumeRef.current * preferences.soundVolume) / 100);
+  }, []);
 
   const unlockSilent = useCallback(async () => {
     if (enabledRef.current || unlockingRef.current || userMutedRef.current) return;
@@ -75,34 +58,18 @@ export function useNewYearDrawAudio(frame: DrawAudioFrame) {
         enabledRef.current = true;
       }
     } catch {
-      // Browser autoplay policy may wait for explicit user interaction
+      // Browser autoplay policy may wait for user interaction
     } finally {
       unlockingRef.current = false;
     }
   }, []);
 
-  // Synchronize bundled box/countdown cues + short-film SFX cues + musical score mood
   useEffect(() => {
-    const audible = enabled && document.visibilityState === 'visible';
-    const cues = timeline.current.advance(frame, audible);
-    for (const cue of cues) play(cue);
-
-    const filmCues = filmCueScheduler.current.advance(
-      frame.ceremony,
-      frame.status,
-      frame.elapsedMs,
-      audible
+    const cues = timeline.current.advance(
+      frame,
+      enabled && document.visibilityState === 'visible'
     );
-    for (const cue of filmCues) {
-      playFx(cue.sfx);
-    }
-
-    if (audible) {
-      const mood = getScoreMoodAt(frame.status, frame.elapsedMs);
-      audio.current?.setMusicMood(mood, getEffectiveVolume());
-    } else {
-      audio.current?.setMusicMood('silence', 0);
-    }
+    for (const cue of cues) play(cue);
   }, [
     frame.ceremony,
     frame.status,
@@ -110,13 +77,10 @@ export function useNewYearDrawAudio(frame: DrawAudioFrame) {
     frame.placed,
     frame.elapsedMs,
     enabled,
-    volume,
     play,
-    playFx,
-    getEffectiveVolume,
   ]);
 
-  // Auto-enable when drawing starts (or on first gesture if autoplay blocked)
+  // Auto-enable realistic ceremony foley when drawing starts (or on first gesture if autoplay blocked)
   useEffect(() => {
     if (frame.status !== 'drawing' || enabled || userMutedRef.current) return;
     void unlockSilent();

@@ -83,7 +83,7 @@ function parseShowPlan(raw: unknown): NewYearDrawShowPlan | null {
     const parsed = JSON.parse(raw);
     if (
       parsed &&
-      (parsed.version === 2 || parsed.version === 1) &&
+      parsed.version === 1 &&
       Array.isArray(parsed.boxSealTimesMs) &&
       typeof parsed.totalDurationMs === "number" &&
       parsed.totalDurationMs > 0
@@ -98,9 +98,10 @@ function parseShowPlan(raw: unknown): NewYearDrawShowPlan | null {
 
 function timingFromShowPlan(showPlan: NewYearDrawShowPlan | null, count: number) {
   if (!showPlan) return getNewYearDrawTiming(count);
-  const sealStart = showPlan.boxSequenceStartMs ?? showPlan.countdownStartMs + showPlan.countdownMs;
-  const sealEnd = showPlan.boxSequenceEndMs ?? showPlan.totalDurationMs;
-  const sealSpan = Math.max(1000, sealEnd - sealStart);
+  const sealSpan = Math.max(
+    1000,
+    showPlan.totalDurationMs - showPlan.countdownStartMs - showPlan.countdownMs
+  );
   return {
     countdownMs: showPlan.countdownMs,
     stepIntervalMs: Math.max(250, Math.round(sealSpan / Math.max(1, count))),

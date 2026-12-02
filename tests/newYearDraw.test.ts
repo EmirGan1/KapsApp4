@@ -10,17 +10,9 @@ import { io as createSocketClient, Socket as ClientSocket } from "socket.io-clie
 import { createClient, Client } from "@libsql/client";
 import { getAuthHeaders } from "../src/utils/api";
 import {
-  computeBoxSealTimesMs,
   DRAW_SCHEDULED_TARGET_ISO,
-  FILM_MASTER_CUE_SHEET,
-  FILM_SCENES,
-  FILM_SUBTITLE_CUES,
-  FILM_TITLE_TR,
-  FILM_TOTAL_DURATION_MS,
   generateNewYearDrawShowPlan,
-  getActiveSubtitleAt,
   getDrawCountdownParts,
-  getFilmSceneAt,
   MAX_OFFICIAL_DRAW_DURATION_MS,
   NEW_YEAR_DRAW_KEY,
   NEW_YEAR_DRAW_PARTICIPANTS,
@@ -935,127 +927,50 @@ test("100% fair uniform matching: every participant can match every other partic
   }
 });
 
-test("220-second short film showPlan enforces exact 10-scene master timeline, 18s box sealing curve, zero fake crashes, and zero recipient leaks", () => {
+test("Crafted Master Sequence showPlan starts with kapsapp shatter-sleep -> extended derby dream -> wakeup, never repeats animations, includes freeze & whack, and finishes under 4 minutes", () => {
   const officialPlan = generateNewYearDrawShowPlan(24, "official");
   const demoPlan = generateNewYearDrawShowPlan(24, "demo");
 
-  // Exact 10 scenes covering 00:00 -> 03:40 seamlessly with zero gaps
-  assert.equal(FILM_SCENES.length, 10);
-  const expectedBounds: Array<[string, number, number]> = [
-    ["opening", 0, 18_000],
-    ["mission", 18_000, 42_000],
-    ["archive", 42_000, 72_000],
-    ["pendulum", 72_000, 110_000],
-    ["derby", 110_000, 154_000],
-    ["return", 154_000, 180_000],
-    ["anticipation", 180_000, 188_000],
-    ["countdown", 188_000, 191_000],
-    ["boxes", 191_000, 209_000],
-    ["finale", 209_000, 220_000],
-  ];
-  for (let i = 0; i < expectedBounds.length; i++) {
-    const [id, startMs, endMs] = expectedBounds[i];
-    assert.equal(FILM_SCENES[i].id, id);
-    assert.equal(FILM_SCENES[i].startMs, startMs);
-    assert.equal(FILM_SCENES[i].endMs, endMs);
-    assert.equal(getFilmSceneAt(startMs + 250).id, id);
-  }
-
   for (const plan of [officialPlan, demoPlan]) {
-    assert.equal(plan.version, 2);
-    assert.equal(plan.filmTitle, FILM_TITLE_TR);
-    assert.equal(plan.totalDurationMs, FILM_TOTAL_DURATION_MS);
-    assert.equal(plan.totalDurationMs, 220_000);
-    assert.ok(plan.totalDurationMs <= MAX_OFFICIAL_DRAW_DURATION_MS);
-
-    assert.equal(plan.countdownStartMs, 188_000);
-    assert.equal(plan.countdownMs, 3_000);
-    assert.equal(plan.boxSequenceStartMs, 191_000);
-    assert.equal(plan.boxSequenceEndMs, 209_000);
-    assert.equal(plan.finaleStartMs, 209_000);
-
-    // Zero mid-draw fake crashes or interruptions during the real 18s box sequence
-    assert.deepEqual(plan.midEvents, []);
-
-    // Exact 24-participant 18s curve: first 4 (~4s), middle 16 (~9s), final 4 (~5s)
     assert.equal(plan.boxSealTimesMs.length, 24);
-    assert.ok(plan.boxSealTimesMs[0] >= 191_000);
-    assert.ok(plan.boxSealTimesMs[3] <= 195_000, `First 4 boxes should seal within ~4s, got ${plan.boxSealTimesMs[3]}`);
-    assert.ok(plan.boxSealTimesMs[19] <= 204_000, `Middle 16 boxes should seal within ~9s, got ${plan.boxSealTimesMs[19]}`);
-    assert.ok(plan.boxSealTimesMs[23] < 209_000, `All 24 boxes must finish before 03:29 finale, got ${plan.boxSealTimesMs[23]}`);
-    for (let i = 1; i < plan.boxSealTimesMs.length; i++) {
-      assert.ok(plan.boxSealTimesMs[i] > plan.boxSealTimesMs[i - 1]);
-    }
+    assert.ok(
+      plan.introDurationMs >= 45_000 && plan.introDurationMs <= 65_000,
+      `Shatter-sleep + extended 2-1 derby dream + wake-up intro should be ~50-60s, got ${plan.introDurationMs}ms`
+    );
+    assert.ok(
+      plan.totalDurationMs <= 160_000 && plan.totalDurationMs <= MAX_OFFICIAL_DRAW_DURATION_MS,
+      `Crafted ceremony must stay crisp and strictly under 4 min, got ${plan.totalDurationMs}ms`
+    );
 
-    // Interpolated box counts (3 and 15) stay strictly monotonic inside 191_000..209_000
-    for (const count of [3, 15]) {
-      const times = computeBoxSealTimesMs(count);
-      assert.equal(times.length, count);
-      assert.ok(times[0] >= 191_000);
-      assert.ok(times[count - 1] < 209_000);
-      for (let i = 1; i < count; i++) assert.ok(times[i] > times[i - 1]);
-    }
+    // Exact deterministic crafted opening sequence (ZERO random skit roulette, ZERO repeats!)
+    const introTypes = plan.introSkits.map((s) => s.type);
+    assert.deepEqual(introTypes, ["kapsapp_shatter_sleep", "derby_dream", "dream_wakeup"]);
+    assert.equal(new Set(introTypes).size, introTypes.length);
 
-    // Zero recipient/pairing leaks in showPlan, subtitles, and cue sheet
-    for (const blob of [
-      JSON.stringify(plan),
-      JSON.stringify(FILM_SUBTITLE_CUES),
-      JSON.stringify(FILM_MASTER_CUE_SHEET),
-    ]) {
-      const lower = blob.toLowerCase();
-      assert.equal(lower.includes("partner"), false);
-      assert.equal(lower.includes("recipient"), false);
-    }
-  }
+    // Crafted cohesive mid-draw highlights (ZERO repeats!)
+    const midTypes = plan.midEvents.map((e) => e.type);
+    assert.deepEqual(midTypes, ["freeze_whack", "turbo_rush", "final_three_drama"]);
+    assert.equal(new Set(midTypes).size, midTypes.length);
 
-  // Verify iconic Turkish subtitle cues and intentional silence beats
-  assert.equal(getActiveSubtitleAt(4_500)?.textTr, "Yılbaşı modülü yanıt vermiyor.");
-  assert.equal(getActiveSubtitleAt(56_400), null, "Deadpan camera look in archive must hold silence");
-  assert.equal(getActiveSubtitleAt(141_000), null, "Winning shot flight must hold beat of near silence");
-  assert.equal(getActiveSubtitleAt(161_000), null, "Brief comedic silence after 'Maç kaç kaç?'");
-  assert.equal(getActiveSubtitleAt(184_000)?.textTr, "Herkes hazırsa…");
-});
+    const freezeEvent = plan.midEvents.find((e) => e.type === "freeze_whack");
+    assert.ok(freezeEvent, "Master sequence must include mid-draw freeze_whack");
+    assert.ok(
+      Array.isArray(freezeEvent.impactTimesMs) && freezeEvent.impactTimesMs.length === 1,
+      "freeze_whack must define exact Uğur whack impact timestamp"
+    );
 
-test("Official 220-second ceremony keeps results strictly locked during archive, stadium, boxes, and finale, unlocking only at 220s", async () => {
-  const h = await createTestHarness();
-  try {
-    const participants = await prepareSmallRoster(h, 4);
-    const start = await apiFetch(h.baseUrl, "/api/new-year-draw/start", h.ugur.token, { method: "POST" });
-    assert.equal(start.status, 200);
-    assert.equal(start.json.timing.totalDurationMs, 220_000);
-
-    // Check reveal lock across Archive (54s), Stadium (128s), Boxes (199s), and Finale (215s)
-    const origNow = Date.now;
-    try {
-      for (const elapsedSec of [54, 128, 199, 215]) {
-        Date.now = () => origNow() + elapsedSec * 1000;
-        const st = await apiFetch(h.baseUrl, "/api/new-year-draw/state", h.emirgan.token);
-        assert.equal(st.status, 200);
-        assert.equal(st.json.status, "drawing", `Must remain drawing at ${elapsedSec}s`);
-        assert.equal(JSON.stringify(st.json).toLowerCase().includes("partner"), false);
-
-        const lockedReveal = await apiFetch(h.baseUrl, "/api/new-year-draw/reveal", h.emirgan.token, {
-          method: "POST",
-          body: JSON.stringify({ participantId: participants[0].id }),
-        });
-        assert.equal(lockedReveal.status, 409, `Reveal must stay locked (409) at ${elapsedSec}s`);
+    // Monotonic box seal timestamps after real countdown
+    const countdownEndMs = plan.countdownStartMs + plan.countdownMs;
+    for (let i = 0; i < plan.boxSealTimesMs.length; i++) {
+      assert.ok(plan.boxSealTimesMs[i] >= countdownEndMs);
+      if (i > 0) {
+        assert.ok(plan.boxSealTimesMs[i] > plan.boxSealTimesMs[i - 1]);
       }
-    } finally {
-      Date.now = origNow;
     }
 
-    // Advance past 220s -> server completes ceremony and unlocks private reveal
-    const done = await finishCeremony(h);
-    assert.equal(done.json.status, "completed");
-    const unlockedReveal = await apiFetch(h.baseUrl, "/api/new-year-draw/reveal", h.emirgan.token, {
-      method: "POST",
-      body: JSON.stringify({ participantId: participants[0].id }),
-    });
-    assert.equal(unlockedReveal.status, 200);
-    assert.ok(unlockedReveal.json.partnerFullName);
-  } finally {
-    await h.close();
-    fs.rmSync(h.tempDir, { recursive: true, force: true });
+    const raw = JSON.stringify(plan).toLowerCase();
+    assert.equal(raw.includes("partner"), false);
+    assert.equal(raw.includes("recipient"), false);
   }
 });
 
