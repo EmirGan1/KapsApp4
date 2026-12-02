@@ -1,11 +1,13 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { Socket } from "socket.io-client";
-import { ArrowRight, Gift, Lock, Sparkles, Trophy } from "lucide-react";
+import { ArrowRight, Gift, Lock, Sparkles, Square, Timer, Trophy } from "lucide-react";
 import { getApiUrl, getAuthHeaders } from "../utils/api";
 import {
   NEW_YEAR_DRAW_PARTICIPANTS,
+  NewYearDrawCountdownTest,
   NewYearDrawPublicState,
 } from "../shared/newYearDraw";
+import DrawCountdownBanner from "./newYearDraw/DrawCountdownBanner";
 
 export interface NewYearDrawHomeCardProps {
   socket: Socket | null;
@@ -18,6 +20,9 @@ export default function NewYearDrawHomeCard({
   onOpenDraw,
 }: NewYearDrawHomeCardProps) {
   const [drawState, setDrawState] = useState<NewYearDrawPublicState | null>(null);
+  const [clockOffsetMs, setClockOffsetMs] = useState<number>(0);
+  const [countdownTest, setCountdownTest] = useState<NewYearDrawCountdownTest | null>(null);
+  const [testBusy, setTestBusy] = useState<boolean>(false);
 
   const fetchDrawSummary = useCallback(async () => {
     try {
@@ -29,6 +34,10 @@ export default function NewYearDrawHomeCard({
       if (!res.ok) return;
       const data = (await res.json()) as NewYearDrawPublicState;
       setDrawState(data);
+      if (typeof data.serverNowMs === "number") {
+        setClockOffsetMs(data.serverNowMs - Date.now());
+      }
+      setCountdownTest(data.countdownTest ?? null);
     } catch {
       // Silent fallback to static summary until user opens full draw stage
     }
@@ -43,19 +52,74 @@ export default function NewYearDrawHomeCard({
     const handleSync = () => {
       fetchDrawSummary();
     };
+    const handleCountdownTestStarted = (payload: NewYearDrawCountdownTest) => {
+      if (payload && typeof payload.targetMs === "number") {
+        setCountdownTest(payload);
+        if (typeof payload.serverNowMs === "number") {
+          setClockOffsetMs(payload.serverNowMs - Date.now());
+        }
+      }
+    };
+    const handleCountdownTestEnded = () => {
+      setCountdownTest(null);
+    };
     socket.on("new_year_draw:started", handleSync);
     socket.on("new_year_draw:completed", handleSync);
     socket.on("new_year_draw:reset", handleSync);
     socket.on("new_year_draw:assignments_updated", handleSync);
+    socket.on("new_year_draw:countdown_test_started", handleCountdownTestStarted);
+    socket.on("new_year_draw:countdown_test_ended", handleCountdownTestEnded);
     return () => {
       socket.off("new_year_draw:started", handleSync);
       socket.off("new_year_draw:completed", handleSync);
       socket.off("new_year_draw:reset", handleSync);
       socket.off("new_year_draw:assignments_updated", handleSync);
+      socket.off("new_year_draw:countdown_test_started", handleCountdownTestStarted);
+      socket.off("new_year_draw:countdown_test_ended", handleCountdownTestEnded);
     };
   }, [socket, fetchDrawSummary]);
 
+  // Auto-revert countdown back to 3 Aralık 10:46 as soon as the test animation finishes
+  useEffect(() => {
+    if (!countdownTest) return;
+    const remaining = countdownTest.endsAtMs - (Date.now() + clockOffsetMs);
+    if (remaining <= 0) {
+      setCountdownTest(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setCountdownTest(null), remaining + 120);
+    return () => window.clearTimeout(timer);
+  }, [countdownTest, clockOffsetMs]);
+
+  const handleToggleCountdownTest = async () => {
+    setTestBusy(true);
+    try {
+      const endpoint = countdownTest
+        ? "/api/new-year-draw/countdown-test/stop"
+        : "/api/new-year-draw/countdown-test/start";
+      const res = await fetch(getApiUrl(endpoint), {
+        method: "POST",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        body: countdownTest ? undefined : JSON.stringify({ leadSeconds: 10 }),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (countdownTest) {
+          setCountdownTest(null);
+        } else if (data?.countdownTest) {
+          setCountdownTest(data.countdownTest as NewYearDrawCountdownTest);
+          if (typeof data.countdownTest.serverNowMs === "number") {
+            setClockOffsetMs(data.countdownTest.serverNowMs - Date.now());
+          }
+        }
+      }
+    } finally {
+      setTestBusy(false);
+    }
+  };
+
   const status = drawState?.status ?? "waiting";
+  const isEmirgan = Boolean(drawState?.viewer?.isEmirgan);
   const participantCount = drawState?.participantCount ?? NEW_YEAR_DRAW_PARTICIPANTS.length;
   const assignedCount = drawState?.assignedCount ?? 0;
   const hasMyParticipant = Boolean(drawState?.viewer?.myParticipantId);
@@ -149,7 +213,23 @@ export default function NewYearDrawHomeCard({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex flex-wrap shrink-0 items-center gap-2.5">
+          {isEmirgan && status === "waiting" && (
+            <button
+              type="button"
+              disabled={testBusy}
+              onClick={handleToggleCountdownTest}
+              className={`inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-xs sm:text-sm font-extrabold transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer whitespace-nowrap ${
+                countdownTest
+                  ? "border-rose-400/55 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30"
+                  : "border-amber-300/45 bg-amber-300/12 text-amber-200 hover:bg-amber-300/20"
+              }`}
+              title="Herkesin ekranında sayacı 10 saniyede bitirip animasyonu oynatır, bitince sayaç 3 Aralık 10:46'ya geri döner"
+            >
+              {countdownTest ? <Square size={14} className="shrink-0" /> : <Timer size={15} className="shrink-0" />}
+              <span>{countdownTest ? "Denemeyi Durdur" : "Sayacı Deneme Bitir"}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenDraw}
@@ -164,6 +244,19 @@ export default function NewYearDrawHomeCard({
           </button>
         </div>
       </div>
+
+      {/* Live Countdown to 3 Aralık 2026 · 10:46 (TR) + Final-60s Uğur Creep-Out (or Emirgan Global Test) */}
+      {status === "waiting" && (
+        <div className="relative z-10 px-6 pb-6 sm:px-7 sm:pb-7">
+          <DrawCountdownBanner
+            clockOffsetMs={clockOffsetMs}
+            variant="home"
+            targetMs={countdownTest ? countdownTest.targetMs : undefined}
+            creepWindowMs={countdownTest ? countdownTest.leadMs : undefined}
+            isTestMode={Boolean(countdownTest)}
+          />
+        </div>
+      )}
     </section>
   );
 }

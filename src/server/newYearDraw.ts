@@ -4,12 +4,14 @@ import type { Server } from "socket.io";
 import { resolveAyvalikUser } from "./ayvalikAuth";
 import {
   DRAW_MANAGER_USERNAME,
+  DRAW_SCHEDULED_TARGET_MS,
   DRAW_STARTER_USERNAMES,
   NEW_YEAR_DRAW_KEY,
   NEW_YEAR_DRAW_PARTICIPANTS,
   generateNewYearDrawShowPlan,
   getNewYearDrawTiming,
   type NewYearDrawAssignableUser,
+  type NewYearDrawCountdownTest,
   type NewYearDrawParticipantPublic,
   type NewYearDrawPublicState,
   type NewYearDrawResetEvent,
@@ -669,10 +671,41 @@ export function registerNewYearDrawRoutes(
         : null;
     });
 
-  // In-memory lock against simultaneous official draw triggers + isolated ephemeral demo state
+  // In-memory lock against simultaneous official draw triggers + isolated ephemeral demo & countdown test state
   let officialStartInFlight = false;
   let completionTimer: ReturnType<typeof setTimeout> | null = null;
+  let scheduledAutoStartTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeCountdownTest: NewYearDrawCountdownTest | null = null;
+  let countdownTestEndTimer: ReturnType<typeof setTimeout> | null = null;
   const demoSessionsByUserId = new Map<number, DemoSessionState>();
+
+  const clearCountdownTest = (emitEnd = false) => {
+    const prevId = activeCountdownTest?.testId ?? null;
+    if (countdownTestEndTimer) {
+      clearTimeout(countdownTestEndTimer);
+      countdownTestEndTimer = null;
+    }
+    activeCountdownTest = null;
+    if (emitEnd && prevId) {
+      io?.emit("new_year_draw:countdown_test_ended", {
+        drawKey: NEW_YEAR_DRAW_KEY,
+        testId: prevId,
+      });
+    }
+  };
+
+  const getActiveCountdownTest = (): NewYearDrawCountdownTest | null => {
+    if (!activeCountdownTest) return null;
+    const now = Date.now();
+    if (now >= activeCountdownTest.endsAtMs) {
+      clearCountdownTest(true);
+      return null;
+    }
+    return {
+      ...activeCountdownTest,
+      serverNowMs: now,
+    };
+  };
 
   const scheduleOfficialCompletion = (delayMs: number) => {
     if (completionTimer) clearTimeout(completionTimer);
@@ -692,10 +725,246 @@ export function registerNewYearDrawRoutes(
     }
   };
 
+  type OfficialStartResult =
+    | { ok: true; startedAt: string; startedAtMs: number; timing: ReturnType<typeof timingFromShowPlan>; showPlan: NewYearDrawShowPlan }
+    | { ok: false; status: number; error: string; missingCount?: number };
+
+  const executeOfficialDrawStart = async (actor: {
+    id: number | null;
+    username: string;
+  }): Promise<OfficialStartResult> => {
+    if (officialStartInFlight) {
+      return {
+        ok: false,
+        status: 409,
+        error: "Çekiliş şu anda başlatılıyor, lütfen bekleyin.",
+      };
+    }
+    officialStartInFlight = true;
+
+    try {
+      const meta = await getAndReconcileMeta(client, io);
+      if (String(meta?.status) !== "waiting") {
+        return {
+          ok: false,
+          status: 409,
+          error: "Resmi yılbaşı çekilişi daha önce gerçekleştirildi ve yeniden başlatılamaz.",
+        };
+      }
+
+      // Verify no pairs already exist
+      const existingPairsRes = await client.execute({
+        sql: `SELECT COUNT(*) AS cnt FROM new_year_draw_recipients WHERE draw_key = ?`,
+        args: [NEW_YEAR_DRAW_KEY],
+      });
+      if (Number(existingPairsRes.rows?.[0]?.cnt || 0) > 0) {
+        return {
+          ok: false,
+          status: 409,
+          error: "Resmi çekiliş eşleşmeleri zaten kaydedilmiş.",
+        };
+      }
+
+      // Validate all included participants have valid, unique, active KapsApp accounts
+      const partRes = await client.execute({
+        sql: `SELECT p.id, p.full_name, p.user_id, u.id AS valid_user_id
+              FROM new_year_draw_participants p
+              LEFT JOIN users u
+                ON u.id = p.user_id
+               AND COALESCE(u.isBanned, 0) = 0
+               AND COALESCE(u.is_banned, 0) = 0
+               AND COALESCE(u.status, 'approved') = 'approved'
+              WHERE p.draw_key = ? AND p.included = 1
+              ORDER BY p.display_order ASC, p.id ASC`,
+        args: [NEW_YEAR_DRAW_KEY],
+      });
+
+      const rows = partRes.rows || [];
+      if (rows.length < 2) {
+        return {
+          ok: false,
+          status: 400,
+          error: "En az iki katılımcı dahil edilmelidir.",
+        };
+      }
+
+      const unassignedNames: string[] = [];
+      const seenUserIds = new Set<number>();
+      const participantIds: number[] = [];
+
+      for (const r of rows) {
+        const pid = Number(r.id);
+        const uid = r.valid_user_id != null ? Number(r.valid_user_id) : null;
+        if (!uid || uid <= 0) {
+          unassignedNames.push(String(r.full_name));
+          continue;
+        }
+        if (seenUserIds.has(uid)) {
+          return {
+            ok: false,
+            status: 409,
+            error: "Mükerrer hesap ataması tespit edildi. Her katılımcıya benzersiz bir hesap atanmalıdır.",
+          };
+        }
+        seenUserIds.add(uid);
+        participantIds.push(pid);
+      }
+
+      if (unassignedNames.length > 0) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Dahil edilen tüm katılımcılara geçerli hesap atanmadan resmi çekiliş başlatılamaz (${unassignedNames.length} katılımcı eksik).`,
+          missingCount: unassignedNames.length,
+        };
+      }
+
+      // 100% Fair, uniform cryptographic derangement (equal probability for EVERY participant pair!)
+      const pairs = generateCryptographicAssignments(participantIds);
+      const showPlan = generateNewYearDrawShowPlan(
+        participantIds.length,
+        "official",
+        (min, max) => crypto.randomInt(min, max)
+      );
+      const timing = timingFromShowPlan(showPlan, participantIds.length);
+      const startedAtMs = Date.now();
+      const startedAt = new Date(startedAtMs).toISOString();
+
+      // Atomic write transaction: lock roster, persist assignments & showPlan, record audit
+      const tx = await client.transaction("write");
+      try {
+        const lockRes = await tx.execute({
+          sql: `UPDATE new_year_draw_meta
+                SET status = 'drawing',
+                    started_by_user_id = ?,
+                    started_by_username = ?,
+                    started_at = ?,
+                    started_at_ms = ?,
+                    assignments_locked = 1,
+                    show_plan_json = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE draw_key = ? AND status = 'waiting'`,
+          args: [
+            actor.id,
+            actor.username,
+            startedAt,
+            startedAtMs,
+            JSON.stringify(showPlan),
+            NEW_YEAR_DRAW_KEY,
+          ],
+        });
+
+        if ((lockRes.rowsAffected || 0) !== 1) {
+          await tx.rollback();
+          return {
+            ok: false,
+            status: 409,
+            error: "Resmi çekiliş zaten başlatıldı.",
+          };
+        }
+
+        const currentRoster = await tx.execute({
+          sql: "SELECT id, user_id FROM new_year_draw_participants WHERE draw_key=? AND included=1 ORDER BY display_order,id",
+          args: [NEW_YEAR_DRAW_KEY],
+        });
+        if (
+          JSON.stringify(currentRoster.rows.map((r: any) => [Number(r.id), Number(r.user_id)])) !==
+          JSON.stringify(rows.map((r: any) => [Number(r.id), Number(r.user_id)]))
+        ) {
+          await tx.rollback();
+          return {
+            ok: false,
+            status: 409,
+            error: "Katılımcı listesi değişti. Lütfen yeniden başlatın.",
+          };
+        }
+
+        for (const [aId, bId] of pairs) {
+          await tx.execute({
+            sql: `INSERT INTO new_year_draw_recipients (draw_key, giver_id, recipient_id)
+                  VALUES (?, ?, ?)`,
+            args: [NEW_YEAR_DRAW_KEY, aId, bId],
+          });
+        }
+
+        await tx.execute({
+          sql: `INSERT INTO new_year_draw_audit (draw_key, action, actor_user_id, actor_username, details_json)
+                VALUES (?, 'official_draw_started', ?, ?, ?)`,
+          args: [
+            NEW_YEAR_DRAW_KEY,
+            actor.id,
+            actor.username,
+            JSON.stringify({ startedAt, startedAtMs, pairCount: pairs.length, showSeed: showPlan.seed }),
+          ],
+        });
+
+        await tx.commit();
+      } catch (txErr) {
+        try {
+          await tx.rollback();
+        } catch {
+          // ignore rollback error
+        }
+        throw txErr;
+      }
+
+      if (scheduledAutoStartTimer) {
+        clearTimeout(scheduledAutoStartTimer);
+        scheduledAutoStartTimer = null;
+      }
+      clearCountdownTest(true);
+
+      // Broadcast synchronized ceremony start event to ALL connected users — strictly ZERO pairing data!
+      const eventPayload: NewYearDrawStartedEvent = {
+        drawKey: NEW_YEAR_DRAW_KEY,
+        status: "drawing",
+        startedAt,
+        startedAtMs,
+        startedByUsername: actor.username,
+        timing,
+        showPlan,
+      };
+      io?.emit("new_year_draw:started", eventPayload);
+
+      scheduleOfficialCompletion(timing.totalDurationMs);
+
+      return { ok: true, startedAt, startedAtMs, timing, showPlan };
+    } finally {
+      officialStartInFlight = false;
+    }
+  };
+
+  // Automatically trigger the official ceremony right at Dec 3, 2026 10:46 TR if still waiting & all assigned!
+  const armScheduledAutoStart = () => {
+    if (scheduledAutoStartTimer) {
+      clearTimeout(scheduledAutoStartTimer);
+      scheduledAutoStartTimer = null;
+    }
+    const delayMs = DRAW_SCHEDULED_TARGET_MS - Date.now();
+    // Guard against past timestamps or 32-bit setTimeout overflow
+    if (delayMs <= 0 || delayMs > 2_147_483_647) return;
+    scheduledAutoStartTimer = setTimeout(async () => {
+      scheduledAutoStartTimer = null;
+      try {
+        if (Date.now() < DRAW_SCHEDULED_TARGET_MS - 1000) return;
+        const result = await executeOfficialDrawStart({ id: null, username: "ugur" });
+        if (result.ok) {
+          console.log("[NewYearDraw] Scheduled Dec 3 10:46 TR ceremony started automatically.");
+        }
+      } catch (err) {
+        console.error("[NewYearDraw] Scheduled auto-start error:", err);
+      }
+    }, delayMs);
+    if (typeof scheduledAutoStartTimer.unref === "function") {
+      scheduledAutoStartTimer.unref();
+    }
+  };
+
   void getAndReconcileMeta(client, io).then(meta => {
     if (String(meta?.status) === "drawing") scheduleOfficialCompletion(
       meta.timing.totalDurationMs - (Date.now() - Number(meta.started_at_ms)));
     else if (meta.notificationsPending) scheduleOfficialCompletion(5000);
+    else if (String(meta?.status) === "waiting") armScheduledAutoStart();
   }).catch(err => console.error("[NewYearDraw] Startup reconciliation", err));
 
   // State contains viewer-specific permissions and account assignments as well
@@ -716,7 +985,11 @@ export function registerNewYearDrawRoutes(
         return res.status(401).json({ error: "Bu sayfayı görüntülemek için giriş yapmanız gerekiyor." });
       }
       const state = await buildPublicDrawState(client, user, io);
-      return res.json(state);
+      const currentTest = getActiveCountdownTest();
+      return res.json({
+        ...state,
+        countdownTest: state.status === "waiting" ? currentTest : null,
+      });
     } catch (err: any) {
       console.error("[NewYearDraw] GET /state error:", err);
       return res.status(500).json({ error: "Çekiliş durumu yüklenemedi." });
@@ -953,178 +1226,19 @@ export function registerNewYearDrawRoutes(
         });
       }
 
-      if (officialStartInFlight) {
-        return res.status(409).json({ error: "Çekiliş şu anda başlatılıyor, lütfen bekleyin." });
-      }
-      officialStartInFlight = true;
-
-      try {
-        const meta = await getAndReconcileMeta(client, io);
-        if (String(meta?.status) !== "waiting") {
-          return res.status(409).json({
-            error: "Resmi yılbaşı çekilişi daha önce gerçekleştirildi ve yeniden başlatılamaz.",
-          });
-        }
-
-        // Verify no pairs already exist
-        const existingPairsRes = await client.execute({
-          sql: `SELECT COUNT(*) AS cnt FROM new_year_draw_recipients WHERE draw_key = ?`,
-          args: [NEW_YEAR_DRAW_KEY],
+      const startResult = await executeOfficialDrawStart({
+        id: user.id,
+        username: user.username,
+      });
+      if (!startResult.ok) {
+        return res.status(startResult.status).json({
+          error: startResult.error,
+          ...(startResult.missingCount !== undefined ? { missingCount: startResult.missingCount } : {}),
         });
-        if (Number(existingPairsRes.rows?.[0]?.cnt || 0) > 0) {
-          return res.status(409).json({
-            error: "Resmi çekiliş eşleşmeleri zaten kaydedilmiş.",
-          });
-        }
-
-        // Validate all included participants have valid, unique, active KapsApp accounts
-        const partRes = await client.execute({
-          sql: `SELECT p.id, p.full_name, p.user_id, u.id AS valid_user_id
-                FROM new_year_draw_participants p
-                LEFT JOIN users u
-                  ON u.id = p.user_id
-                 AND COALESCE(u.isBanned, 0) = 0
-                 AND COALESCE(u.is_banned, 0) = 0
-                 AND COALESCE(u.status, 'approved') = 'approved'
-                WHERE p.draw_key = ? AND p.included = 1
-                ORDER BY p.display_order ASC, p.id ASC`,
-          args: [NEW_YEAR_DRAW_KEY],
-        });
-
-        const rows = partRes.rows || [];
-        if (rows.length < 2) {
-          return res.status(400).json({
-            error: "En az iki katılımcı dahil edilmelidir.",
-          });
-        }
-
-        const unassignedNames: string[] = [];
-        const seenUserIds = new Set<number>();
-        const participantIds: number[] = [];
-
-        for (const r of rows) {
-          const pid = Number(r.id);
-          const uid = r.valid_user_id != null ? Number(r.valid_user_id) : null;
-          if (!uid || uid <= 0) {
-            unassignedNames.push(String(r.full_name));
-            continue;
-          }
-          if (seenUserIds.has(uid)) {
-            return res.status(409).json({
-              error: "Mükerrer hesap ataması tespit edildi. Her katılımcıya benzersiz bir hesap atanmalıdır.",
-            });
-          }
-          seenUserIds.add(uid);
-          participantIds.push(pid);
-        }
-
-        if (unassignedNames.length > 0) {
-          return res.status(400).json({
-            error: `Dahil edilen tüm katılımcılara geçerli hesap atanmadan resmi çekiliş başlatılamaz (${unassignedNames.length} katılımcı eksik).`,
-            missingCount: unassignedNames.length,
-          });
-        }
-
-        // 100% Fair, uniform cryptographic derangement (equal probability for EVERY participant pair!)
-        const pairs = generateCryptographicAssignments(participantIds);
-        const showPlan = generateNewYearDrawShowPlan(
-          participantIds.length,
-          "official",
-          (min, max) => crypto.randomInt(min, max)
-        );
-        const timing = timingFromShowPlan(showPlan, participantIds.length);
-        const startedAtMs = Date.now();
-        const startedAt = new Date(startedAtMs).toISOString();
-
-        // Atomic write transaction: lock roster, persist assignments & showPlan, record audit
-        const tx = await client.transaction("write");
-        try {
-          const lockRes = await tx.execute({
-            sql: `UPDATE new_year_draw_meta
-                  SET status = 'drawing',
-                      started_by_user_id = ?,
-                      started_by_username = ?,
-                      started_at = ?,
-                      started_at_ms = ?,
-                      assignments_locked = 1,
-                      show_plan_json = ?,
-                      updated_at = CURRENT_TIMESTAMP
-                  WHERE draw_key = ? AND status = 'waiting'`,
-            args: [
-              user.id,
-              user.username,
-              startedAt,
-              startedAtMs,
-              JSON.stringify(showPlan),
-              NEW_YEAR_DRAW_KEY,
-            ],
-          });
-
-          if ((lockRes.rowsAffected || 0) !== 1) {
-            await tx.rollback();
-            return res.status(409).json({
-              error: "Resmi çekiliş zaten başlatıldı.",
-            });
-          }
-
-          const currentRoster = await tx.execute({
-            sql: "SELECT id, user_id FROM new_year_draw_participants WHERE draw_key=? AND included=1 ORDER BY display_order,id",
-            args: [NEW_YEAR_DRAW_KEY],
-          });
-          if (JSON.stringify(currentRoster.rows.map((r: any) => [Number(r.id),Number(r.user_id)])) !==
-              JSON.stringify(rows.map((r: any) => [Number(r.id),Number(r.user_id)]))) {
-            await tx.rollback();
-            return res.status(409).json({error:"Katılımcı listesi değişti. Lütfen yeniden başlatın."});
-          }
-
-          for (const [aId, bId] of pairs) {
-            await tx.execute({
-              sql: `INSERT INTO new_year_draw_recipients (draw_key, giver_id, recipient_id)
-                    VALUES (?, ?, ?)`,
-              args: [NEW_YEAR_DRAW_KEY, aId, bId],
-            });
-          }
-
-          await tx.execute({
-            sql: `INSERT INTO new_year_draw_audit (draw_key, action, actor_user_id, actor_username, details_json)
-                  VALUES (?, 'official_draw_started', ?, ?, ?)`,
-            args: [
-              NEW_YEAR_DRAW_KEY,
-              user.id,
-              user.username,
-              JSON.stringify({ startedAt, startedAtMs, pairCount: pairs.length, showSeed: showPlan.seed }),
-            ],
-          });
-
-          await tx.commit();
-        } catch (txErr) {
-          try {
-            await tx.rollback();
-          } catch {
-            // ignore rollback error
-          }
-          throw txErr;
-        }
-
-        // Broadcast synchronized ceremony start event to ALL connected users — strictly ZERO pairing data!
-        const eventPayload: NewYearDrawStartedEvent = {
-          drawKey: NEW_YEAR_DRAW_KEY,
-          status: "drawing",
-          startedAt,
-          startedAtMs,
-          startedByUsername: user.username,
-          timing,
-          showPlan,
-        };
-        io?.emit("new_year_draw:started", eventPayload);
-
-        scheduleOfficialCompletion(timing.totalDurationMs);
-
-        const state = await buildPublicDrawState(client, user, io);
-        return res.json(state);
-      } finally {
-        officialStartInFlight = false;
       }
+
+      const state = await buildPublicDrawState(client, user, io);
+      return res.json(state);
     } catch (err: any) {
       console.error("[NewYearDraw] POST /start error:", err);
       return res.status(500).json({ error: "Resmi çekiliş başlatılırken bir hata oluştu." });
@@ -1156,6 +1270,7 @@ export function registerNewYearDrawRoutes(
           completionTimer = null;
         }
         await resetOfficialDrawInternal(client, user, io, "emirgan_manual_reset");
+        armScheduledAutoStart();
         const state = await buildPublicDrawState(client, user, io);
         return res.json(state);
       } finally {
@@ -1388,6 +1503,109 @@ export function registerNewYearDrawRoutes(
       return res.status(403).json({ error: "Yetkiniz yok." });
     }
     demoSessionsByUserId.delete(user.id);
+    return res.json({ ok: true });
+  });
+
+  // ---------------------------------------------------------------------------
+  // 7. GLOBAL COUNTDOWN FINISH REHEARSAL (Exclusively emirgan — broadcasts to ALL users,
+  //    never mutates official DB, automatically reverts countdown to Dec 3 10:46 when done!)
+  // ---------------------------------------------------------------------------
+  app.post("/api/new-year-draw/countdown-test/start", async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUser(req);
+      if (!user) {
+        return res.status(401).json({ error: "Giriş yapmanız gerekiyor." });
+      }
+      if (!isNewYearDrawManager(user.username)) {
+        return res.status(403).json({
+          error: "Sayaç bitiş denemesini yalnızca emirgan başlatabilir.",
+        });
+      }
+
+      const meta = await getAndReconcileMeta(client, io);
+      if (String(meta?.status) === "drawing") {
+        return res.status(409).json({
+          error: "Resmi çekiliş şu anda yayındayken sayaç denemesi başlatılamaz.",
+        });
+      }
+
+      const partRes = await client.execute({
+        sql: `SELECT id, full_name, display_order FROM new_year_draw_participants
+              WHERE draw_key = ? AND included = 1
+              ORDER BY display_order ASC, id ASC`,
+        args: [NEW_YEAR_DRAW_KEY],
+      });
+
+      const participants = (partRes.rows || []).map((r: any) => ({
+        id: Number(r.id),
+        fullName: String(r.full_name),
+        displayOrder: Number(r.display_order),
+      }));
+
+      const requestedLeadSec = Number(req.body?.leadSeconds);
+      const leadSec = Number.isFinite(requestedLeadSec)
+        ? Math.max(3, Math.min(60, Math.round(requestedLeadSec)))
+        : 10;
+      const leadMs = leadSec * 1000;
+
+      const showPlan = generateNewYearDrawShowPlan(
+        Math.max(2, participants.length),
+        "demo",
+        (min, max) => crypto.randomInt(min, max)
+      );
+      const timing = timingFromShowPlan(showPlan, Math.max(2, participants.length));
+
+      const now = Date.now();
+      const targetMs = now + leadMs;
+      const endsAtMs = targetMs + timing.totalDurationMs + 1200;
+      const testId = `cdtest_${crypto.randomBytes(6).toString("hex")}`;
+
+      clearCountdownTest(false);
+      activeCountdownTest = {
+        testId,
+        startedByUsername: user.username,
+        countdownStartedAtMs: now,
+        leadMs,
+        targetMs,
+        endsAtMs,
+        serverNowMs: now,
+        timing,
+        showPlan,
+        participants,
+      };
+
+      // Broadcast to EVERY connected user across ALL KapsApp pages!
+      io?.emit("new_year_draw:countdown_test_started", activeCountdownTest);
+
+      // Automatically end & revert countdown back to Dec 3 10:46 once animation finishes!
+      const autoEndDelayMs = Math.max(250, endsAtMs - Date.now() + 150);
+      countdownTestEndTimer = setTimeout(() => {
+        if (activeCountdownTest?.testId === testId) {
+          clearCountdownTest(true);
+        }
+      }, autoEndDelayMs);
+      if (typeof countdownTestEndTimer.unref === "function") {
+        countdownTestEndTimer.unref();
+      }
+
+      res.setHeader("Cache-Control", "no-store, private");
+      return res.json({
+        ok: true,
+        countdownTest: activeCountdownTest,
+      });
+    } catch (err: any) {
+      console.error("[NewYearDraw] POST /countdown-test/start error:", err);
+      return res.status(500).json({ error: "Sayaç denemesi başlatılamadı." });
+    }
+  });
+
+  app.post("/api/new-year-draw/countdown-test/stop", async (req: Request, res: Response) => {
+    const user = await resolveUser(req);
+    if (!user) return res.status(401).json({ error: "Giriş yapmanız gerekiyor." });
+    if (!isNewYearDrawManager(user.username)) {
+      return res.status(403).json({ error: "Sayaç denemesini yalnızca emirgan durdurabilir." });
+    }
+    clearCountdownTest(true);
     return res.json({ ok: true });
   });
 }

@@ -233,7 +233,26 @@ export default function CinematicDrawStage({
         st.fired.add("finale");
         if (plan) {
           for (const s of plan.introSkits) {
-            for (const tag of ["whistle", "kick", "goal", "ripple", "pop", "wink"]) {
+            for (const tag of [
+              "creak",
+              "shatter",
+              "yawn",
+              "snore1",
+              "snore2",
+              "dream_enter",
+              "stadium",
+              "whistle",
+              "gs_kick",
+              "gs_goal",
+              "kick1",
+              "goal1",
+              "kick2",
+              "goal2",
+              "ft_whistle",
+              "ripple",
+              "pop",
+              "wink",
+            ]) {
               st.fired.add(`${s.id}:${tag}`);
             }
           }
@@ -257,11 +276,24 @@ export default function CinematicDrawStage({
         if (plan) {
           for (const s of plan.introSkits) {
             const dur = Math.max(1, s.endMs - s.startMs);
-            if (s.type === "derby_dream") {
-              if (elapsedNowMs > s.startMs + dur * 0.08) st.fired.add(`${s.id}:whistle`);
-              if (elapsedNowMs > s.startMs + dur * 0.48) st.fired.add(`${s.id}:kick`);
-              if (elapsedNowMs > s.startMs + dur * 0.56) st.fired.add(`${s.id}:goal`);
-              if (elapsedNowMs > s.startMs + dur * 0.84) st.fired.add(`${s.id}:ripple`);
+            if (s.type === "kapsapp_shatter_sleep") {
+              if (elapsedNowMs > s.startMs + dur * 0.04) st.fired.add(`${s.id}:creak`);
+              if (elapsedNowMs > s.startMs + dur * 0.27) st.fired.add(`${s.id}:shatter`);
+              if (elapsedNowMs > s.startMs + dur * 0.44) st.fired.add(`${s.id}:yawn`);
+              if (elapsedNowMs > s.startMs + dur * 0.56) st.fired.add(`${s.id}:snore1`);
+              if (elapsedNowMs > s.startMs + dur * 0.69) st.fired.add(`${s.id}:snore2`);
+              if (elapsedNowMs > s.startMs + dur * 0.77) st.fired.add(`${s.id}:dream_enter`);
+            } else if (s.type === "derby_dream") {
+              if (elapsedNowMs > s.startMs + dur * 0.02) st.fired.add(`${s.id}:stadium`);
+              if (elapsedNowMs > s.startMs + dur * 0.09) st.fired.add(`${s.id}:whistle`);
+              if (elapsedNowMs > s.startMs + dur * 0.19) st.fired.add(`${s.id}:gs_kick`);
+              if (elapsedNowMs > s.startMs + dur * 0.22) st.fired.add(`${s.id}:gs_goal`);
+              if (elapsedNowMs > s.startMs + dur * 0.405) st.fired.add(`${s.id}:kick1`);
+              if (elapsedNowMs > s.startMs + dur * 0.43) st.fired.add(`${s.id}:goal1`);
+              if (elapsedNowMs > s.startMs + dur * 0.665) st.fired.add(`${s.id}:kick2`);
+              if (elapsedNowMs > s.startMs + dur * 0.69) st.fired.add(`${s.id}:goal2`);
+              if (elapsedNowMs > s.startMs + dur * 0.77) st.fired.add(`${s.id}:ft_whistle`);
+              if (elapsedNowMs > s.startMs + dur * 0.9) st.fired.add(`${s.id}:ripple`);
             } else if (s.type === "dream_wakeup") {
               if (elapsedNowMs > s.startMs + dur * 0.4) st.fired.add(`${s.id}:pop`);
               if (elapsedNowMs > s.startMs + dur * 0.84) st.fired.add(`${s.id}:wink`);
@@ -473,7 +505,8 @@ export default function CinematicDrawStage({
       let lowerThirdOpacity = 0.92;
       let tableGlitchX = 0;
 
-      let dreamMode: "hidden" | "dream" | "wakeup" = "hidden";
+      let dreamMode: "hidden" | "shatter_sleep" | "dream" | "wakeup" = "hidden";
+      let shatterU = 0;
       let dreamU = 0;
       let wakeupU = 0;
 
@@ -502,26 +535,87 @@ export default function CinematicDrawStage({
           const sDur = Math.max(1, skit.endMs - skit.startMs);
           const u = clamp((elapsedNowMs - skit.startMs) / sDur, 0, 1);
 
-          if (skit.type === "derby_dream") {
-            // ACT 1a: BEŞİKTAŞ vs. GALATASARAY 90+4' DERBY GOAL DREAM!
+          if (skit.type === "kapsapp_shatter_sleep") {
+            // ACT 1: KAPSAPP SCREEN SHATTER -> BIG-HEAD UĞUR SLEEP (Z Zzz ZzZ) -> SLOW WHITE FADE
+            dreamMode = "shatter_sleep";
+            shatterU = u;
+            smile = 0.28;
+            headNodExtraPx = 6;
+            leanRotDeg = -1.8;
+
+            if (u >= 0.04) {
+              fireOnce(`${skit.id}:creak`, () => live.onCinematicCue?.("screen_creak"));
+            }
+            if (u >= 0.27) {
+              fireOnce(`${skit.id}:shatter`, () => {
+                live.onCinematicCue?.("kapsapp_shatter");
+                st.shake = 1.1;
+              });
+            }
+            if (u >= 0.44) {
+              fireOnce(`${skit.id}:yawn`, () => live.onCinematicCue?.("yawn_sigh"));
+            }
+            if (u >= 0.56) {
+              fireOnce(`${skit.id}:snore1`, () => live.onCinematicCue?.("sleep_snore"));
+            }
+            if (u >= 0.69) {
+              fireOnce(`${skit.id}:snore2`, () => live.onCinematicCue?.("sleep_snore"));
+            }
+            if (u >= 0.77) {
+              fireOnce(`${skit.id}:dream_enter`, () => live.onCinematicCue?.("dream_enter"));
+            }
+          } else if (skit.type === "derby_dream") {
+            // ACT 2: EXTENDED BEŞİKTAŞ 2-1 COMEBACK DERBY DREAM!
             dreamMode = "dream";
             dreamU = u;
-            // Underneath, Uğur is peacefully daydreaming in the studio!
+            // Underneath, Uğur is peacefully dreaming in the studio!
             smile = 0.92;
             headTurnExtraDeg = Math.sin(tAmb * 1.4) * 4.5;
             headNodExtraPx = 5;
             leanRotDeg = -2.2;
 
-            if (u >= 0.03) {
+            if (u >= 0.02) {
+              fireOnce(`${skit.id}:stadium`, () => live.onCinematicCue?.("stadium_ambience"));
+            }
+            if (u >= 0.09) {
               fireOnce(`${skit.id}:whistle`, () => live.onCinematicCue?.("referee_whistle"));
             }
-            if (u >= 0.45) {
-              fireOnce(`${skit.id}:kick`, () => live.onCinematicCue?.("ball_kick"));
+            if (u >= 0.19) {
+              fireOnce(`${skit.id}:gs_kick`, () => live.onCinematicCue?.("ball_kick"));
             }
-            if (u >= 0.54) {
-              fireOnce(`${skit.id}:goal`, () => live.onCinematicCue?.("crowd_goal_roar"));
+            if (u >= 0.22) {
+              fireOnce(`${skit.id}:gs_goal`, () => {
+                live.onCinematicCue?.("net_swish");
+                live.onCinematicCue?.("crowd_groan");
+              });
             }
-            if (u >= 0.82) {
+            if (u >= 0.405) {
+              fireOnce(`${skit.id}:kick1`, () => live.onCinematicCue?.("ball_kick"));
+            }
+            if (u >= 0.43) {
+              fireOnce(`${skit.id}:goal1`, () => {
+                live.onCinematicCue?.("net_swish");
+                live.onCinematicCue?.("crowd_goal_roar");
+                live.onCinematicCue?.("firework_burst");
+              });
+            }
+            if (u >= 0.665) {
+              fireOnce(`${skit.id}:kick2`, () => live.onCinematicCue?.("ball_kick"));
+            }
+            if (u >= 0.69) {
+              fireOnce(`${skit.id}:goal2`, () => {
+                live.onCinematicCue?.("net_swish");
+                live.onCinematicCue?.("crowd_goal_roar");
+                live.onCinematicCue?.("firework_burst");
+              });
+            }
+            if (u >= 0.77) {
+              fireOnce(`${skit.id}:ft_whistle`, () => {
+                live.onCinematicCue?.("referee_whistle");
+                live.onCinematicCue?.("firework_burst");
+              });
+            }
+            if (u >= 0.9) {
               fireOnce(`${skit.id}:ripple`, () => live.onCinematicCue?.("dream_ripple"));
             }
           } else if (skit.type === "dream_wakeup") {
@@ -859,9 +953,10 @@ export default function CinematicDrawStage({
         }
       }
 
-      // --- 2. Render Derby Dream / Dream Wake-Up Overlay Canvas ---
+      // --- 2. Render Fullscreen Shatter-Sleep / Derby Dream / Wake-Up Cinema Canvas ---
       derbyDreamRef.current?.renderFrame({
         mode: dreamMode,
+        shatterU,
         dreamU,
         wakeupU,
         ambientTime: tAmb,
@@ -974,6 +1069,10 @@ export default function CinematicDrawStage({
   const showBroadcastCountdown = status === "drawing" && countdownSecondsLeft > 0;
   const remainingMs = Math.max(0, totalDurationMs - elapsedMs);
 
+  const isShatterSleepActive =
+    status === "drawing" &&
+    moment.stage === "intro_skit" &&
+    moment.introSkit?.type === "kapsapp_shatter_sleep";
   const isDerbyDreamActive =
     status === "drawing" && moment.stage === "intro_skit" && moment.introSkit?.type === "derby_dream";
   const isWakeupActive =
@@ -984,6 +1083,7 @@ export default function CinematicDrawStage({
     status === "drawing" &&
     Boolean(moment.headline) &&
     !showBroadcastCountdown &&
+    !isShatterSleepActive &&
     !isDerbyDreamActive;
   const isResumedBanner =
     status === "drawing" &&
@@ -1001,10 +1101,10 @@ export default function CinematicDrawStage({
       {/* Multi-canvas broadcast studio lighting, LED wall, crowd, falling snow & FX */}
       <BroadcastBackdropLayer ref={backdropRef} reducedMotion={reducedMotion} />
 
-      {/* Act 1: Fullscreen 60fps Beşiktaş vs. Galatasaray Derby Dream + Thought-Bubble Wake-Up */}
+      {/* Fullscreen Cinema Overlay: KapsApp Shatter -> Big-Head Sleep -> White Fade -> Derby Dream -> Wake-Up */}
       <DerbyDreamCanvas ref={derbyDreamRef} />
 
-      {/* Top Broadcast HUD Bar (stays above dream canvas so LIVE badge & clock remain crisp) */}
+      {/* Top Broadcast HUD Bar (stays crisp above studio) */}
       <div className="pointer-events-none relative z-[60] flex flex-wrap items-center justify-between gap-2 px-4 pt-3.5 sm:px-5 sm:pt-4">
         <div className="flex items-center gap-2.5">
           <span className="inline-flex items-center gap-2 rounded-[3px] bg-gradient-to-b from-[#e8323c] to-[#b0101c] px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.28em] text-white shadow-[0_6px_20px_rgba(200,20,32,0.45)]">
@@ -1015,7 +1115,11 @@ export default function CinematicDrawStage({
             className="text-xs sm:text-sm font-bold uppercase tracking-[0.22em] text-amber-100/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]"
             style={{ fontFamily: "'Barlow Condensed', var(--font-display), sans-serif" }}
           >
-            {isDerbyDreamActive ? "Uğur'un Derbi Rüyası" : "Yılbaşı Hediye Çekilişi 2026"}
+            {isShatterSleepActive
+              ? "KapsApp Ekranı Kırılıyor"
+              : isDerbyDreamActive
+              ? "Uğur'un Derbi Rüyası"
+              : "Yılbaşı Hediye Çekilişi 2026"}
           </span>
         </div>
 
@@ -1043,6 +1147,10 @@ export default function CinematicDrawStage({
           ) : isTableFrozen ? (
             <span className="font-mono text-xs font-extrabold tracking-wider text-cyan-200">
               ❄️ SİSTEM DONDU · UĞUR MÜDAHALE EDİYOR
+            </span>
+          ) : isShatterSleepActive ? (
+            <span className="font-mono text-xs font-bold tracking-wider text-amber-200 tabular-nums">
+              💥 KAPSAPP KIRILIYOR · KALAN ~{formatRemainingTime(remainingMs)}
             </span>
           ) : isDerbyDreamActive ? (
             <span className="font-mono text-xs font-bold tracking-wider text-amber-200 tabular-nums">

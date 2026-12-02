@@ -19,6 +19,8 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Square,
+  Timer,
   Trophy,
   UserCheck,
   Users,
@@ -29,6 +31,7 @@ import {
 } from "lucide-react";
 import Avatar from "./Avatar";
 import CinematicDrawStage from "./newYearDraw/CinematicDrawStage";
+import DrawCountdownBanner from "./newYearDraw/DrawCountdownBanner";
 import { useNewYearDrawAudio } from "../utils/useNewYearDrawAudio";
 import { getApiUrl, getAuthHeaders } from "../utils/api";
 import {
@@ -36,6 +39,7 @@ import {
   getRealCountdownSecondsLeft,
   getRevealedBoxCountAt,
   NewYearDrawAssignableUser,
+  NewYearDrawCountdownTest,
   NewYearDrawParticipantPublic,
   NewYearDrawPublicState,
   NewYearDrawResetEvent,
@@ -50,6 +54,7 @@ export interface NewYearDrawPanelProps {
   currentUsername: string;
   onBackToMain: () => void;
   isGlobalOverlay?: boolean;
+  initialCountdownTest?: NewYearDrawCountdownTest | null;
 }
 
 interface DemoSessionLocal {
@@ -80,6 +85,7 @@ export default function NewYearDrawPanel({
   socket,
   onBackToMain,
   isGlobalOverlay = false,
+  initialCountdownTest = null,
 }: NewYearDrawPanelProps) {
   const stageRootRef = useRef<HTMLDivElement | null>(null);
 
@@ -91,7 +97,11 @@ export default function NewYearDrawPanel({
   );
 
   // Clock offset to synchronize countdown & sequential reveal with server time
-  const [clockOffsetMs, setClockOffsetMs] = useState<number>(0);
+  const [clockOffsetMs, setClockOffsetMs] = useState<number>(() =>
+    initialCountdownTest && typeof initialCountdownTest.serverNowMs === "number"
+      ? initialCountdownTest.serverNowMs - Date.now()
+      : 0
+  );
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   // Fullscreen presentation mode
@@ -106,6 +116,12 @@ export default function NewYearDrawPanel({
   // Demo mode (Emirgan exclusive — never touches official DB or broadcasts)
   const [demoSession, setDemoSession] = useState<DemoSessionLocal | null>(null);
   const [startingDemo, setStartingDemo] = useState<boolean>(false);
+
+  // Global Countdown Finish Rehearsal (Emirgan triggered -> broadcasts to ALL connected users, reverts on finish)
+  const [countdownTest, setCountdownTest] = useState<NewYearDrawCountdownTest | null>(
+    initialCountdownTest
+  );
+  const [countdownTestBusy, setCountdownTestBusy] = useState<boolean>(false);
 
   // Private reveal modal state (cleared immediately on close)
   const [revealResult, setRevealResult] = useState<NewYearDrawRevealResult | null>(null);
@@ -141,6 +157,7 @@ export default function NewYearDrawPanel({
       setDrawState(typed);
       setClockOffsetMs(typed.serverNowMs - Date.now());
       setNowMs(Date.now());
+      setCountdownTest(typed.countdownTest ?? null);
       setErrorMessage(null);
     } catch {
       setErrorMessage("Sunucuya bağlanılamadı. Bağlantınızı kontrol edip yeniden deneyin.");
@@ -233,12 +250,32 @@ export default function NewYearDrawPanel({
       }
     };
 
+    const handleCountdownTestStarted = (payload: NewYearDrawCountdownTest) => {
+      if (payload && typeof payload.targetMs === "number") {
+        setDemoSession(null);
+        setCountdownTest(payload);
+        if (typeof payload.serverNowMs === "number") {
+          setClockOffsetMs(payload.serverNowMs - Date.now());
+        }
+        setNowMs(Date.now());
+      }
+    };
+
+    const handleCountdownTestEnded = () => {
+      setCountdownTest(null);
+      if (isGlobalOverlay && drawState?.status !== "drawing") {
+        onBackToMain();
+      }
+    };
+
     socket.on("connect", handleConnect);
     socket.on("disconnect", handleDisconnect);
     socket.on("new_year_draw:started", handleDrawStarted);
     socket.on("new_year_draw:completed", handleDrawCompleted);
     socket.on("new_year_draw:reset", handleDrawReset);
     socket.on("new_year_draw:assignments_updated", handleAssignmentsUpdated);
+    socket.on("new_year_draw:countdown_test_started", handleCountdownTestStarted);
+    socket.on("new_year_draw:countdown_test_ended", handleCountdownTestEnded);
 
     return () => {
       socket.off("connect", handleConnect);
@@ -247,8 +284,10 @@ export default function NewYearDrawPanel({
       socket.off("new_year_draw:completed", handleDrawCompleted);
       socket.off("new_year_draw:reset", handleDrawReset);
       socket.off("new_year_draw:assignments_updated", handleAssignmentsUpdated);
+      socket.off("new_year_draw:countdown_test_started", handleCountdownTestStarted);
+      socket.off("new_year_draw:countdown_test_ended", handleCountdownTestEnded);
     };
-  }, [socket, fetchOfficialState, fetchAssignableUsers, isManageOpen]);
+  }, [socket, fetchOfficialState, fetchAssignableUsers, isManageOpen, isGlobalOverlay, drawState?.status, onBackToMain]);
 
   // Resync when browser tab becomes visible again (e.g., mobile wake / refresh recovery)
   useEffect(() => {
@@ -307,9 +346,44 @@ export default function NewYearDrawPanel({
     }
   }, [isFullscreen]);
 
-  // Determine active ceremony timeline (Demo vs Official)
+  // Determine active ceremony timeline (Private Demo vs Global Countdown Test vs Official)
+  const serverNowEstimate = nowMs + clockOffsetMs;
+  const activeGlobalTest =
+    !isDemoMode &&
+    drawState?.status !== "drawing" &&
+    countdownTest &&
+    serverNowEstimate < countdownTest.endsAtMs
+      ? countdownTest
+      : null;
+  const isGlobalTestShowActive = Boolean(
+    activeGlobalTest && serverNowEstimate >= activeGlobalTest.targetMs
+  );
+  const isAnyDemoPresentation = isDemoMode || isGlobalTestShowActive;
+
+  // Auto-revert global countdown test to normal 3 Aralık 10:46 countdown when animation finishes
+  useEffect(() => {
+    if (!countdownTest) return;
+    const remaining = countdownTest.endsAtMs - (Date.now() + clockOffsetMs);
+    if (remaining <= 0) {
+      setCountdownTest(null);
+      if (isGlobalOverlay && drawState?.status !== "drawing") {
+        onBackToMain();
+      }
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setCountdownTest(null);
+      if (isGlobalOverlay && drawState?.status !== "drawing") {
+        onBackToMain();
+      }
+    }, remaining + 120);
+    return () => window.clearTimeout(timer);
+  }, [countdownTest, clockOffsetMs, isGlobalOverlay, drawState?.status, onBackToMain]);
+
   const activeTiming = isDemoMode
     ? demoSession.timing
+    : activeGlobalTest
+    ? activeGlobalTest.timing
     : drawState?.timing ?? {
         countdownMs: 3000,
         stepIntervalMs: 360,
@@ -318,6 +392,8 @@ export default function NewYearDrawPanel({
 
   const activeStartedAtMs = isDemoMode
     ? demoSession.startedAtMs
+    : isGlobalTestShowActive && activeGlobalTest
+    ? activeGlobalTest.targetMs
     : drawState?.startedAtMs ?? null;
 
   const activeOffsetMs = isDemoMode
@@ -329,6 +405,12 @@ export default function NewYearDrawPanel({
       const elapsed = nowMs - demoSession.startedAtMs;
       return elapsed >= demoSession.timing.totalDurationMs ? "completed" : "drawing";
     }
+    if (activeGlobalTest) {
+      const serverNow = nowMs + clockOffsetMs;
+      if (serverNow < activeGlobalTest.targetMs) return "waiting";
+      const elapsed = serverNow - activeGlobalTest.targetMs;
+      return elapsed >= activeGlobalTest.timing.totalDurationMs ? "completed" : "drawing";
+    }
     if (!drawState) return "waiting";
     if (drawState.status === "waiting") return "waiting";
     if (drawState.status === "completed") return "completed";
@@ -337,10 +419,10 @@ export default function NewYearDrawPanel({
       if (elapsed >= drawState.timing.totalDurationMs) return "completed";
     }
     return "drawing";
-  }, [isDemoMode, demoSession, drawState, nowMs, clockOffsetMs]);
+  }, [isDemoMode, demoSession, activeGlobalTest, drawState, nowMs, clockOffsetMs]);
 
-  // Lightweight 10fps HUD clock while drawing (CinematicDrawStage runs its own zero-re-render 60fps loop!)
-  const isAnimating = effectiveStatus === "drawing";
+  // Lightweight 10fps HUD clock while drawing or counting down during global test
+  const isAnimating = effectiveStatus === "drawing" || activeGlobalTest !== null;
   useEffect(() => {
     if (!isAnimating) return;
     setNowMs(Date.now());
@@ -355,6 +437,7 @@ export default function NewYearDrawPanel({
   useEffect(() => {
     if (
       !isDemoMode &&
+      !activeGlobalTest &&
       drawState?.status === "drawing" &&
       effectiveStatus === "completed" &&
       !officialFinishedSyncRef.current
@@ -365,7 +448,7 @@ export default function NewYearDrawPanel({
     if (drawState?.status !== "drawing") {
       officialFinishedSyncRef.current = false;
     }
-  }, [isDemoMode, drawState?.status, effectiveStatus, fetchOfficialState]);
+  }, [isDemoMode, activeGlobalTest, drawState?.status, effectiveStatus, fetchOfficialState]);
 
   const elapsedMs = useMemo(() => {
     if (activeStartedAtMs === null) return 0;
@@ -377,6 +460,8 @@ export default function NewYearDrawPanel({
 
   const activeShowPlan: NewYearDrawShowPlan | null = isDemoMode
     ? demoSession.showPlan ?? null
+    : isGlobalTestShowActive && activeGlobalTest
+    ? activeGlobalTest.showPlan
     : drawState?.showPlan ?? null;
 
   const countdownSecondsLeft = useMemo(
@@ -409,9 +494,20 @@ export default function NewYearDrawPanel({
           isCurrentUser: false,
         }));
     }
+    if (isGlobalTestShowActive && activeGlobalTest) {
+      return [...activeGlobalTest.participants]
+        .sort((a, b) => a.displayOrder - b.displayOrder)
+        .map((p) => ({
+          id: p.id,
+          fullName: p.fullName,
+          displayOrder: p.displayOrder,
+          isAssigned: true,
+          isCurrentUser: false,
+        }));
+    }
     if (!drawState) return [];
     return [...drawState.participants].sort((a, b) => a.displayOrder - b.displayOrder);
-  }, [isDemoMode, demoSession, drawState]);
+  }, [isDemoMode, demoSession, isGlobalTestShowActive, activeGlobalTest, drawState]);
 
   // Number of concealed boxes revealed sequentially left-to-right, top-to-bottom (independent of pairings!)
   const revealedBoxCount = useMemo(
@@ -438,6 +534,8 @@ export default function NewYearDrawPanel({
 
   const ceremonyKey = isDemoMode
     ? demoSession.sessionId
+    : isGlobalTestShowActive && activeGlobalTest
+    ? `cdtest:${activeGlobalTest.testId}`
     : activeStartedAtMs === null
     ? null
     : `official:${activeStartedAtMs}`;
@@ -452,6 +550,7 @@ export default function NewYearDrawPanel({
 
   // Actions
   const handleStartOfficialDraw = async () => {
+    void drawAudio.unlockSilent();
     setStartingOfficial(true);
     setErrorMessage(null);
     try {
@@ -520,6 +619,7 @@ export default function NewYearDrawPanel({
   };
 
   const handleStartDemoDraw = async () => {
+    void drawAudio.unlockSilent();
     setStartingDemo(true);
     setErrorMessage(null);
     setRevealResult(null);
@@ -570,6 +670,54 @@ export default function NewYearDrawPanel({
       // Safe to ignore reset network failure; demo is strictly ephemeral
     }
     fetchOfficialState(false);
+  };
+
+  const handleStartGlobalCountdownTest = async () => {
+    void drawAudio.unlockSilent();
+    setCountdownTestBusy(true);
+    setErrorMessage(null);
+    setRevealResult(null);
+    try {
+      const res = await fetch(getApiUrl("/api/new-year-draw/countdown-test/start"), {
+        method: "POST",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ leadSeconds: 10 }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMessage(data?.error || "Sayaç bitiş denemesi başlatılamadı.");
+        return;
+      }
+      setDemoSession(null);
+      setIsManageOpen(false);
+      if (data?.countdownTest) {
+        setCountdownTest(data.countdownTest as NewYearDrawCountdownTest);
+        if (typeof data.countdownTest.serverNowMs === "number") {
+          setClockOffsetMs(data.countdownTest.serverNowMs - Date.now());
+        }
+        setNowMs(Date.now());
+      }
+    } catch {
+      setErrorMessage("Sayaç denemesi başlatılırken bağlantı hatası oluştu.");
+    } finally {
+      setCountdownTestBusy(false);
+    }
+  };
+
+  const handleStopGlobalCountdownTest = async () => {
+    setCountdownTestBusy(true);
+    setErrorMessage(null);
+    try {
+      await fetch(getApiUrl("/api/new-year-draw/countdown-test/stop"), {
+        method: "POST",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+      });
+      setCountdownTest(null);
+    } catch {
+      setErrorMessage("Sayaç denemesi durdurulurken hata oluştu.");
+    } finally {
+      setCountdownTestBusy(false);
+    }
   };
 
   const handleRevealBox = async (participantId: number) => {
@@ -828,6 +976,29 @@ export default function NewYearDrawPanel({
               </button>
             )}
 
+            {canRunDemo && !isDemoMode && drawState?.status !== "drawing" && (
+              <button
+                type="button"
+                onClick={activeGlobalTest ? handleStopGlobalCountdownTest : handleStartGlobalCountdownTest}
+                disabled={countdownTestBusy}
+                title="Herkesin ekranında sayacı 10 saniyede bitirip tüm animasyonu canlı oynatır, animasyon bitince sayaç 3 Aralık 10:46'ya geri döner"
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-bold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap ${
+                  activeGlobalTest
+                    ? "border-rose-400/55 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30"
+                    : "border-amber-300/45 bg-amber-400/12 text-amber-200 hover:border-amber-300/75 hover:bg-amber-400/20"
+                }`}
+              >
+                {countdownTestBusy ? (
+                  <Loader2 size={15} className="animate-spin shrink-0" />
+                ) : activeGlobalTest ? (
+                  <Square size={14} className="shrink-0" />
+                ) : (
+                  <Timer size={15} className="shrink-0" />
+                )}
+                <span>{activeGlobalTest ? "Sayaç Denemesini Durdur" : "Sayacı Deneme Bitir (Herkese)"}</span>
+              </button>
+            )}
+
             {canRunDemo && !isDemoMode && (
               <button
                 type="button"
@@ -1023,6 +1194,17 @@ export default function NewYearDrawPanel({
             </button>
           )}
         </section>
+
+        {/* Live Scheduled Countdown to 3 Aralık 2026 · 10:46 (TR) + Final-60s Uğur Creep-Out (or Emirgan Global Test) */}
+        {!isDemoMode && effectiveStatus === "waiting" && (
+          <DrawCountdownBanner
+            clockOffsetMs={clockOffsetMs}
+            variant="stage"
+            targetMs={activeGlobalTest ? activeGlobalTest.targetMs : undefined}
+            creepWindowMs={activeGlobalTest ? activeGlobalTest.leadMs : undefined}
+            isTestMode={Boolean(activeGlobalTest)}
+          />
+        )}
 
         {/* EMIRGAN PARTICIPANT MANAGEMENT PANEL */}
         {canManage && isManageOpen && !isDemoMode && drawState && (
@@ -1292,7 +1474,7 @@ export default function NewYearDrawPanel({
             countdownSecondsLeft={countdownSecondsLeft}
             revealedBoxCount={revealedBoxCount}
             totalParticipants={visibleParticipants.length}
-            isDemoMode={isDemoMode}
+            isDemoMode={isAnyDemoPresentation}
             showPlan={activeShowPlan}
             onCinematicCue={drawAudio.playFx}
           >
@@ -1304,9 +1486,10 @@ export default function NewYearDrawPanel({
               {visibleParticipants.map((participant, index) => {
                 const isBoxPlaced = index < revealedBoxCount;
                 const isJustPlaced = index === activePulseIndex;
-                const isMyOfficialCard = !isDemoMode && participant.isCurrentUser;
+                const isMyOfficialCard = !isAnyDemoPresentation && participant.isCurrentUser;
                 const canClickToReveal =
                   effectiveStatus === "completed" &&
+                  !isGlobalTestShowActive &&
                   (isDemoMode || isMyOfficialCard);
                 const isRevealingThis = revealingParticipantId === participant.id;
 

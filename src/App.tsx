@@ -8,6 +8,8 @@ import { dismissDeviceNotification, hasDevicePush, NotificationPermissionPrompt,
 import { AI_CHECKER_RESULT_NOTIFICATION } from "./utils/aiDetectorAssessment";
 import { useChatViewport } from "./utils/chatViewport";
 import { IncomingActivityInvites } from "./components/ActivityInvites";
+import DrawCountdownBanner from "./components/newYearDraw/DrawCountdownBanner";
+import type { NewYearDrawCountdownTest } from "./shared/newYearDraw";
 import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import { io, Socket } from "socket.io-client";
@@ -153,7 +155,11 @@ export default function App() {
   const [hasOpenedAiChecker, setHasOpenedAiChecker] = useState(false);
   const [hasOpenedKapsAi, setHasOpenedKapsAi] = useState(false);
   const [liveDrawTakeover, setLiveDrawTakeover] = useState<{ startedAtMs: number } | null>(null);
+  const [globalCountdownTest, setGlobalCountdownTest] = useState<NewYearDrawCountdownTest | null>(null);
+  const [globalCountdownOffsetMs, setGlobalCountdownOffsetMs] = useState<number>(0);
+  const [globalCountdownNowMs, setGlobalCountdownNowMs] = useState<number>(() => Date.now());
   const dismissedDrawStartedAtRef = useRef<number | null>(null);
+  const dismissedCountdownTestIdRef = useRef<string | null>(null);
 
   useEffect(clearLegacyAiCheckerData, []);
 
@@ -162,6 +168,20 @@ export default function App() {
     if (activeTab === "kapsapp-ai") setHasOpenedKapsAi(true);
     if (activeTab === "new-year-draw") setLiveDrawTakeover(null);
   }, [activeTab]);
+
+  // Tick while a global Emirgan countdown finish test is active so every page transitions at exact 00:00 and reverts at endsAtMs
+  useEffect(() => {
+    if (!globalCountdownTest) return;
+    setGlobalCountdownNowMs(Date.now());
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setGlobalCountdownNowMs(now);
+      if (now + globalCountdownOffsetMs >= globalCountdownTest.endsAtMs) {
+        setGlobalCountdownTest(null);
+      }
+    }, 120);
+    return () => window.clearInterval(id);
+  }, [globalCountdownTest, globalCountdownOffsetMs]);
   const [activeSubject, setActiveSubject] = useState<string | null>(initialResolved.subject || null);
   const [viewingUserId, setViewingUserId] = useState<number>(initialResolved.userId || currentUserId);
   const [targetChatUserId, setTargetChatUserId] = useState<number | null>(null);
@@ -748,6 +768,18 @@ export default function App() {
               ) {
                 setLiveDrawTakeover({ startedAtMs: data.startedAtMs });
               }
+              if (
+                data?.countdownTest &&
+                typeof data.countdownTest.targetMs === "number" &&
+                dismissedCountdownTestIdRef.current !== data.countdownTest.testId
+              ) {
+                setGlobalCountdownTest(data.countdownTest as NewYearDrawCountdownTest);
+                if (typeof data.countdownTest.serverNowMs === "number") {
+                  setGlobalCountdownOffsetMs(data.countdownTest.serverNowMs - Date.now());
+                }
+              } else {
+                setGlobalCountdownTest(null);
+              }
             })
             .catch(() => {});
         }
@@ -759,14 +791,32 @@ export default function App() {
         if (isDemoSession) return;
         const startedAtMs = Number(payload?.startedAtMs || Date.now());
         dismissedDrawStartedAtRef.current = null;
+        setGlobalCountdownTest(null);
         if (activeTabRef.current !== "new-year-draw") {
           setLiveDrawTakeover({ startedAtMs });
         }
       });
 
+      newSocket.on("new_year_draw:countdown_test_started", (payload: NewYearDrawCountdownTest) => {
+        if (isDemoSession) return;
+        if (payload && typeof payload.targetMs === "number") {
+          dismissedCountdownTestIdRef.current = null;
+          setGlobalCountdownTest(payload);
+          if (typeof payload.serverNowMs === "number") {
+            setGlobalCountdownOffsetMs(payload.serverNowMs - Date.now());
+          }
+          setGlobalCountdownNowMs(Date.now());
+        }
+      });
+
+      newSocket.on("new_year_draw:countdown_test_ended", () => {
+        setGlobalCountdownTest(null);
+      });
+
       newSocket.on("new_year_draw:reset", () => {
         dismissedDrawStartedAtRef.current = null;
         setLiveDrawTakeover(null);
+        setGlobalCountdownTest(null);
         setToasts((prev) => prev.filter((t) => t.type !== "new_year_draw_result"));
         newSocket.emit("get_notifications", (notifs: any[]) => {
           if (Array.isArray(notifs)) {
@@ -2129,19 +2179,59 @@ export default function App() {
           />
         )}
 
-        {/* Global Cross-Page Live Draw Takeover Overlay */}
-        {liveDrawTakeover !== null && activeTab !== 'new-year-draw' && (
-          <NewYearDrawPanel
-            socket={socket}
-            currentUserId={currentUserId}
-            currentUsername={username}
-            isGlobalOverlay
-            onBackToMain={() => {
-              dismissedDrawStartedAtRef.current = liveDrawTakeover.startedAtMs;
-              setLiveDrawTakeover(null);
-            }}
-          />
-        )}
+        {/* Global Cross-Page Live Draw Takeover Overlay (Official Draw OR Emirgan's Global Countdown Finish Test) */}
+        {(() => {
+          const testServerNow = globalCountdownNowMs + globalCountdownOffsetMs;
+          const isTestLeadActive =
+            globalCountdownTest !== null &&
+            testServerNow < globalCountdownTest.targetMs &&
+            dismissedCountdownTestIdRef.current !== globalCountdownTest.testId;
+          const isTestShowActive =
+            globalCountdownTest !== null &&
+            testServerNow >= globalCountdownTest.targetMs &&
+            testServerNow < globalCountdownTest.endsAtMs &&
+            dismissedCountdownTestIdRef.current !== globalCountdownTest.testId;
+
+          return (
+            <>
+              {/* On non-home, non-draw pages, show live countdown creep-out during the final 10s test lead-in */}
+              {isTestLeadActive &&
+                activeTab !== "dashboard" &&
+                activeTab !== "new-year-draw" &&
+                liveDrawTakeover === null && (
+                  <div className="fixed inset-x-3 bottom-4 z-[9970] mx-auto max-w-xl shadow-2xl">
+                    <DrawCountdownBanner
+                      clockOffsetMs={globalCountdownOffsetMs}
+                      variant="home"
+                      targetMs={globalCountdownTest.targetMs}
+                      creepWindowMs={globalCountdownTest.leadMs}
+                      isTestMode
+                    />
+                  </div>
+                )}
+
+              {(liveDrawTakeover !== null || isTestShowActive) && activeTab !== "new-year-draw" && (
+                <NewYearDrawPanel
+                  socket={socket}
+                  currentUserId={currentUserId}
+                  currentUsername={username}
+                  isGlobalOverlay
+                  initialCountdownTest={isTestShowActive ? globalCountdownTest : null}
+                  onBackToMain={() => {
+                    if (liveDrawTakeover) {
+                      dismissedDrawStartedAtRef.current = liveDrawTakeover.startedAtMs;
+                      setLiveDrawTakeover(null);
+                    }
+                    if (globalCountdownTest) {
+                      dismissedCountdownTestIdRef.current = globalCountdownTest.testId;
+                      setGlobalCountdownTest(null);
+                    }
+                  }}
+                />
+              )}
+            </>
+          );
+        })()}
 
         {/* Ayvalık CAS 2026 Panel Tab (Arşivlendi) */}
         {activeTab === 'ayvalik-cas' && (

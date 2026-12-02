@@ -10,7 +10,9 @@ import { io as createSocketClient, Socket as ClientSocket } from "socket.io-clie
 import { createClient, Client } from "@libsql/client";
 import { getAuthHeaders } from "../src/utils/api";
 import {
+  DRAW_SCHEDULED_TARGET_ISO,
   generateNewYearDrawShowPlan,
+  getDrawCountdownParts,
   MAX_OFFICIAL_DRAW_DURATION_MS,
   NEW_YEAR_DRAW_KEY,
   NEW_YEAR_DRAW_PARTICIPANTS,
@@ -925,24 +927,24 @@ test("100% fair uniform matching: every participant can match every other partic
   }
 });
 
-test("Crafted Master Sequence showPlan starts with derby dream + wakeup, never repeats animations, includes freeze & whack, and finishes briskly under 4 minutes", () => {
+test("Crafted Master Sequence showPlan starts with kapsapp shatter-sleep -> extended derby dream -> wakeup, never repeats animations, includes freeze & whack, and finishes under 4 minutes", () => {
   const officialPlan = generateNewYearDrawShowPlan(24, "official");
   const demoPlan = generateNewYearDrawShowPlan(24, "demo");
 
   for (const plan of [officialPlan, demoPlan]) {
     assert.equal(plan.boxSealTimesMs.length, 24);
     assert.ok(
-      plan.introDurationMs >= 15_000 && plan.introDurationMs <= 30_000,
-      `Derby dream + wake-up intro should be crisp (~19-24s), got ${plan.introDurationMs}ms`
+      plan.introDurationMs >= 45_000 && plan.introDurationMs <= 65_000,
+      `Shatter-sleep + extended 2-1 derby dream + wake-up intro should be ~50-60s, got ${plan.introDurationMs}ms`
     );
     assert.ok(
-      plan.totalDurationMs <= 120_000 && plan.totalDurationMs <= MAX_OFFICIAL_DRAW_DURATION_MS,
-      `Crafted ceremony must stay brisk (< 2 min) and strictly under 4 min, got ${plan.totalDurationMs}ms`
+      plan.totalDurationMs <= 160_000 && plan.totalDurationMs <= MAX_OFFICIAL_DRAW_DURATION_MS,
+      `Crafted ceremony must stay crisp and strictly under 4 min, got ${plan.totalDurationMs}ms`
     );
 
     // Exact deterministic crafted opening sequence (ZERO random skit roulette, ZERO repeats!)
     const introTypes = plan.introSkits.map((s) => s.type);
-    assert.deepEqual(introTypes, ["derby_dream", "dream_wakeup"]);
+    assert.deepEqual(introTypes, ["kapsapp_shatter_sleep", "derby_dream", "dream_wakeup"]);
     assert.equal(new Set(introTypes).size, introTypes.length);
 
     // Crafted cohesive mid-draw highlights (ZERO repeats!)
@@ -969,6 +971,133 @@ test("Crafted Master Sequence showPlan starts with derby dream + wakeup, never r
     const raw = JSON.stringify(plan).toLowerCase();
     assert.equal(raw.includes("partner"), false);
     assert.equal(raw.includes("recipient"), false);
+  }
+});
+
+test("Scheduled Dec 3 2026 10:46 TR countdown computes remaining time and final-60s Uğur creep progress", () => {
+  assert.equal(DRAW_SCHEDULED_TARGET_ISO, "2026-12-03T10:46:00+03:00");
+
+  // 2 hours before target -> not in final minute
+  const before = getDrawCountdownParts(Date.parse("2026-12-03T08:46:00+03:00"));
+  assert.equal(before.isReached, false);
+  assert.equal(before.inFinalMinute, false);
+  assert.equal(before.creepProgress, 0);
+  assert.equal(before.hours, 2);
+  assert.equal(before.minutes, 0);
+
+  // 30 seconds before target (10:45:30 TR) -> halfway through final-60s Uğur creep-out
+  const midCreep = getDrawCountdownParts(Date.parse("2026-12-03T10:45:30+03:00"));
+  assert.equal(midCreep.isReached, false);
+  assert.equal(midCreep.inFinalMinute, true);
+  assert.ok(Math.abs(midCreep.creepProgress - 0.5) < 0.001);
+  assert.equal(midCreep.seconds, 30);
+
+  // Exact target 10:46:00 TR -> reached!
+  const reached = getDrawCountdownParts(Date.parse("2026-12-03T10:46:00+03:00"));
+  assert.equal(reached.isReached, true);
+  assert.equal(reached.totalMs, 0);
+  assert.equal(reached.creepProgress, 1);
+});
+
+test("Emirgan-only global countdown finish test broadcasts to all users, leaves official DB untouched, and cleanly reverts", async () => {
+  const h = await createTestHarness();
+  let socketUgur: ClientSocket | null = null;
+  let socketRegular: ClientSocket | null = null;
+  try {
+    // Non-emirgan users (including ugur) cannot trigger or stop the countdown test
+    for (const user of [h.ugur, h.regularUsers[0]]) {
+      const deniedStart = await apiFetch(
+        h.baseUrl,
+        "/api/new-year-draw/countdown-test/start",
+        user.token,
+        { method: "POST", body: JSON.stringify({ leadSeconds: 6 }) }
+      );
+      assert.equal(deniedStart.status, 403);
+
+      const deniedStop = await apiFetch(
+        h.baseUrl,
+        "/api/new-year-draw/countdown-test/stop",
+        user.token,
+        { method: "POST" }
+      );
+      assert.equal(deniedStop.status, 403);
+    }
+
+    socketUgur = createSocketClient(h.baseUrl, { transports: ["websocket"], auth: { token: h.ugur.token } });
+    socketRegular = createSocketClient(h.baseUrl, {
+      transports: ["websocket"],
+      auth: { token: h.regularUsers[0].token },
+    });
+    await Promise.all([
+      new Promise<void>((r) => socketUgur!.on("connect", () => r())),
+      new Promise<void>((r) => socketRegular!.on("connect", () => r())),
+    ]);
+
+    const startedUgur = new Promise<any>((r) =>
+      socketUgur!.once("new_year_draw:countdown_test_started", r)
+    );
+    const startedRegular = new Promise<any>((r) =>
+      socketRegular!.once("new_year_draw:countdown_test_started", r)
+    );
+
+    const startRes = await apiFetch(
+      h.baseUrl,
+      "/api/new-year-draw/countdown-test/start",
+      h.emirgan.token,
+      { method: "POST", body: JSON.stringify({ leadSeconds: 8 }) }
+    );
+    assert.equal(startRes.status, 200);
+    assert.equal(startRes.json.ok, true);
+    assert.equal(startRes.json.countdownTest.leadMs, 8000);
+
+    // Every connected user receives the exact same countdown test payload with ZERO pairing leaks
+    const [evtU, evtR] = await Promise.all([startedUgur, startedRegular]);
+    assert.equal(evtU.testId, startRes.json.countdownTest.testId);
+    assert.equal(evtR.testId, startRes.json.countdownTest.testId);
+    assert.equal(JSON.stringify(evtR).toLowerCase().includes("partner"), false);
+    assert.equal(JSON.stringify(evtR).toLowerCase().includes("recipient"), false);
+
+    // Public state exposes active countdownTest while keeping official status strictly 'waiting'
+    const stateWhileActive = await apiFetch(
+      h.baseUrl,
+      "/api/new-year-draw/state",
+      h.regularUsers[0].token
+    );
+    assert.equal(stateWhileActive.status, 200);
+    assert.equal(stateWhileActive.json.status, "waiting");
+    assert.equal(stateWhileActive.json.countdownTest.testId, evtR.testId);
+
+    // Official DB tables completely untouched
+    const pairCount = await h.client.execute(`SELECT COUNT(*) AS c FROM new_year_draw_recipients`);
+    assert.equal(Number(pairCount.rows[0].c), 0);
+
+    // Stopping reverts countdownTest to null and notifies all clients
+    const endedRegular = new Promise<any>((r) =>
+      socketRegular!.once("new_year_draw:countdown_test_ended", r)
+    );
+    const stopRes = await apiFetch(
+      h.baseUrl,
+      "/api/new-year-draw/countdown-test/stop",
+      h.emirgan.token,
+      { method: "POST" }
+    );
+    assert.equal(stopRes.status, 200);
+    const endEvt = await endedRegular;
+    assert.equal(endEvt.testId, evtR.testId);
+
+    const stateAfterStop = await apiFetch(
+      h.baseUrl,
+      "/api/new-year-draw/state",
+      h.regularUsers[0].token
+    );
+    assert.equal(stateAfterStop.status, 200);
+    assert.equal(stateAfterStop.json.countdownTest, null);
+    assert.equal(stateAfterStop.json.status, "waiting");
+  } finally {
+    if (socketUgur) socketUgur.disconnect();
+    if (socketRegular) socketRegular.disconnect();
+    await h.close();
+    fs.rmSync(h.tempDir, { recursive: true, force: true });
   }
 });
 

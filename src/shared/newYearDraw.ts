@@ -6,9 +6,14 @@ export type {
   MidDrawEventSegment,
   NewYearDrawShowPlan,
   ActiveShowMoment,
+  DrawCountdownParts,
 } from "./newYearDrawShow";
 export {
   MAX_OFFICIAL_DRAW_DURATION_MS,
+  DRAW_SCHEDULED_TARGET_ISO,
+  DRAW_SCHEDULED_TARGET_MS,
+  DRAW_PRE_CREEP_WINDOW_MS,
+  getDrawCountdownParts,
   generateNewYearDrawShowPlan,
   getRevealedBoxCountAt,
   getRealCountdownSecondsLeft,
@@ -92,6 +97,27 @@ export interface NewYearDrawViewerInfo {
   hasRevealed: boolean;
 }
 
+export interface NewYearDrawCountdownTest {
+  testId: string;
+  startedByUsername: string;
+  countdownStartedAtMs: number;
+  leadMs: number;
+  targetMs: number;
+  endsAtMs: number;
+  serverNowMs: number;
+  timing: {
+    countdownMs: number;
+    stepIntervalMs: number;
+    totalDurationMs: number;
+  };
+  showPlan: NewYearDrawShowPlan;
+  participants: Array<{
+    id: number;
+    fullName: string;
+    displayOrder: number;
+  }>;
+}
+
 export interface NewYearDrawPublicState {
   drawKey: string;
   status: NewYearDrawStatus;
@@ -110,6 +136,7 @@ export interface NewYearDrawPublicState {
     totalDurationMs: number;
   };
   showPlan?: NewYearDrawShowPlan | null;
+  countdownTest?: NewYearDrawCountdownTest | null;
   participants: NewYearDrawParticipantPublic[];
   managementParticipants?: NewYearDrawParticipantPublic[];
   viewer: NewYearDrawViewerInfo;

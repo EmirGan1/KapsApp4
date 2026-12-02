@@ -1,9 +1,62 @@
-export type IntroSkitType = "derby_dream" | "dream_wakeup";
+export type IntroSkitType =
+  | "kapsapp_shatter_sleep"
+  | "derby_dream"
+  | "dream_wakeup";
 
 export type MidDrawEventType =
   | "freeze_whack"
   | "turbo_rush"
   | "final_three_drama";
+
+/** Exact scheduled ceremony date & time: 3 Aralık 2026 · 10:46:00 Türkiye Saati (UTC+3) */
+export const DRAW_SCHEDULED_TARGET_ISO = "2026-12-03T10:46:00+03:00" as const;
+export const DRAW_SCHEDULED_TARGET_MS = Date.parse(DRAW_SCHEDULED_TARGET_ISO);
+/** 1 minute before scheduled time (10:45:00 -> 10:46:00): Uğur creeps out from under the countdown */
+export const DRAW_PRE_CREEP_WINDOW_MS = 60_000;
+
+export interface DrawCountdownParts {
+  totalMs: number;
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+  isReached: boolean;
+  /** True during the final 60 seconds (10:45:00 .. 10:46:00) */
+  inFinalMinute: boolean;
+  /** 0..1 climb-out progress during the final 60 seconds */
+  creepProgress: number;
+}
+
+export function getDrawCountdownParts(
+  nowMs: number,
+  targetMs: number = DRAW_SCHEDULED_TARGET_MS,
+  creepWindowMs: number = DRAW_PRE_CREEP_WINDOW_MS
+): DrawCountdownParts {
+  const safeWindow = Math.max(1000, creepWindowMs);
+  const totalMs = Math.max(0, targetMs - nowMs);
+  const totalSec = Math.ceil(totalMs / 1000);
+  const days = Math.floor(totalSec / 86_400);
+  const hours = Math.floor((totalSec % 86_400) / 3_600);
+  const minutes = Math.floor((totalSec % 3_600) / 60);
+  const seconds = totalSec % 60;
+  const isReached = totalMs <= 0;
+  const inFinalMinute = totalMs > 0 && totalMs <= safeWindow;
+  const creepProgress = isReached
+    ? 1
+    : inFinalMinute
+    ? Math.max(0, Math.min(1, 1 - totalMs / safeWindow))
+    : 0;
+  return {
+    totalMs,
+    days,
+    hours,
+    minutes,
+    seconds,
+    isReached,
+    inFinalMinute,
+    creepProgress,
+  };
+}
 
 export interface ShowSkitSegment {
   id: string;
@@ -13,7 +66,7 @@ export interface ShowSkitSegment {
   headline: string;
   subline: string;
   variant: number;
-  /** Key climax timestamp (ms) — e.g. the exact goal strike or wake-up bubble pop */
+  /** Key climax timestamp (ms) — e.g. shatter impact, goal strike, or wake-up bubble pop */
   impactMs?: number;
 }
 
@@ -35,7 +88,7 @@ export interface NewYearDrawShowPlan {
   version: 1;
   seed: number;
   mode: "official" | "demo";
-  /** Duration of the crafted opening sequence (Derby Dream + Wake-Up) before real 3-2-1 countdown */
+  /** Duration of the crafted opening sequence (Shatter + Sleep + Extended Derby Dream + Wake-Up) */
   introDurationMs: number;
   /** Start timestamp of the REAL 3-2-1 countdown (ms from startedAtMs) */
   countdownStartMs: number;
@@ -43,7 +96,7 @@ export interface NewYearDrawShowPlan {
   countdownMs: number;
   /** Exact seal timestamp (ms from startedAtMs) for each box 0..N-1 */
   boxSealTimesMs: number[];
-  /** Crafted, deterministic opening story acts (Derby Dream -> Dream Wake-Up) */
+  /** Crafted, deterministic opening story acts */
   introSkits: ShowSkitSegment[];
   /** Crafted, cohesive mid-draw highlights (Freeze & Whack -> Turbo Surge -> Final 3 Drama) */
   midEvents: MidDrawEventSegment[];
@@ -61,21 +114,25 @@ const defaultRandInt: RandomIntFn = (min: number, max: number) =>
 
 /**
  * Generates ONE crafted, cohesive, deterministic Master Ceremony Sequence.
- * Zero random skit roulette — zero repeated animations!
  * Pure visual choreography & box timing — NEVER touches or leaks any pairing data!
  *
- * Story Arc (~72s official for 24 participants, ~50s demo):
- * 1. Act 1a (derby_dream, ~18.5s): Uğur wears a Beşiktaş black-and-white striped jersey,
- *    dribbles past a Galatasaray defender at 90+4', smashes a top-corner derby winner past
- *    the diving goalkeeper, celebrates with eagle wings — then the stadium ripples into clouds!
- * 2. Act 1b (dream_wakeup, ~4.7s): Dream thought-bubbles pop back into Uğur's head as everyone's
- *    screen transitions smoothly into the real KapsApp studio; Uğur wakes up sheepishly!
- * 3. Act 2 (real_countdown, 3.0s): Authentic 3-2-1 countdown + Uğur's wink & golden table activation.
- * 4. Act 3 (Cohesive Box Sealing):
- *    - Brisk first half (~1.05s/box)
- *    - Halfway signature climax: Freeze & Uğur's iconic table whack (freeze_whack, ~5.8s)
- *    - Immediate golden overdrive recovery: 4 rapid-fire boxes (turbo_rush)
- *    - Dramatic final 3 buildup (final_three_drama) -> Grand Finale confetti!
+ * Story Arc (~105s official for 24 participants, ~80s demo — comfortably under 4 minutes!):
+ * 1. Act 1 (kapsapp_shatter_sleep, ~12.5s):
+ *    - Final countdown table creaks & cracks as Uğur pries it open with both hands from underneath
+ *    - SMASH! Uğur shatters the countdown table and entire KapsApp home screen into 3D glass shards
+ *    - Uğur's HUGE real head emerges -> yawns -> closes his eyes & falls asleep (Z, Zzz, ZzZ!)
+ *    - Slow luminous pure-white dream fade washes across every connected user's screen
+ * 2. Act 2 (derby_dream, ~39s):
+ *    - Fades in from white onto a floodlit night derby as Uğur walks out in his Beşiktaş #10 jersey
+ *    - Beşiktaş concedes first (BJK 0 - 1 GS · 86')!
+ *    - Uğur equalizes (BJK 1 - 1 GS · 89') with huge over-the-top praise banners & wild celebration!
+ *    - Uğur scores a 90+4' thunderbolt winner (BJK 2 - 1 GS) -> Beşiktaş wins -> maximum praise & fireworks!
+ *    - Dream ripples into clouds ("Uğur hocam uyan!")
+ * 3. Act 3 (dream_wakeup, ~4.6s):
+ *    - Stadium shrinks into comic thought-bubbles back to Uğur's real head & POPS to reveal the real draw studio!
+ *    - Uğur wakes up startled & sheepishly launches the real draw!
+ * 4. Act 4 (real_countdown 3s + Cohesive Box Sealing):
+ *    - Brisk sealing + halfway Freeze & Uğur Table Whack -> Turbo Surge -> Final 3 Drama -> Grand Finale!
  */
 export function generateNewYearDrawShowPlan(
   participantCount: number,
@@ -87,65 +144,73 @@ export function generateNewYearDrawShowPlan(
   const isOfficial = mode === "official";
   const isSmall = count <= 6;
 
-  // --- ACT 1: CRAFTED BEŞİKTAŞ vs. GS DERBY DREAM + WAKE-UP TRANSITION ---
-  const dreamDurMs = isSmall ? 11_500 : isOfficial ? 18_500 : 15_500;
-  const wakeupDurMs = isSmall ? 3_400 : isOfficial ? 4_700 : 4_000;
+  // --- ACT 1: KAPSAPP SHATTER -> BIG-HEAD SLEEP (Zzz) -> SLOW WHITE DREAM FADE ---
+  const shatterSleepDurMs = isSmall ? 8_800 : isOfficial ? 12_800 : 11_200;
+  // --- ACT 2: EXTENDED BEŞİKTAŞ 2-1 COMEBACK DERBY DREAM ---
+  const dreamDurMs = isSmall ? 24_000 : isOfficial ? 39_000 : 32_000;
+  // --- ACT 3: THOUGHT-BUBBLE POP & STARTLED STUDIO WAKE-UP ---
+  const wakeupDurMs = isSmall ? 3_500 : isOfficial ? 4_600 : 4_000;
+
+  const shatterSleep: ShowSkitSegment = {
+    id: "act_1_kapsapp_shatter_sleep",
+    type: "kapsapp_shatter_sleep",
+    startMs: 0,
+    endMs: shatterSleepDurMs,
+    headline: "KAPSAPP EKRANI KIRILDI! UĞUR SAHNEYE DALDI!",
+    subline: "Uğur tabloyu parçalayıp çıktı... ama bir dakika, uyuyakaldı! Zzz...",
+    variant: 0,
+    // Exact smash moment (u = 0.27)
+    impactMs: Math.round(shatterSleepDurMs * 0.27),
+  };
 
   const derbyDream: ShowSkitSegment = {
-    id: "act_1_derby_dream",
+    id: "act_2_derby_dream",
     type: "derby_dream",
-    startMs: 0,
-    endMs: dreamDurMs,
-    headline: "90+4' DERBİ RÜYASI · BEŞİKTAŞ - GALATASARAY",
-    subline: "Uğur siyah-beyaz formayla ceza sahasına giriyor...",
+    startMs: shatterSleep.endMs,
+    endMs: shatterSleep.endMs + dreamDurMs,
+    headline: "UĞUR'UN EFSANE DERBİ RÜYASI · BEŞİKTAŞ - GALATASARAY",
+    subline: "Uğur siyah-beyaz formayla sahaya çıkıyor — destansı geri dönüş başlıyor!",
     variant: 0,
-    // Exact moment the ball crashes into the top corner net (u = 0.54)
-    impactMs: Math.round(dreamDurMs * 0.54),
+    // Exact 2nd winning goal moment (u = 0.69)
+    impactMs: Math.round(shatterSleep.endMs + dreamDurMs * 0.69),
   };
 
   const dreamWakeup: ShowSkitSegment = {
-    id: "act_2_dream_wakeup",
+    id: "act_3_dream_wakeup",
     type: "dream_wakeup",
-    startMs: dreamDurMs,
-    endMs: dreamDurMs + wakeupDurMs,
-    headline: "MEĞER RÜYAYMIŞ! STÜDYOYA DÖNÜYORUZ!",
-    subline: "Uğur hocam uyan! Yılbaşı çekilişi başladı — tüm ekranlar sahnede!",
+    startMs: derbyDream.endMs,
+    endMs: derbyDream.endMs + wakeupDurMs,
+    headline: "MEĞER RÜYAYMIŞ! UĞUR UYANDI, ÇEKİLİŞE GEÇİYORUZ!",
+    subline: "2 gol atıp derbiyi kazanıyordum... Pardon arkadaşlar, hemen başlıyoruz!",
     variant: 0,
-    // Exact moment the dream thought-bubble pops away to reveal the real studio (u = 0.38)
-    impactMs: Math.round(dreamDurMs + wakeupDurMs * 0.38),
+    // Exact thought-bubble pop moment (u = 0.38)
+    impactMs: Math.round(derbyDream.endMs + wakeupDurMs * 0.38),
   };
 
-  const introSkits: ShowSkitSegment[] = [derbyDream, dreamWakeup];
+  const introSkits: ShowSkitSegment[] = [shatterSleep, derbyDream, dreamWakeup];
   const introDurationMs = dreamWakeup.endMs;
   const countdownStartMs = introDurationMs;
   const countdownMs = 3000;
 
-  // --- ACT 2 & 3: COHESIVE, BRISK BOX SEALING + SIGNATURE MID-DRAW ARC ---
+  // --- ACT 4: COHESIVE, BRISK BOX SEALING + SIGNATURE MID-DRAW ARC ---
   const midEvents: MidDrawEventSegment[] = [];
   const boxSealTimesMs: number[] = [];
 
-  // Signature halfway freeze & Uğur table whack (exclusively once, right at midpoint)
   const freezeBoxIdx = count >= 4 ? Math.floor(count * 0.5) : count === 3 ? 1 : -1;
-
-  // Immediate golden turbo overdrive right after Uğur's smack jolts the machine back on
   const turboStartIdx = count >= 10 && freezeBoxIdx >= 0 ? freezeBoxIdx + 1 : -1;
   const turboEndIdx =
     turboStartIdx >= 0 ? Math.min(count - 4, turboStartIdx + 3) : -1;
-
-  // Dramatic final 3 boxes
   const finalThreeStartIdx = count >= 8 ? count - 3 : -1;
 
   let boxCursor = countdownStartMs + countdownMs;
 
   for (let i = 0; i < count; i++) {
     if (i === 0) {
-      // Box #1 seals right as Uğur's golden hand strike activates the table
       boxSealTimesMs.push(boxCursor);
       continue;
     }
 
     if (i === freezeBoxIdx) {
-      // Signature Mid-Draw Climax: Table freezes in ice -> Uğur winds up & whacks it back to life!
       const freezeDuration = isOfficial ? 5_800 : 4_600;
       const evStart = boxCursor + 200;
       const evEnd = boxCursor + freezeDuration;
@@ -169,7 +234,6 @@ export function generateNewYearDrawShowPlan(
     }
 
     if (turboStartIdx >= 0 && turboEndIdx >= turboStartIdx && i === turboStartIdx) {
-      // Uğur's smack jolts the draw board into a golden Turbo Overdrive for 4 rapid boxes!
       const turboStep = isOfficial ? 360 : 280;
       const turboBoxCount = turboEndIdx - turboStartIdx + 1;
       midEvents.push({
@@ -214,7 +278,6 @@ export function generateNewYearDrawShowPlan(
       continue;
     }
 
-    // Crisp, rhythmic standard sealing cadence
     const stepMs = isOfficial ? (isSmall ? 1_000 : 1_050) : isSmall ? 620 : 680;
     boxCursor += stepMs;
     boxSealTimesMs.push(boxCursor);
@@ -259,10 +322,6 @@ export function generateNewYearDrawShowPlan(
   };
 }
 
-/**
- * Computes how many boxes have sealed by `elapsedMs`.
- * Supports both crafted `showPlan.boxSealTimesMs` and legacy linear timing.
- */
 export function getRevealedBoxCountAt(
   elapsedMs: number,
   status: "waiting" | "drawing" | "completed",
@@ -291,10 +350,6 @@ export function getRevealedBoxCountAt(
   );
 }
 
-/**
- * Returns real countdown seconds left (3, 2, 1) during the actual final countdown window,
- * or 0 outside that window.
- */
 export function getRealCountdownSecondsLeft(
   elapsedMs: number,
   status: "waiting" | "drawing" | "completed",
