@@ -1419,7 +1419,7 @@ export default function NewYearDrawPanel({
             </h2>
             <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
               Çekiliş başlatıldığında <strong className="text-white">tüm bağlı kullanıcıların ekranında</strong> canlı kura sahnesi otomatik olarak açılır.
-              Uğur Uğurlu&apos;nun rastgele sahne gösterisiyle başlayıp %100 eşit ve adil gizli eşleşmeler kalıcı olarak kaydedilir.
+              Uğur Uğurlu&apos;nun özel yılbaşı açılış sahnesiyle başlayıp %100 eşit ve adil gizli eşleşmeler kalıcı olarak kaydedilir.
             </p>
 
             <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">

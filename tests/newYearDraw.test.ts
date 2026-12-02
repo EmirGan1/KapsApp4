@@ -925,35 +925,36 @@ test("100% fair uniform matching: every participant can match every other partic
   }
 });
 
-test("Randomized showPlan is snappy, never repeats an animation within a show, includes freeze & whack, and stays well under 4 minutes", () => {
-  const plans = Array.from({ length: 20 }, () => generateNewYearDrawShowPlan(24, "official"));
-  const distinctSignatures = new Set<string>();
+test("Crafted Master Sequence showPlan starts with derby dream + wakeup, never repeats animations, includes freeze & whack, and finishes briskly under 4 minutes", () => {
+  const officialPlan = generateNewYearDrawShowPlan(24, "official");
+  const demoPlan = generateNewYearDrawShowPlan(24, "demo");
 
-  for (const plan of plans) {
-    assert.equal(plan.mode, "official");
+  for (const plan of [officialPlan, demoPlan]) {
     assert.equal(plan.boxSealTimesMs.length, 24);
     assert.ok(
-      plan.introDurationMs >= 30_000 && plan.introDurationMs <= 52_000,
-      `Intro duration should be snappy (~35-45s), got ${plan.introDurationMs}ms`
+      plan.introDurationMs >= 15_000 && plan.introDurationMs <= 30_000,
+      `Derby dream + wake-up intro should be crisp (~19-24s), got ${plan.introDurationMs}ms`
     );
     assert.ok(
-      plan.totalDurationMs <= 145_000 && plan.totalDurationMs <= MAX_OFFICIAL_DRAW_DURATION_MS,
-      `Official draw must progress briskly (under 2.5 min) and stay strictly under 4 min, got ${plan.totalDurationMs}ms`
+      plan.totalDurationMs <= 120_000 && plan.totalDurationMs <= MAX_OFFICIAL_DRAW_DURATION_MS,
+      `Crafted ceremony must stay brisk (< 2 min) and strictly under 4 min, got ${plan.totalDurationMs}ms`
     );
 
-    // STRICT ZERO-REPEAT CHECK: no intro animation or mid-draw animation may ever repeat within the same show!
+    // Exact deterministic crafted opening sequence (ZERO random skit roulette, ZERO repeats!)
     const introTypes = plan.introSkits.map((s) => s.type);
-    assert.equal(new Set(introTypes).size, introTypes.length, "Intro skits must never repeat in the same draw");
-    assert.ok(introTypes.length >= 7, "Official 24-person show should include at least 7 distinct opening animations");
+    assert.deepEqual(introTypes, ["derby_dream", "dream_wakeup"]);
+    assert.equal(new Set(introTypes).size, introTypes.length);
 
+    // Crafted cohesive mid-draw highlights (ZERO repeats!)
     const midTypes = plan.midEvents.map((e) => e.type);
-    assert.equal(new Set(midTypes).size, midTypes.length, "Mid-draw animations must never repeat in the same draw");
+    assert.deepEqual(midTypes, ["freeze_whack", "turbo_rush", "final_three_drama"]);
+    assert.equal(new Set(midTypes).size, midTypes.length);
 
     const freezeEvent = plan.midEvents.find((e) => e.type === "freeze_whack");
-    assert.ok(freezeEvent, "Official showPlan must include mid-draw freeze_whack gag");
+    assert.ok(freezeEvent, "Master sequence must include mid-draw freeze_whack");
     assert.ok(
-      Array.isArray(freezeEvent.impactTimesMs) && freezeEvent.impactTimesMs.length >= 1,
-      "freeze_whack must define exact Uğur whack impact timestamps"
+      Array.isArray(freezeEvent.impactTimesMs) && freezeEvent.impactTimesMs.length === 1,
+      "freeze_whack must define exact Uğur whack impact timestamp"
     );
 
     // Monotonic box seal timestamps after real countdown
@@ -968,13 +969,7 @@ test("Randomized showPlan is snappy, never repeats an animation within a show, i
     const raw = JSON.stringify(plan).toLowerCase();
     assert.equal(raw.includes("partner"), false);
     assert.equal(raw.includes("recipient"), false);
-
-    distinctSignatures.add(
-      `${introTypes.join(",")}|${midTypes.join(",")}`
-    );
   }
-
-  assert.ok(distinctSignatures.size >= 8, "Show plans should vary randomly across runs");
 });
 
 test("Emirgan-only official draw reset wipes draw + old draw notifications, keeps account assignments, and allows a fresh official draw", async () => {

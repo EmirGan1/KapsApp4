@@ -22,7 +22,12 @@ export type DrawCinematicFx =
   | 'turbo_whoosh'
   | 'heartbeat_pulse'
   | 'party_horn'
-  | 'fake_tick';
+  | 'fake_tick'
+  | 'referee_whistle'
+  | 'ball_kick'
+  | 'crowd_goal_roar'
+  | 'dream_ripple'
+  | 'alarm_wake';
 
 export interface DrawAudioFrame {
   ceremony: string | null;
@@ -517,6 +522,161 @@ export class NewYearDrawAudio {
         registerNode(osc, [osc, gain]);
         osc.start(now);
         osc.stop(now + 0.14);
+        return true;
+      }
+
+      if (fx === 'referee_whistle') {
+        // Trilled stadium referee whistle using FM vibrato (pure OscillatorNode)
+        const osc = ctx.createOscillator();
+        const lfo = ctx.createOscillator();
+        const lfoGain = ctx.createGain();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(2820, now);
+        osc.frequency.linearRampToValueAtTime(2980, now + 0.12);
+        osc.frequency.linearRampToValueAtTime(2760, now + 0.44);
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(34, now);
+        lfoGain.gain.setValueAtTime(140, now);
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc.frequency);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(0.13 * v, now + 0.025);
+        gain.gain.setValueAtTime(0.12 * v, now + 0.34);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        registerNode(osc, [osc, lfo, lfoGain, gain]);
+        registerNode(lfo, []);
+        osc.start(now);
+        lfo.start(now);
+        osc.stop(now + 0.5);
+        lfo.stop(now + 0.5);
+        return true;
+      }
+
+      if (fx === 'ball_kick') {
+        // Punchy leather football thump + rising rocket shot whoosh
+        const thump = ctx.createOscillator();
+        const thumpGain = ctx.createGain();
+        thump.type = 'sine';
+        thump.frequency.setValueAtTime(210, now);
+        thump.frequency.exponentialRampToValueAtTime(44, now + 0.14);
+        thumpGain.gain.setValueAtTime(0.0001, now);
+        thumpGain.gain.exponentialRampToValueAtTime(0.32 * v, now + 0.008);
+        thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+        thump.connect(thumpGain);
+        thumpGain.connect(ctx.destination);
+        registerNode(thump, [thump, thumpGain]);
+        thump.start(now);
+        thump.stop(now + 0.2);
+
+        const whoosh = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        const wGain = ctx.createGain();
+        whoosh.type = 'sawtooth';
+        whoosh.frequency.setValueAtTime(260, now + 0.02);
+        whoosh.frequency.exponentialRampToValueAtTime(640, now + 0.28);
+        filter.type = 'bandpass';
+        filter.Q.value = 2.2;
+        filter.frequency.setValueAtTime(700, now + 0.02);
+        filter.frequency.exponentialRampToValueAtTime(2100, now + 0.28);
+        wGain.gain.setValueAtTime(0.0001, now + 0.02);
+        wGain.gain.exponentialRampToValueAtTime(0.09 * v, now + 0.1);
+        wGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+        whoosh.connect(filter);
+        filter.connect(wGain);
+        wGain.connect(ctx.destination);
+        registerNode(whoosh, [whoosh, filter, wGain]);
+        whoosh.start(now + 0.02);
+        whoosh.stop(now + 0.36);
+        return true;
+      }
+
+      if (fx === 'crowd_goal_roar') {
+        // Stadium goal horn + triumphant brass fanfare chord!
+        const hornNotes = [261.63, 329.63, 392.0, 523.25];
+        hornNotes.forEach((freq, idx) => {
+          const start = now + idx * 0.04;
+          const osc = ctx.createOscillator();
+          const filter = ctx.createBiquadFilter();
+          const gain = ctx.createGain();
+          osc.type = idx < 2 ? 'sawtooth' : 'triangle';
+          osc.frequency.setValueAtTime(freq * 0.98, start);
+          osc.frequency.linearRampToValueAtTime(freq, start + 0.12);
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(950, start);
+          filter.frequency.exponentialRampToValueAtTime(2600, start + 0.35);
+          filter.frequency.exponentialRampToValueAtTime(1100, start + 1.35);
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.exponentialRampToValueAtTime((idx === 0 ? 0.13 : 0.09) * v, start + 0.1);
+          gain.gain.setValueAtTime((idx === 0 ? 0.11 : 0.08) * v, start + 0.85);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.45);
+          osc.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          registerNode(osc, [osc, filter, gain]);
+          osc.start(start);
+          osc.stop(start + 1.48);
+        });
+        return true;
+      }
+
+      if (fx === 'dream_ripple') {
+        // Classic cartoon/cinema dreamy harp glissando ("it was all a dream!")
+        const harp = [
+          523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51,
+          1174.66, 1046.5, 880.0, 783.99, 659.25,
+        ];
+        harp.forEach((freq, idx) => {
+          const start = now + idx * 0.068;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, start);
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.exponentialRampToValueAtTime(0.085 * v, start + 0.018);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.42);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          registerNode(osc, [osc, gain]);
+          osc.start(start);
+          osc.stop(start + 0.45);
+        });
+        return true;
+      }
+
+      if (fx === 'alarm_wake') {
+        // Playful studio wake-up bubble pop + double bell chime
+        const pop = ctx.createOscillator();
+        const popGain = ctx.createGain();
+        pop.type = 'sine';
+        pop.frequency.setValueAtTime(340, now);
+        pop.frequency.exponentialRampToValueAtTime(980, now + 0.075);
+        popGain.gain.setValueAtTime(0.0001, now);
+        popGain.gain.exponentialRampToValueAtTime(0.2 * v, now + 0.01);
+        popGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+        pop.connect(popGain);
+        popGain.connect(ctx.destination);
+        registerNode(pop, [pop, popGain]);
+        pop.start(now);
+        pop.stop(now + 0.11);
+
+        [880, 1174.66, 1567.98].forEach((freq, idx) => {
+          const start = now + 0.08 + idx * 0.09;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, start);
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.exponentialRampToValueAtTime(0.11 * v, start + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          registerNode(osc, [osc, gain]);
+          osc.start(start);
+          osc.stop(start + 0.35);
+        });
         return true;
       }
 

@@ -1,21 +1,8 @@
-export type IntroSkitType =
-  | "mic_check"
-  | "fake_countdown"
-  | "power_flicker"
-  | "soap_opera_zoom"
-  | "fake_99_freeze"
-  | "fairness_scan"
-  | "confetti_premature"
-  | "vip_spotlight"
-  | "shuffle_vortex"
-  | "drumroll_tease";
+export type IntroSkitType = "derby_dream" | "dream_wakeup";
 
 export type MidDrawEventType =
   | "freeze_whack"
   | "turbo_rush"
-  | "suspense_heartbeat"
-  | "snowstorm_party"
-  | "ugur_photobomb"
   | "final_three_drama";
 
 export interface ShowSkitSegment {
@@ -25,9 +12,8 @@ export interface ShowSkitSegment {
   endMs: number;
   headline: string;
   subline: string;
-  /** Random variant (0 or 1) for visual & comedic variety */
   variant: number;
-  /** Exact climax timestamp (ms) for skits with a punchline beat */
+  /** Key climax timestamp (ms) — e.g. the exact goal strike or wake-up bubble pop */
   impactMs?: number;
 }
 
@@ -49,7 +35,7 @@ export interface NewYearDrawShowPlan {
   version: 1;
   seed: number;
   mode: "official" | "demo";
-  /** Randomized comedy intro duration before the real 3-2-1 countdown */
+  /** Duration of the crafted opening sequence (Derby Dream + Wake-Up) before real 3-2-1 countdown */
   introDurationMs: number;
   /** Start timestamp of the REAL 3-2-1 countdown (ms from startedAtMs) */
   countdownStartMs: number;
@@ -57,9 +43,9 @@ export interface NewYearDrawShowPlan {
   countdownMs: number;
   /** Exact seal timestamp (ms from startedAtMs) for each box 0..N-1 */
   boxSealTimesMs: number[];
-  /** Shuffled randomized opening comedy skits (strictly zero duplicates) */
+  /** Crafted, deterministic opening story acts (Derby Dream -> Dream Wake-Up) */
   introSkits: ShowSkitSegment[];
-  /** Mid-draw comedy disruptions (strictly zero duplicates; always includes freeze_whack when N >= 3) */
+  /** Crafted, cohesive mid-draw highlights (Freeze & Whack -> Turbo Surge -> Final 3 Drama) */
   midEvents: MidDrawEventSegment[];
   /** Total duration until status='completed' (strictly <= 235_000 ms for official) */
   totalDurationMs: number;
@@ -68,161 +54,28 @@ export interface NewYearDrawShowPlan {
 /** Max allowed official ceremony length: strictly under 4 minutes (240s) */
 export const MAX_OFFICIAL_DRAW_DURATION_MS = 235_000;
 
-interface IntroSkitTemplate {
-  type: IntroSkitType;
-  minMs: number;
-  maxMs: number;
-  headlines: readonly [string, string];
-  sublines: readonly [string, string];
-  hasImpact?: boolean;
-  impactRatio?: number;
-}
-
-/**
- * 10 completely distinct, snappy (4.4s - 6.2s) intro animations.
- * Every skit has its own exclusive visual prop/lighting/character gag — ZERO repeats!
- */
-const INTRO_SKIT_POOL: readonly IntroSkitTemplate[] = [
-  {
-    type: "mic_check",
-    minMs: 4400,
-    maxMs: 5400,
-    headlines: ["STÜDYO SES & EKOLAYZER TESTİ", "CANLI YAYIN SES KONTROLÜ"],
-    sublines: [
-      "Ses 1-2-3... Arka sıradan tahta net görünüyor mu?",
-      "Mikrofonlar açık, canlı yayın ekolayzerı tam güçte!",
-    ],
-  },
-  {
-    type: "fake_countdown",
-    minMs: 4800,
-    maxMs: 5800,
-    headlines: ["SAHTE GERİ SAYIM ŞAKASI!", "BAŞLIYOR SANDINIZ DEĞİL Mİ?"],
-    sublines: [
-      "3... 2... 1... ŞAKA ŞAKA! Daha yeni ısınıyoruz!",
-      "Tam başlıyorduk ama Uğur biraz daha gerilim istedi...",
-    ],
-    hasImpact: true,
-    impactRatio: 0.66,
-  },
-  {
-    type: "power_flicker",
-    minMs: 4800,
-    maxMs: 5900,
-    headlines: ["STÜDYO ELEKTRİKLERİ KESİLDİ!", "ACİL DURUM FENERİ DEVREDE!"],
-    sublines: [
-      "Trafo attı sandınız değil mi? Yedek jeneratör hemen geldi!",
-      "Stüdyo karardı! Uğur projektörleri tek hamlede geri yakıyor...",
-    ],
-    hasImpact: true,
-    impactRatio: 0.62,
-  },
-  {
-    type: "soap_opera_zoom",
-    minMs: 4600,
-    maxMs: 5600,
-    headlines: ["YEŞİLÇAM DRAMATİK YAKIN ÇEKİM!", "BÜYÜK GİZEM BAŞLIYOR..."],
-    sublines: [
-      "DUM! DUM! DUUUM! Kim kime çıkacak acaba...",
-      "Sinema barları indi, herkes nefesini tuttu!",
-    ],
-  },
-  {
-    type: "fake_99_freeze",
-    minMs: 5000,
-    maxMs: 6000,
-    headlines: ["KURA MOTORU %99'DA TAKILDI!", "KLASİK %99 YÜKLEME ŞAKASI!"],
-    sublines: [
-      "Son %1 gelmiyor! Uğur parmağını şıklatınca hemen düzeliyor...",
-      "RAM doldu sandık ama %100'e fırladı!",
-    ],
-    hasImpact: true,
-    impactRatio: 0.64,
-  },
-  {
-    type: "fairness_scan",
-    minMs: 4500,
-    maxMs: 5500,
-    headlines: ["LAZER ADALET TARAMASI!", "TORPİL KONTROLÜ: %0,00"],
-    sublines: [
-      "Tüm katılımcılar lazerle tarandı · Herkes için eşit olasılık onaylandı!",
-      "Kriptografik adalet testi %100 geçti!",
-    ],
-  },
-  {
-    type: "confetti_premature",
-    minMs: 4400,
-    maxMs: 5300,
-    headlines: ["DURUN! KONFETİ ERKEN PATLADI!", "YANLIŞ DÜĞMEYE BASILDI!"],
-    sublines: [
-      "Daha çekiliş başlamadı! Stüdyo ekibi heyecandan konfetiyi bastı!",
-      "Kutlama için biraz erken ama atmosfer şahane oldu!",
-    ],
-    hasImpact: true,
-    impactRatio: 0.24,
-  },
-  {
-    type: "vip_spotlight",
-    minMs: 4400,
-    maxMs: 5400,
-    headlines: ["STÜDYO SPOT IŞIKLARI ŞOVU!", "ŞAMPİYONLAR LİGİ ATMOSFERİ!"],
-    sublines: [
-      "Altın spotlar sahneyi tarıyor, salon coşkuya hazır!",
-      "Uğur kalabalığı selamlıyor, ışık şovu tam gaz!",
-    ],
-  },
-  {
-    type: "shuffle_vortex",
-    minMs: 4600,
-    maxMs: 5600,
-    headlines: ["KAR FIRTINASI & İSİM KARIŞTIRMA!", "TÜM İSİMLER HAVADA UÇUŞUYOR!"],
-    sublines: [
-      "Kura çarkı son sürat dönüyor, tüm ihtimaller karıştırılıyor!",
-      "Tipi başladı! Kimin kime çıkacağı tamamen şansa bırakıldı!",
-    ],
-  },
-  {
-    type: "drumroll_tease",
-    minMs: 4500,
-    maxMs: 5500,
-    headlines: ["HIZLANAN DAVUL GERİLİMİ!", "ELİ GİDİYOR... GERİ ÇEKİYOR!"],
-    sublines: [
-      "Şimdi başlıyor! Hayır şimdi! Uğur son saniyede elini çekti!",
-      "Davullar hızlandı, tüm sınıf ekrana kilitlendi!",
-    ],
-  },
-];
-
 type RandomIntFn = (minInclusive: number, maxExclusive: number) => number;
-
-// Remember recently shown opening skits across consecutive runs so repeated demos/restarts feel fresh!
-let lastRunIntroTypes: IntroSkitType[] = [];
-
-function shuffleWithRng<T>(items: readonly T[], randInt: RandomIntFn): T[] {
-  const arr = [...items];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = randInt(0, i + 1);
-    const tmp = arr[i];
-    arr[i] = arr[j];
-    arr[j] = tmp;
-  }
-  return arr;
-}
 
 const defaultRandInt: RandomIntFn = (min: number, max: number) =>
   min + Math.floor(Math.random() * Math.max(1, max - min));
 
 /**
- * Generates a server-authoritative, snappy, zero-repeat entertainment show plan.
+ * Generates ONE crafted, cohesive, deterministic Master Ceremony Sequence.
+ * Zero random skit roulette — zero repeated animations!
  * Pure visual choreography & box timing — NEVER touches or leaks any pairing data!
  *
- * Official 24-person target:
- * - 7 unique, snappy (~4.5-5.8s) randomized opening animations (~36-45s total, ZERO repeats!)
- * - 3s real final countdown + golden activation strike
- * - Brisk, exciting box sealing (0.95-1.4s/box!) so the draw NEVER feels slow!
- * - Guaranteed mid-draw Freeze & Uğur Whack (EXCLUSIVELY once per show, snappy 5.6-7.4s!)
- * - 2-3 unique mid-draw comedy events (turbo rush, snowstorm party, photobomb/heartbeat, final 3 drama)
- * - Total duration: ~85-115s (~1.5-1.9 min), strictly capped <= 235s (< 4 min!)
+ * Story Arc (~72s official for 24 participants, ~50s demo):
+ * 1. Act 1a (derby_dream, ~18.5s): Uğur wears a Beşiktaş black-and-white striped jersey,
+ *    dribbles past a Galatasaray defender at 90+4', smashes a top-corner derby winner past
+ *    the diving goalkeeper, celebrates with eagle wings — then the stadium ripples into clouds!
+ * 2. Act 1b (dream_wakeup, ~4.7s): Dream thought-bubbles pop back into Uğur's head as everyone's
+ *    screen transitions smoothly into the real KapsApp studio; Uğur wakes up sheepishly!
+ * 3. Act 2 (real_countdown, 3.0s): Authentic 3-2-1 countdown + Uğur's wink & golden table activation.
+ * 4. Act 3 (Cohesive Box Sealing):
+ *    - Brisk first half (~1.05s/box)
+ *    - Halfway signature climax: Freeze & Uğur's iconic table whack (freeze_whack, ~5.8s)
+ *    - Immediate golden overdrive recovery: 4 rapid-fire boxes (turbo_rush)
+ *    - Dramatic final 3 buildup (final_three_drama) -> Grand Finale confetti!
  */
 export function generateNewYearDrawShowPlan(
   participantCount: number,
@@ -234,135 +87,69 @@ export function generateNewYearDrawShowPlan(
   const isOfficial = mode === "official";
   const isSmall = count <= 6;
 
-  // 1. Pick strictly UNIQUE opening skits, prioritizing skits NOT used in the immediately previous run
-  const skitCount = isSmall ? 2 : isOfficial ? 7 : 3;
-  const freshPool = shuffleWithRng(
-    INTRO_SKIT_POOL.filter((t) => !lastRunIntroTypes.includes(t.type)),
-    randInt
-  );
-  const stalePool = shuffleWithRng(
-    INTRO_SKIT_POOL.filter((t) => lastRunIntroTypes.includes(t.type)),
-    randInt
-  );
-  const combinedUnique = [...freshPool, ...stalePool];
-  const chosenTemplates = shuffleWithRng(
-    combinedUnique.slice(0, Math.min(skitCount, INTRO_SKIT_POOL.length)),
-    randInt
-  );
-  lastRunIntroTypes = chosenTemplates.map((t) => t.type);
+  // --- ACT 1: CRAFTED BEŞİKTAŞ vs. GS DERBY DREAM + WAKE-UP TRANSITION ---
+  const dreamDurMs = isSmall ? 11_500 : isOfficial ? 18_500 : 15_500;
+  const wakeupDurMs = isSmall ? 3_400 : isOfficial ? 4_700 : 4_000;
 
-  const introSkits: ShowSkitSegment[] = [];
-  let cursorMs = isOfficial && !isSmall ? 800 : 500; // Snappy studio lights-up beat
+  const derbyDream: ShowSkitSegment = {
+    id: "act_1_derby_dream",
+    type: "derby_dream",
+    startMs: 0,
+    endMs: dreamDurMs,
+    headline: "90+4' DERBİ RÜYASI · BEŞİKTAŞ - GALATASARAY",
+    subline: "Uğur siyah-beyaz formayla ceza sahasına giriyor...",
+    variant: 0,
+    // Exact moment the ball crashes into the top corner net (u = 0.54)
+    impactMs: Math.round(dreamDurMs * 0.54),
+  };
 
-  for (let i = 0; i < chosenTemplates.length; i++) {
-    const tpl = chosenTemplates[i];
-    const scale = isSmall ? 0.8 : isOfficial ? 1.0 : 0.88;
-    const rawDur = randInt(tpl.minMs, tpl.maxMs + 1);
-    const dur = Math.round(rawDur * scale);
-    const variant = randInt(0, 2);
-    const startMs = cursorMs;
-    const endMs = startMs + dur;
-    const seg: ShowSkitSegment = {
-      id: `intro_${i}_${tpl.type}`,
-      type: tpl.type,
-      startMs,
-      endMs,
-      headline: tpl.headlines[variant],
-      subline: tpl.sublines[variant],
-      variant,
-    };
-    if (tpl.hasImpact && tpl.impactRatio) {
-      seg.impactMs = Math.round(startMs + dur * tpl.impactRatio);
-    }
-    introSkits.push(seg);
-    cursorMs = endMs + 220; // Crisp transition between skits — zero dead air!
-  }
+  const dreamWakeup: ShowSkitSegment = {
+    id: "act_2_dream_wakeup",
+    type: "dream_wakeup",
+    startMs: dreamDurMs,
+    endMs: dreamDurMs + wakeupDurMs,
+    headline: "MEĞER RÜYAYMIŞ! STÜDYOYA DÖNÜYORUZ!",
+    subline: "Uğur hocam uyan! Yılbaşı çekilişi başladı — tüm ekranlar sahnede!",
+    variant: 0,
+    // Exact moment the dream thought-bubble pops away to reveal the real studio (u = 0.38)
+    impactMs: Math.round(dreamDurMs + wakeupDurMs * 0.38),
+  };
 
-  const introDurationMs = cursorMs;
+  const introSkits: ShowSkitSegment[] = [derbyDream, dreamWakeup];
+  const introDurationMs = dreamWakeup.endMs;
   const countdownStartMs = introDurationMs;
   const countdownMs = 3000;
 
-  // 2. Plan brisk box sealing times & strictly unique mid-draw comedy events
+  // --- ACT 2 & 3: COHESIVE, BRISK BOX SEALING + SIGNATURE MID-DRAW ARC ---
   const midEvents: MidDrawEventSegment[] = [];
   const boxSealTimesMs: number[] = [];
 
-  // Guaranteed mid-draw Freeze & Whack (EXCLUSIVELY once per show, right around halfway!)
-  const hasFreezeWhack = count >= 3;
-  const freezeMinIdx = Math.max(1, Math.floor(count * 0.42));
-  const freezeMaxIdx = Math.max(freezeMinIdx + 1, Math.min(count - 1, Math.floor(count * 0.58) + 1));
-  const freezeBoxIdx = hasFreezeWhack ? randInt(freezeMinIdx, freezeMaxIdx) : -1;
+  // Signature halfway freeze & Uğur table whack (exclusively once, right at midpoint)
+  const freezeBoxIdx = count >= 4 ? Math.floor(count * 0.5) : count === 3 ? 1 : -1;
 
-  // Pick strictly distinct random mid-draw gags
-  const extraGagPool = shuffleWithRng<MidDrawEventType>(
-    ["turbo_rush", "suspense_heartbeat", "snowstorm_party", "ugur_photobomb"],
-    randInt
-  );
+  // Immediate golden turbo overdrive right after Uğur's smack jolts the machine back on
+  const turboStartIdx = count >= 10 && freezeBoxIdx >= 0 ? freezeBoxIdx + 1 : -1;
+  const turboEndIdx =
+    turboStartIdx >= 0 ? Math.min(count - 4, turboStartIdx + 3) : -1;
 
-  // First-half unique gag (for rosters >= 10)
-  let firstHalfGagIdx = -1;
-  let firstHalfGagType: MidDrawEventType | null = null;
-  if (count >= 10) {
-    firstHalfGagType = extraGagPool[0];
-    const maxFirst = Math.max(3, freezeBoxIdx - 3);
-    firstHalfGagIdx = randInt(2, Math.max(3, maxFirst));
-  }
-
-  // Second-half unique gag (guaranteed different from firstHalfGagType, for rosters >= 14)
-  let secondHalfGagIdx = -1;
-  let secondHalfGagType: MidDrawEventType | null = null;
-  if (count >= 14) {
-    secondHalfGagType = extraGagPool[1];
-    const minSecond = Math.min(count - 4, freezeBoxIdx + 3);
-    const maxSecond = Math.max(minSecond + 1, count - 3);
-    if (minSecond < count - 3) {
-      secondHalfGagIdx = randInt(minSecond, maxSecond);
-    }
-  }
-
-  // Final-3 dramatic finale buildup (for rosters >= 8)
+  // Dramatic final 3 boxes
   const finalThreeStartIdx = count >= 8 ? count - 3 : -1;
-
-  // Turbo rush covers 4-5 rapid-fire boxes
-  const turboRange = new Set<number>();
-  if (firstHalfGagType === "turbo_rush" && firstHalfGagIdx >= 0) {
-    for (let k = 0; k < 5; k++) {
-      if (firstHalfGagIdx + k < freezeBoxIdx) turboRange.add(firstHalfGagIdx + k);
-    }
-  }
-  if (secondHalfGagType === "turbo_rush" && secondHalfGagIdx >= 0) {
-    for (let k = 0; k < 5; k++) {
-      if (secondHalfGagIdx + k < count - 3) turboRange.add(secondHalfGagIdx + k);
-    }
-  }
 
   let boxCursor = countdownStartMs + countdownMs;
 
   for (let i = 0; i < count; i++) {
     if (i === 0) {
-      // Box #1 seals immediately as Uğur activates the table!
+      // Box #1 seals right as Uğur's golden hand strike activates the table
       boxSealTimesMs.push(boxCursor);
       continue;
     }
 
     if (i === freezeBoxIdx) {
-      // ICONIC MID-DRAW FREEZE + UĞUR REACHES OVER AND WHACKS THE TABLE! (Snappy 5.6-7.4s!)
-      const doubleWhack = isSmall ? false : randInt(0, 2) === 1;
-      const freezeDuration = isOfficial
-        ? doubleWhack
-          ? randInt(6600, 7500)
-          : randInt(5400, 6200)
-        : doubleWhack
-        ? 5800
-        : 4800;
-
-      const evStart = boxCursor + 220;
+      // Signature Mid-Draw Climax: Table freezes in ice -> Uğur winds up & whacks it back to life!
+      const freezeDuration = isOfficial ? 5_800 : 4_600;
+      const evStart = boxCursor + 200;
       const evEnd = boxCursor + freezeDuration;
-      const impactTimesMs = doubleWhack
-        ? [
-            Math.round(evStart + (evEnd - evStart) * 0.54),
-            Math.round(evStart + (evEnd - evStart) * 0.8),
-          ]
-        : [Math.round(evStart + (evEnd - evStart) * 0.72)];
+      const impactTime = Math.round(evStart + (evEnd - evStart) * 0.72);
 
       midEvents.push({
         id: `mid_freeze_whack_${i}`,
@@ -370,14 +157,10 @@ export function generateNewYearDrawShowPlan(
         startMs: evStart,
         endMs: evEnd,
         targetBoxIndex: i,
-        impactTimesMs,
-        doubleWhack,
-        headline: doubleWhack
-          ? "EYVAH! ÇEKİLİŞ DONDU — ÇİFTE VURUŞ!"
-          : "EYVAH! ÇEKİLİŞ YARIDA DONDU!",
-        subline: doubleWhack
-          ? "İlk vuruş yetmedi! Uğur kutuya ikinci kez vuruyor..."
-          : "Tablo buz tuttu! Uğur uzanıp kutuya vurarak devam ettiriyor...",
+        impactTimesMs: [impactTime],
+        doubleWhack: false,
+        headline: "EYVAH! ÇEKİLİŞ YARIDA DONDU!",
+        subline: "Tablo buz tuttu! Uğur uzanıp kutuya vurarak devam ettiriyor...",
       });
 
       boxCursor = evEnd + 160;
@@ -385,95 +168,39 @@ export function generateNewYearDrawShowPlan(
       continue;
     }
 
-    const triggerGag = (gagType: MidDrawEventType, idx: number, tag: string) => {
-      if (gagType === "suspense_heartbeat") {
-        const dur = isOfficial ? randInt(3000, 3600) : 2400;
-        midEvents.push({
-          id: `mid_${tag}_suspense_${idx}`,
-          type: "suspense_heartbeat",
-          startMs: boxCursor + 120,
-          endMs: boxCursor + dur,
-          targetBoxIndex: idx,
-          headline: "KALP ATIŞLARI HIZLANDI...",
-          subline: "Işıklar kısıldı, sıradaki gizli kutu nefesler tutularak açılıyor!",
-        });
-        boxCursor += dur;
-        return true;
-      }
-      if (gagType === "snowstorm_party") {
-        const dur = isOfficial ? randInt(3800, 4600) : 3000;
-        midEvents.push({
-          id: `mid_${tag}_party_${idx}`,
-          type: "snowstorm_party",
-          startMs: boxCursor + 100,
-          endMs: boxCursor + dur,
-          targetBoxIndex: idx,
-          headline: "STÜDYO COŞTU! KAR PARTİSİ!",
-          subline: "Konfetiler havada, spotlar çılgına döndü — kura son hızla sürüyor!",
-        });
-        boxCursor += isOfficial ? randInt(950, 1250) : 750;
-        return true;
-      }
-      if (gagType === "ugur_photobomb") {
-        const dur = isOfficial ? randInt(2800, 3400) : 2400;
-        midEvents.push({
-          id: `mid_${tag}_photobomb_${idx}`,
-          type: "ugur_photobomb",
-          startMs: boxCursor + 100,
-          endMs: boxCursor + dur,
-          targetBoxIndex: idx,
-          headline: "UĞUR KAMERAYA GÖZ KIRPTI!",
-          subline: "Sizi izliyorum... Merak etmeyin, bomba eşleşmeler geliyor!",
-        });
-        boxCursor += isOfficial ? randInt(1000, 1300) : 800;
-        return true;
-      }
-      if (gagType === "turbo_rush") {
-        midEvents.push({
-          id: `mid_${tag}_turbo_${idx}`,
-          type: "turbo_rush",
-          startMs: boxCursor + 80,
-          endMs: boxCursor + (isOfficial ? 2400 : 1800),
-          targetBoxIndex: idx,
-          headline: "UĞUR TURBOYA TAKTI!",
-          subline: "Süper hızlı seri mühürleme başladı — göz kırpmayın!",
-        });
-        boxCursor += isOfficial ? 360 : 280;
-        return true;
-      }
-      return false;
-    };
-
-    if (i === firstHalfGagIdx && firstHalfGagType) {
-      triggerGag(firstHalfGagType, i, "h1");
+    if (turboStartIdx >= 0 && turboEndIdx >= turboStartIdx && i === turboStartIdx) {
+      // Uğur's smack jolts the draw board into a golden Turbo Overdrive for 4 rapid boxes!
+      const turboStep = isOfficial ? 360 : 280;
+      const turboBoxCount = turboEndIdx - turboStartIdx + 1;
+      midEvents.push({
+        id: `mid_turbo_rush_${i}`,
+        type: "turbo_rush",
+        startMs: boxCursor + 60,
+        endMs: boxCursor + turboBoxCount * turboStep + 450,
+        targetBoxIndex: i,
+        headline: "VURUŞ İŞE YARADI · TURBO MODU!",
+        subline: "Makine tam gaz açıldı — gizli kutular seri halde mühürleniyor!",
+      });
+      boxCursor += turboStep;
       boxSealTimesMs.push(boxCursor);
       continue;
     }
 
-    if (i === secondHalfGagIdx && secondHalfGagType) {
-      triggerGag(secondHalfGagType, i, "h2");
+    if (turboStartIdx >= 0 && i > turboStartIdx && i <= turboEndIdx) {
+      boxCursor += isOfficial ? 360 : 280;
       boxSealTimesMs.push(boxCursor);
       continue;
     }
 
-    // Turbo rush ultra-snappy rapid boxes
-    if (turboRange.has(i)) {
-      boxCursor += isOfficial ? randInt(280, 390) : randInt(220, 320);
-      boxSealTimesMs.push(boxCursor);
-      continue;
-    }
-
-    // Final 3 punchy dramatic buildup (fast enough to stay thrilling!)
     if (finalThreeStartIdx >= 0 && i === finalThreeStartIdx) {
-      const fStep = isOfficial ? randInt(1500, 1850) : 1050;
-      const totalFinalSpan = fStep * 3 + 700;
+      const fStep = isOfficial ? 1_600 : 1_050;
       midEvents.push({
         id: `mid_final_three_${i}`,
         type: "final_three_drama",
-        startMs: boxCursor + 100,
-        endMs: boxCursor + totalFinalSpan,
+        startMs: boxCursor + 80,
+        endMs: boxCursor + fStep * 3 + 650,
         targetBoxIndex: i,
-        headline: "SON 3 KUTU! BÜYÜK FİNAL!",
+        headline: "SON 3 KUTU · BÜYÜK FİNAL!",
         subline: "Nefesler tutuldu... Yılbaşı 2026 eşleşmeleri tamamlanıyor!",
       });
       boxCursor += fStep;
@@ -482,27 +209,21 @@ export function generateNewYearDrawShowPlan(
     }
 
     if (finalThreeStartIdx >= 0 && i > finalThreeStartIdx) {
-      boxCursor += isOfficial ? randInt(1450, 1850) : randInt(900, 1200);
+      boxCursor += isOfficial ? 1_600 : 1_050;
       boxSealTimesMs.push(boxCursor);
       continue;
     }
 
-    // Regular crisp, energetic box sealing interval (~1.0 - 1.4s per box!)
-    const stepMs = isOfficial
-      ? isSmall
-        ? randInt(950, 1250)
-        : randInt(950, 1400)
-      : isSmall
-      ? randInt(550, 750)
-      : randInt(600, 880);
+    // Crisp, rhythmic standard sealing cadence
+    const stepMs = isOfficial ? (isSmall ? 1_000 : 1_050) : isSmall ? 620 : 680;
     boxCursor += stepMs;
     boxSealTimesMs.push(boxCursor);
   }
 
-  const completionBufferMs = isOfficial ? 1500 : 1000;
+  const completionBufferMs = isOfficial ? 1_500 : 1_000;
   let totalDurationMs = boxCursor + completionBufferMs;
 
-  // Safety cap: official draw NEVER exceeds MAX_OFFICIAL_DRAW_DURATION_MS (235s < 4 min!)
+  // Hard safety ceiling: official ceremony NEVER exceeds MAX_OFFICIAL_DRAW_DURATION_MS (235s < 4 min)
   if (totalDurationMs > MAX_OFFICIAL_DRAW_DURATION_MS) {
     const startOfBoxes = countdownStartMs + countdownMs;
     const currentBoxSpan = Math.max(1, totalDurationMs - startOfBoxes);
@@ -540,7 +261,7 @@ export function generateNewYearDrawShowPlan(
 
 /**
  * Computes how many boxes have sealed by `elapsedMs`.
- * Supports both randomized `showPlan.boxSealTimesMs` and legacy linear timing.
+ * Supports both crafted `showPlan.boxSealTimesMs` and legacy linear timing.
  */
 export function getRevealedBoxCountAt(
   elapsedMs: number,
@@ -564,7 +285,10 @@ export function getRevealedBoxCountAt(
 
   if (elapsedMs < timing.countdownMs) return 0;
   const afterCountdown = elapsedMs - timing.countdownMs;
-  return Math.min(participantCount, Math.floor(afterCountdown / Math.max(1, timing.stepIntervalMs)) + 1);
+  return Math.min(
+    participantCount,
+    Math.floor(afterCountdown / Math.max(1, timing.stepIntervalMs)) + 1
+  );
 }
 
 /**
@@ -599,25 +323,48 @@ export function getActiveShowMoment(
   showPlan?: NewYearDrawShowPlan | null
 ): ActiveShowMoment {
   if (status === "waiting") {
-    return { stage: "waiting", introSkit: null, midEvent: null, isFrozen: false, headline: null, subline: null };
+    return {
+      stage: "waiting",
+      introSkit: null,
+      midEvent: null,
+      isFrozen: false,
+      headline: null,
+      subline: null,
+    };
   }
   if (status === "completed") {
-    return { stage: "completed", introSkit: null, midEvent: null, isFrozen: false, headline: null, subline: null };
+    return {
+      stage: "completed",
+      introSkit: null,
+      midEvent: null,
+      isFrozen: false,
+      headline: null,
+      subline: null,
+    };
   }
   if (!showPlan) {
-    return { stage: "drawing", introSkit: null, midEvent: null, isFrozen: false, headline: null, subline: null };
+    return {
+      stage: "drawing",
+      introSkit: null,
+      midEvent: null,
+      isFrozen: false,
+      headline: null,
+      subline: null,
+    };
   }
 
   if (elapsedMs < showPlan.countdownStartMs) {
     const activeIntro =
-      showPlan.introSkits.find((s) => elapsedMs >= s.startMs && elapsedMs < s.endMs) ?? null;
+      showPlan.introSkits.find((s) => elapsedMs >= s.startMs && elapsedMs < s.endMs) ??
+      showPlan.introSkits[showPlan.introSkits.length - 1] ??
+      null;
     return {
       stage: "intro_skit",
       introSkit: activeIntro,
       midEvent: null,
       isFrozen: false,
       headline: activeIntro?.headline ?? "CANLI YAYIN BAŞLIYOR",
-      subline: activeIntro?.subline ?? "Uğur sahnede son hazırlıkları yapıyor...",
+      subline: activeIntro?.subline ?? "Uğur sahneye geliyor...",
     };
   }
 
@@ -627,8 +374,8 @@ export function getActiveShowMoment(
       introSkit: null,
       midEvent: null,
       isFrozen: false,
-      headline: "GERÇEK GERİ SAYIM BAŞLADI!",
-      subline: "Bu sefer şaka değil — yılbaşı eşleşmeleri mühürleniyor!",
+      headline: "GERİ SAYIM BAŞLADI!",
+      subline: "Uğur sahnede — yılbaşı eşleşmeleri mühürleniyor!",
     };
   }
 
