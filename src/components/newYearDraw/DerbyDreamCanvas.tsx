@@ -11,6 +11,7 @@ interface AssetSequence {
   box: number[];
 }
 interface UgurAssetsSubset {
+  body: AssetLayer;
   head: AssetLayer;
   mouth: AssetSequence;
   eye: AssetSequence;
@@ -140,8 +141,9 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Preload Uğur's EXACT untouched WebP face sprites (head + mouths + open/happy/closed eyes!)
+  // Preload Uğur's EXACT untouched WebP body + face sprites (body + head + mouths + open/happy/closed eyes!)
   const imgsRef = useRef<{
+    body: HTMLImageElement | null;
     head: HTMLImageElement | null;
     mouthNeutral: HTMLImageElement | null;
     mouthSmile: HTMLImageElement | null;
@@ -150,6 +152,7 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
     eyeHalfClosed: HTMLImageElement | null;
     eyeClosed: HTMLImageElement | null;
   }>({
+    body: null,
     head: null,
     mouthNeutral: null,
     mouthSmile: null,
@@ -167,6 +170,9 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
       img.onload = () => onLoad(img);
       img.src = src;
     };
+    loadImg(A.body.src, (img) => {
+      imgsRef.current.body = img;
+    });
     loadImg(A.head.src, (img) => {
       imgsRef.current.head = img;
     });
@@ -295,55 +301,406 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
       const rm = input.reducedMotion;
       const isCompact = cssW < 640;
 
+      /**
+       * Draws Uğur's REAL photographic suit torso (A.body) seamlessly aligned with his
+       * HUGE untouched WebP head + eyes + mouth in exact 1024x1536 figure space!
+       */
+      const drawRealUgurBust = (
+        cx: number,
+        chinY: number,
+        targetHeadH: number,
+        expression: "neutral" | "smile" | "drowsy" | "asleep",
+        headTiltRad = 0
+      ) => {
+        const imgs = imgsRef.current;
+        const hBox = A.head.box;
+        const bBox = A.body.box;
+        const s = targetHeadH / hBox[3];
+        const headCenterFigX = hBox[0] + hBox[2] * 0.5; // ~510
+        const chinFigY = hBox[1] + hBox[3] * 0.92; // ~278
+
+        // 1) Real photographic suit torso & broad shoulders
+        if (imgs.body && imgs.body.complete && imgs.body.naturalWidth > 0) {
+          const bx = cx + (bBox[0] - headCenterFigX) * s;
+          const by = chinY + (bBox[1] - chinFigY) * s;
+          ctx.drawImage(imgs.body, bx, by, bBox[2] * s, bBox[3] * s);
+        }
+
+        // 2) Exact unmodified WebP head with optional gentle sleep tilt
+        ctx.save();
+        ctx.translate(cx, chinY);
+        if (headTiltRad !== 0) ctx.rotate(headTiltRad);
+        drawExactUgurHead(ctx, 0, 0, targetHeadH, expression);
+        ctx.restore();
+      };
+
+      /**
+       * Draws a realistic tailored suit arm + crisp white shirt cuff + anatomical 5-finger pushing hand!
+       * side = -1 (left arm pushing left wall outward), side = +1 (right arm pushing right wall outward).
+       */
+      const drawRealisticPushingArmAndHand = (
+        shoulderX: number,
+        shoulderY: number,
+        handX: number,
+        handY: number,
+        side: -1 | 1,
+        handScale: number,
+        strain: number
+      ) => {
+        // 1) Muscular bent suit jacket arm connecting Uğur's shoulder to the pushing wrist
+        const elbowX = lerp(shoulderX, handX, 0.44) + side * 12 * handScale;
+        const elbowY = lerp(shoulderY, handY, 0.52) + 42 * handScale;
+        const wristX = handX - side * 26 * handScale;
+        const wristY = handY + 12 * handScale;
+
+        ctx.save();
+        // Suit jacket upper arm & forearm
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = "#0b1222";
+        ctx.lineWidth = 44 * handScale;
+        ctx.beginPath();
+        ctx.moveTo(shoulderX, shoulderY);
+        ctx.quadraticCurveTo(elbowX, elbowY, wristX, wristY);
+        ctx.stroke();
+
+        // Suit fabric rim highlight
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.24)";
+        ctx.lineWidth = 10 * handScale;
+        ctx.beginPath();
+        ctx.moveTo(shoulderX, shoulderY - 12 * handScale);
+        ctx.quadraticCurveTo(elbowX, elbowY - 12 * handScale, wristX, wristY - 10 * handScale);
+        ctx.stroke();
+
+        // Crisp white dress shirt cuff right at the wrist
+        const cuffAngle = Math.atan2(handY - elbowY, handX - elbowX);
+        ctx.save();
+        ctx.translate(wristX, wristY);
+        ctx.rotate(cuffAngle);
+        ctx.fillStyle = "#f8fafc";
+        ctx.strokeStyle = "#94a3b8";
+        ctx.lineWidth = 1.6 * handScale;
+        ctx.beginPath();
+        ctx.roundRect(-8 * handScale, -18 * handScale, 20 * handScale, 36 * handScale, 4 * handScale);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        // 2) Anatomical 5-finger pushing hand pressing flat & hard against the glass wall!
+        ctx.save();
+        ctx.translate(handX, handY);
+        // Mirror horizontally for right hand so fingers always point outward into the wall!
+        ctx.scale(-side * handScale, handScale);
+        ctx.rotate(-0.14 - strain * 0.08);
+
+        // Warm realistic skin gradient matched to Uğur's real WebP skin tone
+        const skinGrad = ctx.createLinearGradient(-44, -46, 32, 48);
+        skinGrad.addColorStop(0, "#f7cfb0");
+        skinGrad.addColorStop(0.5, "#e4ad82");
+        skinGrad.addColorStop(1, "#be7b50");
+
+        ctx.fillStyle = skinGrad;
+        ctx.strokeStyle = "#7c3e1d";
+        ctx.lineWidth = 2.1;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+
+        // Contact pressure aura right where palm & fingertips crush the glass wall!
+        if (strain > 0.08) {
+          const glow = ctx.createRadialGradient(-32, 0, 4, -32, 0, 56);
+          glow.addColorStop(0, `rgba(255, 248, 210, ${(0.28 + strain * 0.45).toFixed(2)})`);
+          glow.addColorStop(0.5, `rgba(250, 204, 21, ${(0.14 + strain * 0.22).toFixed(2)})`);
+          glow.addColorStop(1, "rgba(250, 204, 21, 0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(-32, 0, 56, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = skinGrad;
+
+        // Helper for each realistic finger (tapered shaft + knuckle crease + soft natural fingernail)
+        const drawFinger = (
+          bx: number,
+          by: number,
+          len: number,
+          thick: number,
+          angle: number
+        ) => {
+          ctx.save();
+          ctx.translate(bx, by);
+          ctx.rotate(angle);
+          ctx.beginPath();
+          ctx.moveTo(0, -thick * 0.52);
+          ctx.quadraticCurveTo(-len * 0.55, -thick * 0.54, -len, -thick * 0.36);
+          ctx.arc(-len, 0, thick * 0.36, -Math.PI * 0.5, Math.PI * 0.5, true);
+          ctx.quadraticCurveTo(-len * 0.55, thick * 0.54, 0, thick * 0.52);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Middle & distal knuckle creases
+          ctx.strokeStyle = "rgba(124, 62, 29, 0.55)";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(-len * 0.38, -thick * 0.36);
+          ctx.lineTo(-len * 0.38, thick * 0.36);
+          ctx.moveTo(-len * 0.7, -thick * 0.3);
+          ctx.lineTo(-len * 0.7, thick * 0.3);
+          ctx.stroke();
+
+          // Soft natural fingernail
+          ctx.fillStyle = "#fde8d8";
+          ctx.strokeStyle = "rgba(180, 118, 76, 0.65)";
+          ctx.lineWidth = 1.0;
+          ctx.beginPath();
+          ctx.ellipse(-len + 2.5, 0, thick * 0.34, thick * 0.24, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = skinGrad;
+          ctx.strokeStyle = "#7c3e1d";
+          ctx.lineWidth = 2.1;
+          ctx.restore();
+        };
+
+        // 4 Articulated fingers splayed & bracing hard against the wall
+        drawFinger(-8, -24, 44, 14.5, 0.24); // Index
+        drawFinger(-12, -7, 49, 15.2, 0.05); // Middle
+        drawFinger(-10, 11, 45, 14.2, -0.1); // Ring
+        drawFinger(-4, 27, 36, 12.2, -0.26); // Pinky
+
+        // Main palm / back of hand
+        ctx.beginPath();
+        ctx.moveTo(26, -24);
+        ctx.quadraticCurveTo(6, -34, -12, -29);
+        ctx.quadraticCurveTo(-22, 0, -10, 32);
+        ctx.quadraticCurveTo(10, 36, 26, 24);
+        ctx.quadraticCurveTo(32, 0, 26, -24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Opposable thumb bracing firmly upward along the fracture edge
+        drawFinger(6, -24, 34, 16.5, 0.88);
+
+        // Palm tendon & knuckle shading for photographic depth
+        ctx.strokeStyle = "rgba(130, 68, 34, 0.38)";
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(14, -18);
+        ctx.quadraticCurveTo(-2, -16, -9, -20);
+        ctx.moveTo(16, -4);
+        ctx.quadraticCurveTo(0, -4, -11, -5);
+        ctx.moveTo(15, 10);
+        ctx.quadraticCurveTo(0, 10, -9, 11);
+        ctx.stroke();
+
+        // Knuckle specular highlights
+        ctx.fillStyle = "rgba(255, 236, 214, 0.55)";
+        for (const [kx, ky] of [
+          [-9, -21],
+          [-11, -6],
+          [-9, 10],
+          [-5, 24],
+        ]) {
+          ctx.beginPath();
+          ctx.arc(kx, ky, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+        ctx.restore();
+      };
+
+      /** Helper: draw branching spiderweb glass fracture lines radiating from an exact palm impact point! */
+      const drawGlassFractureWeb = (
+        ox: number,
+        oy: number,
+        radius: number,
+        intensity: number,
+        seedOffset: number
+      ) => {
+        if (intensity <= 0.02) return;
+        ctx.save();
+        ctx.lineCap = "round";
+        const branches = 9;
+        for (let b = 0; b < branches; b++) {
+          const ang = (b / branches) * Math.PI * 2 + seedOffset;
+          const rLen = radius * (0.65 + ((b * 37) % 10) * 0.055) * intensity;
+          const midX = ox + Math.cos(ang + 0.1) * rLen * 0.52;
+          const midY = oy + Math.sin(ang + 0.1) * rLen * 0.52;
+          const endX = ox + Math.cos(ang - 0.05) * rLen;
+          const endY = oy + Math.sin(ang - 0.05) * rLen;
+
+          // Bright white-gold inner glass crack core
+          ctx.strokeStyle = `rgba(255, 250, 224, ${(0.45 + intensity * 0.55).toFixed(2)})`;
+          ctx.lineWidth = 1.6 + intensity * 2.4;
+          ctx.beginPath();
+          ctx.moveTo(ox, oy);
+          ctx.lineTo(midX, midY);
+          ctx.lineTo(endX, endY);
+          ctx.stroke();
+
+          // Secondary fork crack
+          if (intensity > 0.35) {
+            ctx.strokeStyle = `rgba(250, 204, 21, ${(intensity * 0.7).toFixed(2)})`;
+            ctx.lineWidth = 1.2 + intensity * 1.1;
+            ctx.beginPath();
+            ctx.moveTo(midX, midY);
+            ctx.lineTo(
+              midX + Math.cos(ang + 0.55) * rLen * 0.38,
+              midY + Math.sin(ang + 0.55) * rLen * 0.38
+            );
+            ctx.stroke();
+          }
+        }
+        // Concentric glass stress ring around palm
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(intensity * 0.55).toFixed(2)})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(ox, oy, Math.max(16, radius * 0.24 * intensity), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      };
+
       // =========================================================================
-      // ACT 1: KAPSAPP SCREEN SHATTER -> BIG-HEAD UĞUR SLEEP (Zzz) -> WHITE FADE
+      // ACT 1: MASSIVE UĞUR WALL-PUSH & KAPSAPP SHATTER -> GIANT SLEEP -> WHITE FADE
       // =========================================================================
       if (input.mode === "shatter_sleep") {
         const u = clamp(input.shatterU, 0, 1);
-        const smashU = 0.27;
+        const smashU = 0.34;
         const isSmashed = u >= smashU;
 
-        // Deep cinematic backdrop behind shattering KapsApp
+        // Deep dramatic spotlight studio breach backdrop behind the cracking KapsApp walls
         const bgGrad = ctx.createRadialGradient(
           cssW * 0.5,
-          cssH * 0.46,
-          20,
+          cssH * 0.44,
+          18,
           cssW * 0.5,
           cssH * 0.5,
-          Math.max(cssW, cssH) * 0.78
+          Math.max(cssW, cssH) * 0.8
         );
-        bgGrad.addColorStop(0, "#191032");
-        bgGrad.addColorStop(0.55, "#090717");
+        bgGrad.addColorStop(0, isSmashed ? "#25144a" : "#2e1856");
+        bgGrad.addColorStop(0.45, "#0d0920");
         bgGrad.addColorStop(1, "#03040a");
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, cssW, cssH);
 
-        // Camera impact shake right on smash!
+        // Volumetric golden god-rays streaming out through the breach Uğur is forcing open!
+        const rayAlpha = isSmashed ? clamp(1 - (u - smashU) * 1.4, 0.2, 0.9) : 0.25 + (u / smashU) * 0.65;
+        ctx.save();
+        ctx.globalCompositeOperation = "screen";
+        const rayGrad = ctx.createRadialGradient(
+          cssW * 0.5,
+          cssH * 0.52,
+          10,
+          cssW * 0.5,
+          cssH * 0.52,
+          Math.max(cssW, cssH) * 0.72
+        );
+        rayGrad.addColorStop(0, `rgba(253, 224, 71, ${(rayAlpha * 0.42).toFixed(2)})`);
+        rayGrad.addColorStop(0.45, `rgba(167, 139, 250, ${(rayAlpha * 0.2).toFixed(2)})`);
+        rayGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = rayGrad;
+        ctx.fillRect(0, 0, cssW, cssH);
+        ctx.restore();
+
+        // Camera impact shake: sharp jolts on Crack #1 (0.05), Crack #2 (0.17), and HUGE Detonation (0.34)!
         const postSmashSec = isSmashed ? (u - smashU) * 12.8 : 0;
-        const shakeAmp = !rm && isSmashed && postSmashSec < 0.75 ? (1 - postSmashSec / 0.75) * 20 : 0;
-        const preJitter = !rm && !isSmashed ? Math.pow(u / smashU, 2) * 7 : 0;
-        const sx = (shakeAmp + preJitter) * Math.sin(t * 95);
-        const sy = (shakeAmp + preJitter) * Math.cos(t * 84);
+        let shakeAmp = 0;
+        if (!rm) {
+          if (isSmashed && postSmashSec < 0.95) {
+            shakeAmp = (1 - postSmashSec / 0.95) * 28;
+          } else if (!isSmashed) {
+            const heave1Shock = u >= 0.04 && u < 0.11 ? (1 - (u - 0.04) / 0.07) * 12 : 0;
+            const heave2Shock = u >= 0.16 && u < 0.24 ? (1 - (u - 0.16) / 0.08) * 18 : 0;
+            const strainVib = Math.pow(u / smashU, 1.8) * 9;
+            shakeAmp = heave1Shock + heave2Shock + strainVib;
+          }
+        }
+        const sx = shakeAmp * Math.sin(t * 105);
+        const sy = shakeAmp * Math.cos(t * 92);
 
         ctx.save();
         ctx.translate(sx, sy);
 
-        // --- PHASE 1A (u < 0.27): Stylized KapsApp Ana Sayfa + Countdown being pried apart by Uğur! ---
+        // --- PHASE 1A (u < 0.34): 3-HEAVE MUSCULAR WALL PUSH -> CRACK -> CRACK -> SMASH! ---
         if (!isSmashed) {
-          const pry = E.io(clamp(u / smashU, 0, 1));
-          const splitHalf = pry * (isCompact ? 34 : 78);
+          // Piecewise dramatic 3-heave push curve (push -> brace -> shove harder -> windup -> EXPLOSIVE THRUST!)
+          let wallSplitNorm = 0;
+          let pushStrain = 0;
+          let crackLevel = 0;
+          if (u < 0.14) {
+            // Heave 1: Uğur rises huge & slams hands onto both walls -> Crack #1!
+            const h1 = clamp(u / 0.14, 0, 1);
+            wallSplitNorm = lerp(0.08, 0.34, E.o(h1));
+            pushStrain = Math.sin(h1 * Math.PI) * 0.7 + h1 * 0.35;
+            crackLevel = lerp(0.15, 0.48, E.o(h1));
+          } else if (u < 0.26) {
+            // Heave 2: Uğur leans forward & shoves the heavy KapsApp walls far wider -> Crack #2!
+            const h2 = clamp((u - 0.14) / 0.12, 0, 1);
+            wallSplitNorm = lerp(0.34, 0.68, E.io(h2));
+            pushStrain = 0.55 + Math.sin(h2 * Math.PI) * 0.45;
+            crackLevel = lerp(0.48, 0.86, E.o(h2));
+          } else {
+            // Heave 3: Quick coil back then FULL-POWER SMASH THRUST!
+            const h3 = clamp((u - 0.26) / (smashU - 0.26), 0, 1);
+            wallSplitNorm =
+              h3 < 0.35
+                ? lerp(0.68, 0.62, h3 / 0.35)
+                : lerp(0.62, 1.08, E.o((h3 - 0.35) / 0.65));
+            pushStrain = 0.85 + h3 * 0.45;
+            crackLevel = lerp(0.86, 1.25, h3);
+          }
 
-          // Draw stylized KapsApp Home UI splitting left & right
-          const drawKapsAppMock = (side: "left" | "right") => {
+          const maxSplitHalf = isCompact ? cssW * 0.3 : Math.min(cssW * 0.28, 340);
+          const splitHalf = wallSplitNorm * maxSplitHalf;
+
+          // 1) MASSIVE UĞUR emerging right through the widening chasm between the two KapsApp walls!
+          const riseProg = E.o(clamp(u / 0.14, 0, 1));
+          const ugurHeadH = isCompact
+            ? Math.min(cssH * 0.42, 260)
+            : Math.min(cssH * 0.48, 360);
+          const ugurZoom = lerp(0.88, 1.18, clamp(u / smashU, 0, 1));
+          const ugurChinY = lerp(cssH * 0.86, cssH * 0.58, riseProg) + Math.sin(t * 16) * pushStrain * 4;
+
+          ctx.save();
+          ctx.translate(cssW * 0.5, ugurChinY);
+          ctx.scale(ugurZoom, ugurZoom);
+          drawRealUgurBust(0, 0, ugurHeadH, u > 0.28 ? "smile" : "neutral", Math.sin(t * 9) * 0.03 * pushStrain);
+          ctx.restore();
+
+          // 2) HEAVY LEFT & RIGHT KAPSAPP WALLS BEING FORCED APART!
+          const drawKapsAppWall = (side: "left" | "right") => {
+            const dir = side === "left" ? -1 : 1;
+            const wallEdgeX = cssW * 0.5 + dir * splitHalf;
+
             ctx.save();
+            // Clip each heavy fractured wall with a jagged center seam!
             ctx.beginPath();
-            if (side === "left") ctx.rect(-120, -40, cssW * 0.5 + 120, cssH + 80);
-            else ctx.rect(cssW * 0.5, -40, cssW * 0.5 + 120, cssH + 80);
+            if (side === "left") {
+              ctx.moveTo(-140, -60);
+              ctx.lineTo(wallEdgeX, -60);
+              ctx.lineTo(wallEdgeX - 18, cssH * 0.22);
+              ctx.lineTo(wallEdgeX + 12, cssH * 0.44);
+              ctx.lineTo(wallEdgeX - 14, cssH * 0.68);
+              ctx.lineTo(wallEdgeX + 10, cssH + 60);
+              ctx.lineTo(-140, cssH + 60);
+            } else {
+              ctx.moveTo(cssW + 140, -60);
+              ctx.lineTo(wallEdgeX, -60);
+              ctx.lineTo(wallEdgeX - 18, cssH * 0.22);
+              ctx.lineTo(wallEdgeX + 12, cssH * 0.44);
+              ctx.lineTo(wallEdgeX - 14, cssH * 0.68);
+              ctx.lineTo(wallEdgeX + 10, cssH + 60);
+              ctx.lineTo(cssW + 140, cssH + 60);
+            }
+            ctx.closePath();
             ctx.clip();
 
-            const dir = side === "left" ? -1 : 1;
-            ctx.translate(dir * splitHalf, -pry * 14);
-            ctx.rotate(dir * pry * 0.045);
+            ctx.translate(dir * splitHalf, -wallSplitNorm * 16);
+            ctx.rotate(dir * wallSplitNorm * 0.055);
 
             // Dark violet KapsApp surface
             ctx.fillStyle = "#0e081f";
@@ -353,13 +710,14 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
             if (!isCompact) {
               ctx.fillStyle = "#120a26";
               ctx.fillRect(0, 0, 210, cssH);
-              ctx.strokeStyle = "rgba(139, 92, 246, 0.2)";
+              ctx.strokeStyle = "rgba(139, 92, 246, 0.25)";
               ctx.strokeRect(0, 0, 210, cssH);
               ctx.fillStyle = "#ffffff";
               ctx.font = "900 18px system-ui, sans-serif";
+              ctx.textAlign = "left";
               ctx.fillText("KA  KapsApp", 22, 42);
               for (let m = 0; m < 7; m++) {
-                ctx.fillStyle = m === 1 ? "rgba(250,204,21,0.18)" : "rgba(255,255,255,0.06)";
+                ctx.fillStyle = m === 1 ? "rgba(250,204,21,0.2)" : "rgba(255,255,255,0.06)";
                 ctx.beginPath();
                 ctx.roundRect(18, 78 + m * 42, 174, 30, 8);
                 ctx.fill();
@@ -374,13 +732,13 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
             ctx.beginPath();
             ctx.roundRect(mainX, 24, mainW, 96, 20);
             ctx.fill();
-            ctx.strokeStyle = "rgba(139, 92, 246, 0.28)";
-            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = "rgba(139, 92, 246, 0.32)";
+            ctx.lineWidth = 1.6;
             ctx.stroke();
 
-            // Center Yılbaşı Çekilişi 2026 + 10:46 Countdown Board!
+            // Center Yılbaşı Çekilişi 2026 + Countdown Board
             const cardY = 144;
-            const cardH = Math.min(220, cssH * 0.36);
+            const cardH = Math.min(230, cssH * 0.36);
             const cardGrad = ctx.createLinearGradient(mainX, cardY, mainX + mainW, cardY + cardH);
             cardGrad.addColorStop(0, "#060d1f");
             cardGrad.addColorStop(0.55, "#0b1938");
@@ -389,8 +747,8 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
             ctx.beginPath();
             ctx.roundRect(mainX, cardY, mainW, cardH, 22);
             ctx.fill();
-            ctx.strokeStyle = "rgba(250, 204, 21, 0.65)";
-            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = "rgba(250, 204, 21, 0.72)";
+            ctx.lineWidth = 2.6;
             ctx.stroke();
 
             ctx.fillStyle = "#fde047";
@@ -398,10 +756,9 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
             ctx.textAlign = "center";
             ctx.fillText("3 ARALIK · 10:46 YILBAŞI ÇEKİLİŞİ GERİ SAYIMI", cssW * 0.5, cardY + 38);
 
-            const secLeft = Math.max(0, Math.ceil((1 - u / smashU) * 3));
             ctx.fillStyle = "#ffffff";
             ctx.font = `900 ${isCompact ? 42 : 66}px monospace`;
-            ctx.fillText(`00 : 00 : 0${secLeft}`, cssW * 0.5, cardY + cardH * 0.62);
+            ctx.fillText("00 : 00 : 00", cssW * 0.5, cardY + cardH * 0.64);
 
             // Lower cards (Genel Sohbet + Günün Ders Akışı)
             const botY = cardY + cardH + 22;
@@ -411,126 +768,171 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
             ctx.roundRect(mainX, botY, mainW * 0.48, botH, 20);
             ctx.roundRect(mainX + mainW * 0.52, botY, mainW * 0.48, botH, 20);
             ctx.fill();
-            ctx.strokeStyle = "rgba(139, 92, 246, 0.22)";
+            ctx.strokeStyle = "rgba(139, 92, 246, 0.25)";
             ctx.stroke();
 
             ctx.restore();
+
+            // 3D beveled glowing fractured glass wall thickness edge along the jagged crack!
+            ctx.save();
+            ctx.strokeStyle = `rgba(255, 248, 215, ${(0.65 + wallSplitNorm * 0.35).toFixed(2)})`;
+            ctx.lineWidth = isCompact ? 5 : 8;
+            ctx.lineJoin = "miter";
+            ctx.beginPath();
+            ctx.moveTo(wallEdgeX, -40);
+            ctx.lineTo(wallEdgeX - 18, cssH * 0.22);
+            ctx.lineTo(wallEdgeX + 12, cssH * 0.44);
+            ctx.lineTo(wallEdgeX - 14, cssH * 0.68);
+            ctx.lineTo(wallEdgeX + 10, cssH + 40);
+            ctx.stroke();
+            ctx.strokeStyle = "rgba(250, 204, 21, 0.75)";
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+            ctx.restore();
+
+            // Spiderweb glass fractures radiating DIRECTLY from where Uğur's hand pushes this wall!
+            const palmImpactX = wallEdgeX + dir * (isCompact ? 12 : 20);
+            const palmImpactY = cssH * 0.52;
+            drawGlassFractureWeb(
+              palmImpactX,
+              palmImpactY,
+              isCompact ? 190 : 340,
+              crackLevel,
+              side === "left" ? 0.22 : 0.74
+            );
           };
 
-          drawKapsAppMock("left");
-          drawKapsAppMock("right");
+          drawKapsAppWall("left");
+          drawKapsAppWall("right");
 
-          // Uğur's HUGE real head + TWO hands rising from underneath the center split & prying it open!
-          const headH = isCompact ? 190 : 280;
-          const headY = lerp(cssH + 80, cssH * 0.66, pry);
-          drawExactUgurHead(ctx, cssW * 0.5, headY, headH, "neutral");
+          // 3) FOREGROUND: UĞUR'S REAL SUIT ARMS & ANATOMICAL 5-FINGER HANDS SHOVING BOTH WALLS APART!
+          const handScale = isCompact ? 1.15 : Math.min(1.85, Math.max(1.35, cssW / 860));
+          const shoulderOffset = ugurHeadH * 0.54 * ugurZoom;
+          const shoulderY = ugurChinY + ugurHeadH * 0.22 * ugurZoom;
+          const leftHandX = cssW * 0.5 - splitHalf + (isCompact ? 8 : 14);
+          const rightHandX = cssW * 0.5 + splitHalf - (isCompact ? 8 : 14);
+          const handsY = cssH * 0.52 + Math.sin(t * 22) * pushStrain * 3;
 
-          // Left & right gripping hands prying the crack apart
-          const handSpread = lerp(42, isCompact ? 115 : 190, pry);
-          const handY = lerp(cssH * 0.85, cssH * 0.52, pry);
-          for (const dir of [-1, 1]) {
+          drawRealisticPushingArmAndHand(
+            cssW * 0.5 - shoulderOffset,
+            shoulderY,
+            leftHandX,
+            handsY,
+            -1,
+            handScale,
+            pushStrain
+          );
+          drawRealisticPushingArmAndHand(
+            cssW * 0.5 + shoulderOffset,
+            shoulderY,
+            rightHandX,
+            handsY,
+            1,
+            handScale,
+            pushStrain
+          );
+
+          // Flying hairline glass splinters & sparks shooting off on Heave 1 & Heave 2 cracks!
+          if (!rm && crackLevel > 0.25) {
             ctx.save();
-            ctx.translate(cssW * 0.5 + dir * handSpread, handY);
-            ctx.rotate(dir * 0.28);
-            ctx.fillStyle = "#eab68a";
-            ctx.strokeStyle = "#7c2d12";
-            ctx.lineWidth = 2.5;
-            ctx.beginPath();
-            ctx.roundRect(-24, -18, 48, 36, 12);
-            ctx.fill();
-            ctx.stroke();
+            for (let sp = 0; sp < 18; sp++) {
+              const pPhase = (t * 2.4 + sp * 0.37) % 1;
+              const sideDir = sp % 2 === 0 ? -1 : 1;
+              const baseX = cssW * 0.5 + sideDir * splitHalf;
+              const baseY = cssH * (0.28 + ((sp * 19) % 46) * 0.01);
+              const px = baseX + sideDir * pPhase * (60 + (sp % 5) * 32);
+              const py = baseY - pPhase * 45 + pPhase * pPhase * 150;
+              ctx.globalAlpha = (1 - pPhase) * 0.9;
+              ctx.fillStyle = sp % 3 === 0 ? "#fde047" : "#f8fafc";
+              ctx.save();
+              ctx.translate(px, py);
+              ctx.rotate(pPhase * 9 + sp);
+              ctx.fillRect(-5, -2.5, 10, 5);
+              ctx.restore();
+            }
             ctx.restore();
           }
-
-          // Spiderweb glowing fracture lines across the entire viewport!
-          ctx.save();
-          ctx.strokeStyle = `rgba(255, 250, 220, ${0.35 + pry * 0.65})`;
-          ctx.lineWidth = 2 + pry * 3;
-          const rays = 12;
-          for (let r = 0; r < rays; r++) {
-            const ang = (r / rays) * Math.PI * 2 + 0.15;
-            const len = Math.max(cssW, cssH) * (0.22 + pry * 0.58);
-            ctx.beginPath();
-            ctx.moveTo(cssW * 0.5, cssH * 0.5);
-            const midX = cssW * 0.5 + Math.cos(ang + 0.08) * len * 0.5;
-            const midY = cssH * 0.5 + Math.sin(ang + 0.08) * len * 0.5;
-            ctx.lineTo(midX, midY);
-            ctx.lineTo(cssW * 0.5 + Math.cos(ang) * len, cssH * 0.5 + Math.sin(ang) * len);
-            ctx.stroke();
-          }
-          ctx.restore();
         } else {
-          // --- PHASE 1B (u >= 0.27): SHATTERED KAPSAPP SHARDS EXPLODING + HUGE UĞUR HEAD FALLS ASLEEP! ---
+          // --- PHASE 1B (u >= 0.34): MASSIVE KAPSAPP EXPLOSION + GIANT UĞUR FALLS ASLEEP (Z Zzz ZzZ)! ---
 
-          // 1) BIG-HEAD UĞUR rises HUGE & glorious in center foreground, then closes eyes & sleeps!
-          const headAppear = E.oBack(clamp((u - smashU) / 0.12, 0, 1));
+          // 1) GIANT REAL UĞUR (real suit torso + HUGE exact untouched WebP head!) filling foreground!
+          const stepThrough = E.oBack(clamp((u - smashU) / 0.14, 0, 1));
           const bigHeadH = isCompact
-            ? Math.min(cssH * 0.52, 290)
-            : Math.min(cssH * 0.58, 390);
+            ? Math.min(cssH * 0.54, 320)
+            : Math.min(cssH * 0.62, 460);
           const sleepTilt =
-            u > 0.52
-              ? lerp(0, 0.14, E.io(clamp((u - 0.52) / 0.16, 0, 1))) +
+            u > 0.54
+              ? lerp(0, 0.15, E.io(clamp((u - 0.54) / 0.15, 0, 1))) +
                 Math.sin(t * 1.9) * 0.025
               : 0;
-          const sleepBob = u > 0.52 ? Math.sin(t * 2.1) * 7 : 0;
+          const sleepBob = u > 0.54 ? Math.sin(t * 2.1) * 8 : 0;
 
           const headExpr: "neutral" | "smile" | "drowsy" | "asleep" =
-            u < 0.44 ? "smile" : u < 0.53 ? "drowsy" : "asleep";
+            u < 0.46 ? "smile" : u < 0.55 ? "drowsy" : "asleep";
 
-          // Golden-violet dream aura behind Uğur's big head
-          const auraR = bigHeadH * 0.82;
+          // Golden-violet cinematic aura behind giant Uğur
+          const auraR = bigHeadH * 0.95;
           const aura = ctx.createRadialGradient(
             cssW * 0.5,
-            cssH * 0.5,
-            12,
+            cssH * 0.48,
+            14,
             cssW * 0.5,
             cssH * 0.5,
             auraR
           );
-          aura.addColorStop(0, "rgba(250, 204, 21, 0.26)");
-          aura.addColorStop(0.55, "rgba(139, 92, 246, 0.14)");
+          aura.addColorStop(0, "rgba(250, 204, 21, 0.3)");
+          aura.addColorStop(0.55, "rgba(139, 92, 246, 0.16)");
           aura.addColorStop(1, "rgba(0, 0, 0, 0)");
           ctx.fillStyle = aura;
           ctx.beginPath();
           ctx.arc(cssW * 0.5, cssH * 0.5, auraR, 0, Math.PI * 2);
           ctx.fill();
 
-          // Suit shoulders tucked neatly below his giant head
+          // Real Uğur Bust (real suit + MASSIVE exact head!)
           ctx.save();
-          ctx.translate(cssW * 0.5, cssH * 0.56 + bigHeadH * 0.14 + sleepBob);
-          ctx.scale(headAppear, headAppear);
-          ctx.fillStyle = "#0f172a";
-          ctx.beginPath();
-          ctx.ellipse(0, bigHeadH * 0.22, bigHeadH * 0.46, bigHeadH * 0.24, 0, Math.PI, Math.PI * 2);
-          ctx.fill();
-          // White shirt collar & gold tie accent
-          ctx.fillStyle = "#f8fafc";
-          ctx.beginPath();
-          ctx.moveTo(-24, bigHeadH * 0.02);
-          ctx.lineTo(0, bigHeadH * 0.18);
-          ctx.lineTo(24, bigHeadH * 0.02);
-          ctx.closePath();
-          ctx.fill();
+          ctx.translate(cssW * 0.5, cssH * 0.64 + sleepBob);
+          const popScale = lerp(0.86, 1.0, stepThrough);
+          ctx.scale(popScale, popScale);
+          drawRealUgurBust(0, 0, bigHeadH, headExpr, sleepTilt);
           ctx.restore();
 
-          // Uğur's HUGE exact head (100% untouched!) with closed eyes when sleeping
-          ctx.save();
-          ctx.translate(cssW * 0.5, cssH * 0.62 + sleepBob);
-          ctx.rotate(sleepTilt);
-          ctx.scale(headAppear, headAppear);
-          drawExactUgurHead(ctx, 0, 0, bigHeadH, headExpr);
-          ctx.restore();
+          // Follow-through of both real 5-finger hands flinging outward right after smashing the walls!
+          if (postSmashSec < 0.9) {
+            const flingU = E.o(clamp(postSmashSec / 0.9, 0, 1));
+            const handScale = isCompact ? 1.25 : 1.7;
+            ctx.save();
+            ctx.globalAlpha = clamp(1 - (flingU - 0.55) / 0.45, 0, 1);
+            drawRealisticPushingArmAndHand(
+              cssW * 0.5 - bigHeadH * 0.58,
+              cssH * 0.72,
+              lerp(cssW * 0.22, -120, flingU),
+              lerp(cssH * 0.52, cssH * 0.44, flingU),
+              -1,
+              handScale,
+              1 - flingU
+            );
+            drawRealisticPushingArmAndHand(
+              cssW * 0.5 + bigHeadH * 0.58,
+              cssH * 0.72,
+              lerp(cssW * 0.78, cssW + 120, flingU),
+              lerp(cssH * 0.52, cssH * 0.44, flingU),
+              1,
+              handScale,
+              1 - flingU
+            );
+            ctx.restore();
+          }
 
-          // Shattering 3D KapsApp UI Glass Shards exploding outward across viewport!
+          // Shattering 3D KapsApp UI Glass Shards exploding outward across the entire viewport!
           const shardT = postSmashSec;
-          if (shardT < 2.8) {
-            const shardAlpha = clamp(1 - (shardT - 1.4) / 1.4, 0, 1);
+          if (shardT < 2.9) {
+            const shardAlpha = clamp(1 - (shardT - 1.5) / 1.4, 0, 1);
             ctx.save();
             ctx.globalAlpha = shardAlpha;
             for (const sh of SHARD_SPECS) {
-              const px = (sh.x0 + sh.vx * shardT * 0.9) * cssW;
-              const py = (sh.y0 + sh.vy * shardT * 0.9 + 0.52 * shardT * shardT) * cssH;
-              if (py > cssH + 140 || px < -160 || px > cssW + 160) continue;
+              const px = (sh.x0 + sh.vx * shardT * 1.05) * cssW;
+              const py = (sh.y0 + sh.vy * shardT * 1.0 + 0.58 * shardT * shardT) * cssH;
+              if (py > cssH + 160 || px < -180 || px > cssW + 180) continue;
               const sw = sh.w * cssW;
               const shH = sh.h * cssH;
               ctx.save();
@@ -546,10 +948,10 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
               ctx.closePath();
               ctx.fill();
               ctx.strokeStyle = sh.border;
-              ctx.lineWidth = sh.isGold ? 2.4 : 1.4;
+              ctx.lineWidth = sh.isGold ? 2.6 : 1.5;
               ctx.stroke();
               // Glass specular reflection glint
-              ctx.fillStyle = "rgba(255,255,255,0.14)";
+              ctx.fillStyle = "rgba(255,255,255,0.18)";
               ctx.beginPath();
               ctx.moveTo(-sw * 0.35, -shH * 0.32);
               ctx.lineTo(sw * 0.25, -shH * 0.24);
@@ -561,26 +963,31 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
             ctx.restore();
           }
 
-          // Smash shockwave & impact flash right at u = 0.27
-          if (postSmashSec < 0.7) {
-            const flashU = clamp(postSmashSec / 0.7, 0, 1);
-            ctx.fillStyle = `rgba(255, 252, 235, ${(1 - flashU) * 0.75})`;
+          // Dual shockwave rings & impact flash right at smash detonation!
+          if (postSmashSec < 0.78) {
+            const flashU = clamp(postSmashSec / 0.78, 0, 1);
+            ctx.fillStyle = `rgba(255, 252, 235, ${(1 - flashU) * 0.8})`;
             ctx.fillRect(-40, -40, cssW + 80, cssH + 80);
-            ctx.strokeStyle = `rgba(250, 204, 21, ${(1 - flashU) * 0.9})`;
-            ctx.lineWidth = 6 * (1 - flashU);
+            ctx.strokeStyle = `rgba(250, 204, 21, ${(1 - flashU) * 0.95})`;
+            ctx.lineWidth = 8 * (1 - flashU);
             ctx.beginPath();
-            ctx.arc(cssW * 0.5, cssH * 0.5, 40 + flashU * Math.max(cssW, cssH) * 0.65, 0, Math.PI * 2);
+            ctx.arc(cssW * 0.5, cssH * 0.5, 40 + flashU * Math.max(cssW, cssH) * 0.7, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(1 - flashU) * 0.75})`;
+            ctx.lineWidth = 4 * (1 - flashU);
+            ctx.beginPath();
+            ctx.arc(cssW * 0.5, cssH * 0.5, 20 + flashU * Math.max(cssW, cssH) * 0.45, 0, Math.PI * 2);
             ctx.stroke();
           }
 
           // Floating "Z", "Zzz", "ZzZ" sleep bubbles rising from Uğur's giant sleeping head!
-          if (u >= 0.52) {
-            const sleepProgress = clamp((u - 0.52) / 0.34, 0, 1);
+          if (u >= 0.54) {
+            const sleepProgress = clamp((u - 0.54) / 0.34, 0, 1);
             const zItems = [
-              { text: "Z", delay: 0.0, size: isCompact ? 34 : 46, dx: 76 },
-              { text: "Zzz", delay: 0.18, size: isCompact ? 42 : 58, dx: 124 },
-              { text: "ZzZ", delay: 0.38, size: isCompact ? 50 : 68, dx: 98 },
-              { text: "Zzz...", delay: 0.58, size: isCompact ? 38 : 52, dx: 150 },
+              { text: "Z", delay: 0.0, size: isCompact ? 38 : 52, dx: 92 },
+              { text: "Zzz", delay: 0.18, size: isCompact ? 46 : 64, dx: 148 },
+              { text: "ZzZ", delay: 0.38, size: isCompact ? 54 : 74, dx: 118 },
+              { text: "Zzz...", delay: 0.58, size: isCompact ? 42 : 58, dx: 176 },
             ];
             for (const z of zItems) {
               const zu = clamp((sleepProgress - z.delay) / 0.55, 0, 1);
@@ -588,8 +995,8 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
               const zx =
                 cssW * 0.5 +
                 (isCompact ? z.dx * 0.62 : z.dx) +
-                Math.sin(t * 3.5 + z.delay * 10) * 16;
-              const zy = cssH * 0.36 - zu * (isCompact ? 110 : 165);
+                Math.sin(t * 3.5 + z.delay * 10) * 18;
+              const zy = cssH * 0.34 - zu * (isCompact ? 115 : 175);
               const za = zu < 0.2 ? zu / 0.2 : clamp(1 - (zu - 0.72) / 0.28, 0, 1);
               ctx.save();
               ctx.globalAlpha = za;
@@ -604,16 +1011,16 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
             }
 
             // Playful bottom caption while he falls asleep
-            const capAlpha = clamp((u - 0.54) / 0.08, 0, 1) * clamp(1 - (u - 0.82) / 0.12, 0, 1);
+            const capAlpha = clamp((u - 0.56) / 0.08, 0, 1) * clamp(1 - (u - 0.82) / 0.12, 0, 1);
             if (capAlpha > 0.02) {
               ctx.save();
               ctx.globalAlpha = capAlpha;
               ctx.fillStyle = "rgba(9, 13, 24, 0.85)";
-              const bw = Math.min(cssW - 32, 460);
+              const bw = Math.min(cssW - 32, 480);
               ctx.beginPath();
               ctx.roundRect((cssW - bw) * 0.5, cssH - 84, bw, 54, 16);
               ctx.fill();
-              ctx.strokeStyle = "rgba(250, 204, 21, 0.6)";
+              ctx.strokeStyle = "rgba(250, 204, 21, 0.65)";
               ctx.lineWidth = 2;
               ctx.stroke();
               ctx.fillStyle = "#fef08a";
@@ -627,9 +1034,9 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
 
         ctx.restore(); // End shatter shake
 
-        // --- PHASE 1C (u >= 0.77): SLOW LUMINOUS PURE-WHITE DREAM FADE ACROSS EVERYONE'S SCREEN! ---
-        if (u >= 0.77) {
-          const whiteU = E.io(clamp((u - 0.77) / 0.21, 0, 1));
+        // --- PHASE 1C (u >= 0.78): SLOW LUMINOUS PURE-WHITE DREAM FADE ACROSS EVERYONE'S SCREEN! ---
+        if (u >= 0.78) {
+          const whiteU = E.io(clamp((u - 0.78) / 0.2, 0, 1));
           const rad = ctx.createRadialGradient(
             cssW * 0.5,
             cssH * 0.5,

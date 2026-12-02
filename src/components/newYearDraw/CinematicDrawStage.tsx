@@ -235,6 +235,7 @@ export default function CinematicDrawStage({
           for (const s of plan.introSkits) {
             for (const tag of [
               "creak",
+              "creak2",
               "shatter",
               "yawn",
               "snore1",
@@ -278,11 +279,12 @@ export default function CinematicDrawStage({
             const dur = Math.max(1, s.endMs - s.startMs);
             if (s.type === "kapsapp_shatter_sleep") {
               if (elapsedNowMs > s.startMs + dur * 0.04) st.fired.add(`${s.id}:creak`);
-              if (elapsedNowMs > s.startMs + dur * 0.27) st.fired.add(`${s.id}:shatter`);
-              if (elapsedNowMs > s.startMs + dur * 0.44) st.fired.add(`${s.id}:yawn`);
-              if (elapsedNowMs > s.startMs + dur * 0.56) st.fired.add(`${s.id}:snore1`);
-              if (elapsedNowMs > s.startMs + dur * 0.69) st.fired.add(`${s.id}:snore2`);
-              if (elapsedNowMs > s.startMs + dur * 0.77) st.fired.add(`${s.id}:dream_enter`);
+              if (elapsedNowMs > s.startMs + dur * 0.16) st.fired.add(`${s.id}:creak2`);
+              if (elapsedNowMs > s.startMs + dur * 0.34) st.fired.add(`${s.id}:shatter`);
+              if (elapsedNowMs > s.startMs + dur * 0.48) st.fired.add(`${s.id}:yawn`);
+              if (elapsedNowMs > s.startMs + dur * 0.58) st.fired.add(`${s.id}:snore1`);
+              if (elapsedNowMs > s.startMs + dur * 0.7) st.fired.add(`${s.id}:snore2`);
+              if (elapsedNowMs > s.startMs + dur * 0.78) st.fired.add(`${s.id}:dream_enter`);
             } else if (s.type === "derby_dream") {
               if (elapsedNowMs > s.startMs + dur * 0.02) st.fired.add(`${s.id}:stadium`);
               if (elapsedNowMs > s.startMs + dur * 0.09) st.fired.add(`${s.id}:whistle`);
@@ -546,22 +548,28 @@ export default function CinematicDrawStage({
             if (u >= 0.04) {
               fireOnce(`${skit.id}:creak`, () => live.onCinematicCue?.("screen_creak"));
             }
-            if (u >= 0.27) {
-              fireOnce(`${skit.id}:shatter`, () => {
-                live.onCinematicCue?.("kapsapp_shatter");
-                st.shake = 1.1;
+            if (u >= 0.16) {
+              fireOnce(`${skit.id}:creak2`, () => {
+                live.onCinematicCue?.("screen_creak");
+                st.shake = 0.65;
               });
             }
-            if (u >= 0.44) {
+            if (u >= 0.34) {
+              fireOnce(`${skit.id}:shatter`, () => {
+                live.onCinematicCue?.("kapsapp_shatter");
+                st.shake = 1.3;
+              });
+            }
+            if (u >= 0.48) {
               fireOnce(`${skit.id}:yawn`, () => live.onCinematicCue?.("yawn_sigh"));
             }
-            if (u >= 0.56) {
+            if (u >= 0.58) {
               fireOnce(`${skit.id}:snore1`, () => live.onCinematicCue?.("sleep_snore"));
             }
-            if (u >= 0.69) {
+            if (u >= 0.7) {
               fireOnce(`${skit.id}:snore2`, () => live.onCinematicCue?.("sleep_snore"));
             }
-            if (u >= 0.77) {
+            if (u >= 0.78) {
               fireOnce(`${skit.id}:dream_enter`, () => live.onCinematicCue?.("dream_enter"));
             }
           } else if (skit.type === "derby_dream") {
