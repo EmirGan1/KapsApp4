@@ -2,7 +2,7 @@ export const ACTIVITY_NAMES = {
   okey: 'Okey', okey101: '101 Okey', uno: 'UNO', drawguess: 'Çiz ve Bil',
   blackjack: 'Blackjack', batak: 'Batak', poker: 'Poker', battleroyale: 'Battle Royale',
   party: 'Party Mode', billiards: 'Bilardo', kapstorial: 'Kapstorial',
-  dungeon: 'Dungeon', kapsstrike: 'KapsStrike', 'gece-nobeti': 'Gece Nöbeti',
+  dungeon: 'Dungeon', kapsstrike: 'KapsStrike', kapscraft: 'KapsCraft', 'gece-nobeti': 'Gece Nöbeti',
   'ayvalik-games': 'Ayvalık Gezi Oyunları', 'ayvalik-rooms': 'Ayvalık Oda Seçimi',
 } as const;
 
