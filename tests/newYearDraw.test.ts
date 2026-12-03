@@ -1229,3 +1229,22 @@ test("One-time startup migration resets legacy completed official draw and delet
   }
 });
 
+
+
+test('only Emirgan can pause, reschedule and resume the persisted official countdown', async()=>{
+ const h=await createTestHarness();
+ try {
+  const route='/api/new-year-draw/schedule';
+  assert.equal((await apiFetch(h.baseUrl,route)).status,401);
+  const post=(action:string,targetMs?:number,token=h.emirgan.token)=>apiFetch(h.baseUrl,route,token,{method:'POST',body:JSON.stringify({action,targetMs})});
+  assert.equal((await post('pause',undefined,h.ugur.token)).status,403);
+  assert.equal((await post('set',Date.now()-1000)).status,400);
+  const set=await post('set',Date.now()+600000);assert.equal(set.status,200);
+  const paused=await post('pause');assert.equal(paused.status,200);assert.equal(paused.json.paused,true);
+  const saved=(await h.client.execute('SELECT * FROM new_year_draw_schedule WHERE id=1')).rows[0];assert.equal(Number(saved.paused),1);
+  const again=await post('pause');assert.equal(again.json.remainingMs,paused.json.remainingMs);
+  const resumed=await post('resume');assert.equal(resumed.json.paused,false);assert.ok(resumed.json.targetMs>Date.now()+590000);
+  const other=await apiFetch(h.baseUrl,route,h.ugur.token);assert.equal(other.json.canManage,false);assert.equal(other.json.targetMs,resumed.json.targetMs);
+  assert.equal(Number((await h.client.execute('SELECT COUNT(*) n FROM new_year_draw_recipients')).rows[0].n),0);
+ }finally{await h.close();}
+});

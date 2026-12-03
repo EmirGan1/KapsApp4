@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Clock, Flame } from "lucide-react";
+import { getApiUrl, getAuthHeaders } from "../../utils/api";
 import rawAssets from "../../assets/ugurDrawAssets.json";
 import {
   DRAW_PRE_CREEP_WINDOW_MS,
@@ -178,6 +179,34 @@ export default function DrawCountdownBanner({
   isTestMode = false,
 }: DrawCountdownBannerProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [schedule, setSchedule] = useState<{targetMs:number;paused:boolean;remainingMs:number;serverNowMs:number;canManage:boolean}|null>(null);
+  const [scheduleOffset, setScheduleOffset] = useState(0);
+  const [targetInput, setTargetInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [scheduleError, setScheduleError] = useState('');
+  useEffect(() => {
+    if (isTestMode) return;
+    let alive = true;
+    const refresh = async () => {
+      try {
+        const res = await fetch(getApiUrl('/api/new-year-draw/schedule'), {headers:getAuthHeaders()});
+        if (!res.ok) return;
+        const data = await res.json();
+        if (alive) { setSchedule(data); setScheduleOffset(data.serverNowMs-Date.now()); }
+      } catch { /* Existing countdown remains visible during reconnect. */ }
+    };
+    void refresh(); const timer = window.setInterval(refresh, 1000);
+    return () => { alive=false; window.clearInterval(timer); };
+  }, [isTestMode]);
+  const updateSchedule = async (action:string, target?:number) => {
+    setBusy(true); setScheduleError('');
+    try {
+      const res = await fetch(getApiUrl('/api/new-year-draw/schedule'), {method:'POST',headers:getAuthHeaders({'Content-Type':'application/json'}),body:JSON.stringify({action,targetMs:target})});
+      const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Sayaç değiştirilemedi.');
+      setSchedule(data); setScheduleOffset(data.serverNowMs-Date.now());
+    } catch (e:any) { setScheduleError(e.message); } finally { setBusy(false); }
+  };
+
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -186,7 +215,10 @@ export default function DrawCountdownBanner({
     return () => window.clearInterval(id);
   }, []);
 
-  const parts = getDrawCountdownParts(nowMs + clockOffsetMs, targetMs, creepWindowMs);
+  const scheduled = isTestMode ? null : schedule;
+  const effectiveNow = scheduled ? nowMs + scheduleOffset : nowMs + clockOffsetMs;
+  const effectiveTarget = scheduled ? (scheduled.paused ? effectiveNow + scheduled.remainingMs : scheduled.targetMs) : targetMs;
+  const parts = getDrawCountdownParts(effectiveNow, effectiveTarget, creepWindowMs);
   const { days, hours, minutes, seconds, inFinalMinute, creepProgress, isReached } = parts;
 
   // Pulsing muscular wall-push heaves as Uğur climbs out & pries the countdown walls apart!
@@ -227,7 +259,16 @@ export default function DrawCountdownBanner({
   const rightBlocks = blocks.slice(midIdx);
 
   return (
-    <div
+    <><div className="mb-2 text-center text-sm text-amber-100">
+      {scheduled?.paused && <p role="status">Sayaç duraklatıldı — çekiliş bekletiliyor.</p>}
+      {scheduled?.canManage && <div className="flex flex-wrap justify-center gap-2">
+        <button type="button" disabled={busy} onClick={()=>updateSchedule(scheduled.paused?'resume':'pause')} className="rounded bg-amber-600 px-3 py-2">{scheduled.paused?'Sayacı Devam Ettir':'Sayacı Durdur'}</button>
+        <button type="button" disabled={busy} onClick={()=>updateSchedule('set',Date.now()+scheduleOffset+5*60000)} className="rounded bg-slate-700 px-3 py-2">5 Dakika Sonraya Al</button>
+        <input aria-label="Yeni çekiliş saati" type="datetime-local" value={targetInput} onChange={e=>setTargetInput(e.target.value)} className="rounded bg-slate-800 p-2 text-white"/>
+        <button type="button" disabled={busy||!targetInput} onClick={()=>updateSchedule('set',new Date(targetInput).getTime())} className="rounded bg-slate-700 px-3 py-2">Saati Ayarla</button>
+      </div>}
+      {scheduleError && <p role="alert">{scheduleError}</p>}
+    </div><div
       className={`relative overflow-hidden rounded-2xl border transition-all duration-300 ${
         inFinalMinute
           ? "border-amber-300/85 bg-gradient-to-b from-[#1a0d30]/95 via-[#0f1028]/95 to-[#060916]/98 shadow-[0_0_60px_-8px_rgba(251,191,36,0.62)]"
@@ -331,15 +372,15 @@ export default function DrawCountdownBanner({
                 ? "DENEME SAYAÇ BİTTİ · ANİMASYON BAŞLIYOR!"
                 : "CANLI DENEME · UĞUR DUVARLARI İTİP KIRIYOR!"
               : isReached
-              ? "3 ARALIK 10:46 · KURA ZAMANI GELDİ!"
+              ? "KURA ZAMANI GELDİ!"
               : inFinalMinute
               ? "SON 1 DAKİKA · UĞUR DUVARLARI İTİP ÇIKIYOR!"
-              : "BÜYÜK ÇEKİLİŞE GERİ SAYIM · 3 ARALIK 10:46"}
+              : "BÜYÜK ÇEKİLİŞE GERİ SAYIM"}
           </span>
         </div>
 
         <span className="font-mono text-[11px] font-bold text-slate-300/85 tabular-nums">
-          {isTestMode ? "HERKESE CANLI DENEME (BİTİNCE ESKİ HALİNE DÖNER)" : "3 Aralık 2026 · 10:46 (TR)"}
+          {isTestMode ? "HERKESE CANLI DENEME (BİTİNCE ESKİ HALİNE DÖNER)" : (scheduled?.paused ? "EMİRGAN TARAFINDAN DURAKLATILDI" : new Date(effectiveTarget).toLocaleString("tr-TR", {timeZone:"Europe/Istanbul"}) + " (TR)")}
         </span>
       </div>
 
@@ -535,6 +576,6 @@ export default function DrawCountdownBanner({
           ))}
         </div>
       </div>
-    </div>
+    </div></>
   );
 }

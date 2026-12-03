@@ -675,6 +675,13 @@ export function registerNewYearDrawRoutes(
   let officialStartInFlight = false;
   let completionTimer: ReturnType<typeof setTimeout> | null = null;
   let scheduledAutoStartTimer: ReturnType<typeof setTimeout> | null = null;
+  let schedule = { targetMs: DRAW_SCHEDULED_TARGET_MS, paused: false, remainingMs: 0 };
+  const scheduleReady = (async () => {
+    await client.execute('CREATE TABLE IF NOT EXISTS new_year_draw_schedule (id INTEGER PRIMARY KEY CHECK(id=1), target_ms INTEGER NOT NULL, paused INTEGER NOT NULL, remaining_ms INTEGER NOT NULL)');
+    const row = (await client.execute('SELECT * FROM new_year_draw_schedule WHERE id=1')).rows[0];
+    if (row) schedule = { targetMs: Number(row.target_ms), paused: Boolean(Number(row.paused)), remainingMs: Number(row.remaining_ms) };
+  })();
+  let scheduleUpdating = false;
   let activeCountdownTest: NewYearDrawCountdownTest | null = null;
   let countdownTestEndTimer: ReturnType<typeof setTimeout> | null = null;
   const demoSessionsByUserId = new Map<number, DemoSessionState>();
@@ -940,13 +947,14 @@ export function registerNewYearDrawRoutes(
       clearTimeout(scheduledAutoStartTimer);
       scheduledAutoStartTimer = null;
     }
-    const delayMs = DRAW_SCHEDULED_TARGET_MS - Date.now();
+    if (schedule.paused) return;
+    const delayMs = schedule.targetMs - Date.now();
     // Guard against past timestamps or 32-bit setTimeout overflow
     if (delayMs <= 0 || delayMs > 2_147_483_647) return;
     scheduledAutoStartTimer = setTimeout(async () => {
       scheduledAutoStartTimer = null;
       try {
-        if (Date.now() < DRAW_SCHEDULED_TARGET_MS - 1000) return;
+        if (schedule.paused || Date.now() < schedule.targetMs - 1000) return;
         const result = await executeOfficialDrawStart({ id: null, username: "ugur" });
         if (result.ok) {
           console.log("[NewYearDraw] Scheduled Dec 3 10:46 TR ceremony started automatically.");
@@ -960,7 +968,7 @@ export function registerNewYearDrawRoutes(
     }
   };
 
-  void getAndReconcileMeta(client, io).then(meta => {
+  void scheduleReady.then(() => getAndReconcileMeta(client, io)).then(meta => {
     if (String(meta?.status) === "drawing") scheduleOfficialCompletion(
       meta.timing.totalDurationMs - (Date.now() - Number(meta.started_at_ms)));
     else if (meta.notificationsPending) scheduleOfficialCompletion(5000);
@@ -973,6 +981,44 @@ export function registerNewYearDrawRoutes(
     res.setHeader("Cache-Control", "no-store, private");
     res.vary("Authorization");
     next();
+  });
+
+  app.get('/api/new-year-draw/schedule', async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUser(req);
+      if (!user) return res.status(401).json({ error: 'Giriş gerekli.' });
+      await scheduleReady;
+      const meta = await getAndReconcileMeta(client, io);
+      return res.json({ ...schedule, serverNowMs: Date.now(), canManage: isNewYearDrawManager(user.username) && String(meta.status) === 'waiting' });
+    } catch { return res.status(500).json({error:'Sayaç yüklenemedi.'}); }
+  });
+  app.post('/api/new-year-draw/schedule', async (req: Request, res: Response) => {
+    let locked = false;
+    try {
+      const user = await resolveUser(req);
+      if (!user) return res.status(401).json({error:'Giriş gerekli.'});
+      if (!isNewYearDrawManager(user.username)) return res.status(403).json({error:'Sayacı yalnızca emirgan yönetebilir.'});
+      await scheduleReady;
+      if (scheduleUpdating || officialStartInFlight) return res.status(409).json({error:'İşlem sürüyor.'});
+      scheduleUpdating = true; locked = true;
+      const meta = await getAndReconcileMeta(client, io);
+      if (String(meta.status) !== 'waiting') return res.status(409).json({error:'Başlamış çekilişin sayacı değiştirilemez.'});
+      const now = Date.now();
+      let next = { ...schedule };
+      if (req.body?.action === 'pause') next = { ...next, paused: true, remainingMs: next.paused ? next.remainingMs : Math.max(0, next.targetMs - now) };
+      else if (req.body?.action === 'resume') next = { ...next, paused: false, targetMs: next.paused ? now + Math.max(1000, next.remainingMs) : next.targetMs };
+      else if (req.body?.action === 'set') {
+        const targetMs = Number(req.body.targetMs);
+        if (!Number.isFinite(targetMs) || targetMs < now + 1000 || targetMs > now + 30*86400000) return res.status(400).json({error:'Gelecekteki 30 gün içinde bir saat seç.'});
+        next = { targetMs, paused: false, remainingMs: 0 };
+      } else return res.status(400).json({error:'Geçersiz sayaç işlemi.'});
+      await client.execute({sql:'INSERT OR REPLACE INTO new_year_draw_schedule (id,target_ms,paused,remaining_ms) VALUES(1,?,?,?)',args:[next.targetMs,next.paused?1:0,next.remainingMs]});
+      schedule = next;
+      armScheduledAutoStart();
+      io?.emit('new_year_draw:schedule_changed', { ...schedule, serverNowMs: Date.now() });
+      return res.json({ ...schedule, serverNowMs: Date.now(), canManage: true });
+    } catch { return res.status(500).json({error:'Sayaç değiştirilemedi.'}); }
+    finally { if (locked) scheduleUpdating = false; }
   });
 
   // ---------------------------------------------------------------------------
