@@ -1,4 +1,5 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { createOverheadKickRenderer } from "./overheadKickRenderer";
 import rawAssets from "../../assets/ugurDrawAssets.json";
 import { E, clamp, lerp } from "./drawMath";
 
@@ -17,6 +18,7 @@ interface UgurAssetsSubset {
   eye: AssetSequence;
 }
 
+const overheadRenderers = new WeakMap<HTMLCanvasElement, ReturnType<typeof createOverheadKickRenderer>>();
 const A = rawAssets as unknown as UgurAssetsSubset;
 
 export interface DerbyDreamFrameInput {
@@ -292,11 +294,20 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
 
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
+      let overhead=overheadRenderers.get(canvas);
+      if (!overhead) { overhead=createOverheadKickRenderer(ctx);overheadRenderers.set(canvas,overhead); }
+
 
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, cssW, cssH);
 
+      if (input.mode === "dream" && input.dreamU >= .58 && input.dreamU < .81 && overhead.ready()) {
+        const u=input.dreamU;
+        const shotTime = u < .665 ? (u-.58)/(.665-.58)*2.4 : u < .69 ? 2.4+(u-.665)/(.69-.665)*.55 : 2.95+(u-.69)/(.81-.69)*3;
+        overhead.render(cssW,cssH,input.reducedMotion ? (u < .69 ? 0 : 5) : shotTime);
+        ctx.restore(); return;
+      }
       const t = input.ambientTime;
       const rm = input.reducedMotion;
       const isCompact = cssW < 640;
@@ -1549,229 +1560,9 @@ const DerbyDreamCanvas = forwardRef<DerbyDreamCanvasHandle>(function DerbyDreamC
           faceExpr: "neutral" | "smile";
         }
       ) => {
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.scale(charScale * 1.08, charScale * 1.08);
+        if (overhead.ready()) overhead.avatar(px,py,charScale*1.08,opts,t);
+        else drawRealUgurBust(px,py-35*charScale,35*charScale,opts.faceExpr);
 
-        const bounceY =
-          opts.celebrate > 0.1
-            ? -Math.abs(Math.sin(t * 9.5)) * 13 * opts.celebrate
-            : -Math.abs(Math.sin(opts.runPhase * 15)) * 4.5;
-
-        // Ground shadow
-        ctx.fillStyle = "rgba(0, 0, 0, 0.44)";
-        ctx.beginPath();
-        ctx.ellipse(0, 58, 28, 7.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.translate(0, bounceY);
-        ctx.rotate((opts.tiltDeg * Math.PI) / 180);
-
-        const stride =
-          opts.celebrate > 0.2
-            ? Math.sin(t * 10) * 9
-            : Math.sin(opts.runPhase * 15) * 15;
-        const kickSwing =
-          opts.kickPhase > 0
-            ? opts.kickPhase < 0.45
-              ? -lerp(0, 28, opts.kickPhase / 0.45)
-              : lerp(-28, 34, E.o((opts.kickPhase - 0.45) / 0.55))
-            : 0;
-
-        // Athletic legs (black Beşiktaş socks with crisp white double hoop!)
-        ctx.lineWidth = 10;
-        ctx.lineCap = "round";
-        ctx.strokeStyle = "#0b0f19";
-        ctx.beginPath();
-        ctx.moveTo(-8, 22);
-        ctx.lineTo(-11 - stride * 0.85, 52);
-        ctx.stroke();
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(-13 - stride * 0.42, 34);
-        ctx.lineTo(-5 - stride * 0.42, 34);
-        ctx.stroke();
-
-        // Front / kicking leg
-        ctx.lineWidth = 10;
-        ctx.strokeStyle = "#0b0f19";
-        ctx.beginPath();
-        ctx.moveTo(8, 22);
-        ctx.lineTo(
-          11 + (opts.kickPhase > 0 ? kickSwing : stride),
-          52 - Math.max(0, kickSwing * 0.35)
-        );
-        ctx.stroke();
-
-        // Cleats
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(-17 - stride * 0.85, 49, 13, 6);
-        const rfX = 7 + (opts.kickPhase > 0 ? kickSwing : stride);
-        const rfY = 49 - Math.max(0, kickSwing * 0.35);
-        ctx.fillStyle = "#facc15";
-        ctx.fillRect(rfX, rfY, 14, 6);
-
-        // Crisp White Shorts with Black Beşiktaş Side Stripes
-        ctx.fillStyle = "#f8fafc";
-        ctx.beginPath();
-        ctx.roundRect(-20, 8, 40, 20, 6);
-        ctx.fill();
-        ctx.fillStyle = "#090d16";
-        ctx.fillRect(-20, 9, 4.5, 18);
-        ctx.fillRect(15.5, 9, 4.5, 18);
-
-        // BROAD, REALISTICALLY PROPORTIONED BEŞİKTAŞ BLACK & WHITE VERTICAL-STRIPED JERSEY!
-        ctx.save();
-        ctx.beginPath();
-        ctx.roundRect(-23, -36, 46, 47, 11);
-        ctx.clip();
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(-23, -36, 46, 47);
-        // 3 Crisp Black Vertical Stripes
-        ctx.fillStyle = "#0a0d14";
-        ctx.fillRect(-21, -36, 8.5, 47);
-        ctx.fillRect(-4.2, -36, 8.4, 47);
-        ctx.fillRect(12.5, -36, 8.5, 47);
-        // Soft shoulder lighting gradient so jersey blends naturally with Uğur's portrait lighting!
-        const shLight = ctx.createLinearGradient(-23, -36, 23, 11);
-        shLight.addColorStop(0, "rgba(255, 255, 255, 0.16)");
-        shLight.addColorStop(0.55, "rgba(255, 255, 255, 0)");
-        shLight.addColorStop(1, "rgba(0, 0, 0, 0.24)");
-        ctx.fillStyle = shLight;
-        ctx.fillRect(-23, -36, 46, 47);
-        ctx.restore();
-
-        // Crisp jersey edge outline
-        ctx.strokeStyle = "rgba(15, 23, 42, 0.6)";
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.roundRect(-23, -36, 46, 47, 11);
-        ctx.stroke();
-
-        // Realistic V-neck collar & natural skin-tone neck connecting seamlessly behind Uğur's jawline!
-        ctx.fillStyle = "#e0ac87";
-        ctx.beginPath();
-        ctx.roundRect(-9.5, -45, 19, 17, 5);
-        ctx.fill();
-        // Subtle jawline shadow under chin
-        ctx.fillStyle = "rgba(80, 40, 20, 0.24)";
-        ctx.beginPath();
-        ctx.ellipse(0, -39, 9.5, 4, 0, 0, Math.PI * 2);
-        ctx.fill();
-        // Black-and-white V-neck collar trim
-        ctx.strokeStyle = "#090d16";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(-11, -36);
-        ctx.lineTo(0, -25);
-        ctx.lineTo(11, -36);
-        ctx.stroke();
-
-        // Authentic Beşiktaş Crest Shield on Chest
-        ctx.save();
-        ctx.translate(10.5, -18);
-        ctx.fillStyle = "#dc2626";
-        ctx.beginPath();
-        ctx.roundRect(-5.2, -6.2, 10.4, 12.4, 2.5);
-        ctx.fill();
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(-4, -1.8, 8, 6.8);
-        ctx.fillStyle = "#090d16";
-        ctx.fillRect(-2.4, -1.8, 1.9, 6.8);
-        ctx.fillRect(0.8, -1.8, 1.9, 6.8);
-        ctx.restore();
-
-        // Bold Gold #10 Chest Badge
-        ctx.fillStyle = "#facc15";
-        ctx.font = "900 12px 'Barlow Condensed', system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("10", -8, -10);
-
-        // Articulated Sleeved Arms (Eagle-Wings Celebration / Walkout Wave / Sprint!)
-        ctx.lineCap = "round";
-        if (opts.celebrate > 0.05) {
-          const wing = opts.celebrate;
-          const flap = Math.sin(t * 11) * 9 * wing;
-          // Left sleeve + arm
-          ctx.lineWidth = 10.5;
-          ctx.strokeStyle = "#ffffff";
-          ctx.beginPath();
-          ctx.moveTo(-21, -28);
-          ctx.lineTo(-34, -32 + flap * 0.4);
-          ctx.stroke();
-          ctx.lineWidth = 8;
-          ctx.strokeStyle = "#e4b28d";
-          ctx.beginPath();
-          ctx.moveTo(-34, -32 + flap * 0.4);
-          ctx.lineTo(-52 * wing - 16 * (1 - wing), -38 * wing + flap);
-          ctx.stroke();
-          // Right sleeve + arm
-          ctx.lineWidth = 10.5;
-          ctx.strokeStyle = "#0a0d14";
-          ctx.beginPath();
-          ctx.moveTo(21, -28);
-          ctx.lineTo(34, -32 + flap * 0.4);
-          ctx.stroke();
-          ctx.lineWidth = 8;
-          ctx.strokeStyle = "#e4b28d";
-          ctx.beginPath();
-          ctx.moveTo(34, -32 + flap * 0.4);
-          ctx.lineTo(52 * wing + 16 * (1 - wing), -38 * wing + flap);
-          ctx.stroke();
-        } else if (opts.waveWalkout > 0.05) {
-          const wave = Math.sin(t * 10) * 10;
-          ctx.lineWidth = 10;
-          ctx.strokeStyle = "#ffffff";
-          ctx.beginPath();
-          ctx.moveTo(-21, -28);
-          ctx.lineTo(-30, -8);
-          ctx.stroke();
-          ctx.lineWidth = 10;
-          ctx.strokeStyle = "#0a0d14";
-          ctx.beginPath();
-          ctx.moveTo(21, -28);
-          ctx.lineTo(34 + wave * 0.4, -46);
-          ctx.stroke();
-          ctx.lineWidth = 7.5;
-          ctx.strokeStyle = "#e4b28d";
-          ctx.beginPath();
-          ctx.moveTo(34 + wave * 0.4, -46);
-          ctx.lineTo(42 + wave, -62);
-          ctx.stroke();
-        } else {
-          const armSwing = Math.sin(opts.runPhase * 15) * 11;
-          ctx.lineWidth = 10;
-          ctx.strokeStyle = "#ffffff";
-          ctx.beginPath();
-          ctx.moveTo(-21, -28);
-          ctx.lineTo(-29 - armSwing * 0.45, -8 + armSwing * 0.35);
-          ctx.stroke();
-          ctx.lineWidth = 10;
-          ctx.strokeStyle = "#0a0d14";
-          ctx.beginPath();
-          ctx.moveTo(21, -28);
-          ctx.lineTo(29 + armSwing * 0.45, -8 - armSwing * 0.35);
-          ctx.stroke();
-        }
-
-        // UĞUR'S EXACT UNMODIFIED WEBP HEAD — Proportionally matched right onto the neck collar!
-        drawExactUgurHead(ctx, 0, -38, 52, opts.faceExpr);
-
-        // Floating crisp nameplate
-        ctx.fillStyle = "rgba(9, 13, 22, 0.84)";
-        ctx.beginPath();
-        ctx.roundRect(-38, -104, 76, 18, 5);
-        ctx.fill();
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "800 10.5px 'Barlow Condensed', system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("★ UĞUR #10", 0, -91.5);
-
-        ctx.restore();
       };
 
       // --- 5. CHOREOGRAPH ALL 5 MATCH PHASES ---
