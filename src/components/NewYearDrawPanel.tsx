@@ -1196,6 +1196,11 @@ export default function NewYearDrawPanel({
 
         {!isDemoMode && effectiveStatus === "waiting" && <p className="rounded-xl border border-amber-300/30 p-4 text-center text-amber-100">Çekiliş yetkili tarafından başlatılmayı bekliyor.</p>}
 
+        <section aria-label="Hediye bütçesi" className="rounded-2xl border-2 border-amber-300/60 bg-gradient-to-br from-amber-950/70 to-[#081530] px-4 py-6 text-center shadow-lg sm:py-8">
+          <p className="text-sm font-bold uppercase tracking-widest text-amber-200 sm:text-lg">Hediye Bütçesi</p>
+          <p className="mt-2 text-[clamp(2rem,7vw,4.5rem)] font-black leading-tight tracking-tight text-amber-300">1.000–1.500 TL</p>
+        </section>
+
         {/* EMIRGAN PARTICIPANT MANAGEMENT PANEL */}
         {canManage && isManageOpen && !isDemoMode && drawState && (
           <section
