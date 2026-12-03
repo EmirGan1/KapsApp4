@@ -8,7 +8,6 @@ import { dismissDeviceNotification, hasDevicePush, NotificationPermissionPrompt,
 import { AI_CHECKER_RESULT_NOTIFICATION } from "./utils/aiDetectorAssessment";
 import { useChatViewport } from "./utils/chatViewport";
 import { IncomingActivityInvites } from "./components/ActivityInvites";
-import DrawCountdownBanner from "./components/newYearDraw/DrawCountdownBanner";
 import type { NewYearDrawCountdownTest } from "./shared/newYearDraw";
 import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
@@ -2199,21 +2198,7 @@ export default function App() {
 
           return (
             <>
-              {/* On non-home, non-draw pages, show live countdown creep-out during the final 10s test lead-in */}
-              {isTestLeadActive &&
-                activeTab !== "dashboard" &&
-                activeTab !== "new-year-draw" &&
-                liveDrawTakeover === null && (
-                  <div className="fixed inset-x-3 bottom-4 z-[9970] mx-auto max-w-xl shadow-2xl">
-                    <DrawCountdownBanner
-                      clockOffsetMs={globalCountdownOffsetMs}
-                      variant="home"
-                      targetMs={globalCountdownTest.targetMs}
-                      creepWindowMs={globalCountdownTest.leadMs}
-                      isTestMode
-                    />
-                  </div>
-                )}
+
 
               {(liveDrawTakeover !== null || isTestShowActive) && activeTab !== "new-year-draw" && (
                 <NewYearDrawPanel

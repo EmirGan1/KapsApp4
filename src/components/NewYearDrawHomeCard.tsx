@@ -7,7 +7,6 @@ import {
   NewYearDrawCountdownTest,
   NewYearDrawPublicState,
 } from "../shared/newYearDraw";
-import DrawCountdownBanner from "./newYearDraw/DrawCountdownBanner";
 
 export interface NewYearDrawHomeCardProps {
   socket: Socket | null;
@@ -245,18 +244,7 @@ export default function NewYearDrawHomeCard({
         </div>
       </div>
 
-      {/* Live Countdown to 3 Aralık 2026 · 10:46 (TR) + Final-60s Uğur Creep-Out (or Emirgan Global Test) */}
-      {status === "waiting" && (
-        <div className="relative z-10 px-6 pb-6 sm:px-7 sm:pb-7">
-          <DrawCountdownBanner
-            clockOffsetMs={clockOffsetMs}
-            variant="home"
-            targetMs={countdownTest ? countdownTest.targetMs : undefined}
-            creepWindowMs={countdownTest ? countdownTest.leadMs : undefined}
-            isTestMode={Boolean(countdownTest)}
-          />
-        </div>
-      )}
+      {status === "waiting" && <p className="relative z-10 px-6 pb-6 text-center text-sm text-amber-100">Çekiliş yetkili tarafından başlatılmayı bekliyor.</p>}
     </section>
   );
 }

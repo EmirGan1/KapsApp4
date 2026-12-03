@@ -31,7 +31,6 @@ import {
 } from "lucide-react";
 import Avatar from "./Avatar";
 import CinematicDrawStage from "./newYearDraw/CinematicDrawStage";
-import DrawCountdownBanner from "./newYearDraw/DrawCountdownBanner";
 import { useNewYearDrawAudio } from "../utils/useNewYearDrawAudio";
 import { getApiUrl, getAuthHeaders } from "../utils/api";
 import {
@@ -1195,16 +1194,7 @@ export default function NewYearDrawPanel({
           )}
         </section>
 
-        {/* Live Scheduled Countdown to 3 Aralık 2026 · 10:46 (TR) + Final-60s Uğur Creep-Out (or Emirgan Global Test) */}
-        {!isDemoMode && effectiveStatus === "waiting" && (
-          <DrawCountdownBanner
-            clockOffsetMs={clockOffsetMs}
-            variant="stage"
-            targetMs={activeGlobalTest ? activeGlobalTest.targetMs : undefined}
-            creepWindowMs={activeGlobalTest ? activeGlobalTest.leadMs : undefined}
-            isTestMode={Boolean(activeGlobalTest)}
-          />
-        )}
+        {!isDemoMode && effectiveStatus === "waiting" && <p className="rounded-xl border border-amber-300/30 p-4 text-center text-amber-100">Çekiliş yetkili tarafından başlatılmayı bekliyor.</p>}
 
         {/* EMIRGAN PARTICIPANT MANAGEMENT PANEL */}
         {canManage && isManageOpen && !isDemoMode && drawState && (
