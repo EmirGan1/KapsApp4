@@ -5,6 +5,12 @@ export const DRAW_SOUNDS = {
   reveal: '/audio/new-year-draw/reveal.mp3',
 } as const;
 export type DrawSound = keyof typeof DRAW_SOUNDS;
+export const DRAW_RECORDINGS = {
+  stadium_ambience: { url: '/audio/new-year-draw/stadium.mp3', level: 0.32 },
+  crowd_goal_roar: { url: '/audio/new-year-draw/goal.mp3', level: 0.72 },
+  crowd_away_goal: { url: '/audio/new-year-draw/goal.mp3', level: 0.40 },
+  referee_whistle: { url: '/audio/new-year-draw/whistle.mp3', level: 0.40 },
+} as const;
 
 export type DrawCinematicFx =
   | 'intro_swell'
@@ -25,6 +31,7 @@ export type DrawCinematicFx =
   | 'fake_tick'
   | 'referee_whistle'
   | 'ball_kick'
+  | 'crowd_away_goal'
   | 'crowd_goal_roar'
   | 'dream_ripple'
   | 'alarm_wake'
@@ -69,7 +76,7 @@ export class DrawAudioTimeline {
 /** Decode bundled recordings once and synthesize studio transition cues on the same AudioContext. */
 export class NewYearDrawAudio {
   private context: AudioContext | null = null;
-  private buffers = new Map<DrawSound, AudioBuffer>();
+  private buffers = new Map<string, AudioBuffer>();
   private noiseBuffer: AudioBuffer | null = null;
   private voices = new Set<AudioScheduledSourceNode>();
   private epoch = 0;
@@ -108,6 +115,14 @@ export class NewYearDrawAudio {
           if (epoch === this.epoch) this.buffers.set(cue as DrawSound, buffer);
         }),
       ]);
+      // Optional cinematic recordings must never prevent core audio or the draw.
+      await Promise.allSettled(Object.entries(DRAW_RECORDINGS).map(async ([cue, asset]) => {
+        if (this.buffers.has(cue)) return;
+        const response = await fetch(asset.url, { cache: 'force-cache' });
+        if (!response.ok) return;
+        const buffer = await context.decodeAudioData(await response.arrayBuffer());
+        if (epoch === this.epoch) this.buffers.set(cue, buffer);
+      }));
       return epoch === this.epoch && context.state === 'running';
     } catch {
       return false;
@@ -149,8 +164,26 @@ export class NewYearDrawAudio {
   playFx(fx: DrawCinematicFx, volume: number): boolean {
     const ctx = this.context;
     if (!ctx || ctx.state !== 'running' || volume <= 0) return false;
-    const v = Math.max(0, Math.min(1, volume));
+    const v = Math.max(0, Math.min(1, volume)) * (fx === 'firework_burst' ? 0.25 : fx === 'net_swish' ? 0.5 : 1);
     const now = ctx.currentTime;
+    const recording = DRAW_RECORDINGS[fx as keyof typeof DRAW_RECORDINGS];
+    const recordedBuffer = this.buffers.get(fx);
+    if (recording && recordedBuffer) {
+      try {
+        const source = ctx.createBufferSource(), gain = ctx.createGain();
+        source.buffer = recordedBuffer;
+        const duration = fx === 'crowd_away_goal' ? Math.min(3.2, recordedBuffer.duration) : recordedBuffer.duration;
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(v * recording.level, now + 0.06);
+        gain.gain.setValueAtTime(v * recording.level, now + Math.max(.07, duration - .6));
+        gain.gain.linearRampToValueAtTime(0, now + duration);
+        source.connect(gain); gain.connect(ctx.destination);
+        this.voices.add(source);
+        source.onended = () => { this.voices.delete(source); source.disconnect(); gain.disconnect(); };
+        source.start(now); source.stop(now + duration);
+        return true;
+      } catch { return false; }
+    }
     try {
       const registerNode = (node: AudioScheduledSourceNode, cleanupNodes: AudioNode[]) => {
         this.voices.add(node);

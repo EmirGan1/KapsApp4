@@ -19,3 +19,11 @@ Downloaded from public CC0 mirrors (the publisher download endpoint was unavaila
 
 Converted from OGG to mono 44.1 kHz MP3 using FFmpeg/libmp3lame, quality 4.
 No external audio requests are made at runtime. Original file hashes are recorded in sources.json.
+
+## Recorded football atmosphere (CC0 1.0)
+
+- stadium.mp3: noise#01.aif by huubjeroen, https://freesound.org/people/huubjeroen/sounds/39733/ — excerpt 00:20–00:56, filtered, normalized and faded.
+- goal.mp3: goalloop.wav by huubjeroen, https://freesound.org/people/huubjeroen/sounds/113698/ — filtered, normalized and faded. Generic real football crowd, not actual Beşiktaş/GS supporters.
+- whistle.mp3: Referee whistle blow, gymnasium.wav by SpliceSound, https://freesound.org/people/SpliceSound/sounds/218318/ — normalized and faded.
+
+Downloaded from each publisher page's HQ MP3 preview. All three source pages declare CC0: https://creativecommons.org/publicdomain/zero/1.0/

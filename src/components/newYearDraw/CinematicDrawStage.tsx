@@ -594,7 +594,7 @@ export default function CinematicDrawStage({
             if (u >= 0.22) {
               fireOnce(`${skit.id}:gs_goal`, () => {
                 live.onCinematicCue?.("net_swish");
-                live.onCinematicCue?.("crowd_groan");
+                live.onCinematicCue?.("crowd_away_goal");
               });
             }
             if (u >= 0.405) {

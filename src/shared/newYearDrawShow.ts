@@ -234,7 +234,7 @@ export function generateNewYearDrawShowPlan(
     }
 
     if (turboStartIdx >= 0 && turboEndIdx >= turboStartIdx && i === turboStartIdx) {
-      const turboStep = isOfficial ? 360 : 280;
+      const turboStep = isOfficial ? 280 : 240;
       const turboBoxCount = turboEndIdx - turboStartIdx + 1;
       midEvents.push({
         id: `mid_turbo_rush_${i}`,
@@ -251,13 +251,13 @@ export function generateNewYearDrawShowPlan(
     }
 
     if (turboStartIdx >= 0 && i > turboStartIdx && i <= turboEndIdx) {
-      boxCursor += isOfficial ? 360 : 280;
+      boxCursor += isOfficial ? 280 : 240;
       boxSealTimesMs.push(boxCursor);
       continue;
     }
 
     if (finalThreeStartIdx >= 0 && i === finalThreeStartIdx) {
-      const fStep = isOfficial ? 1_600 : 1_050;
+      const fStep = isOfficial ? 1_200 : 900;
       midEvents.push({
         id: `mid_final_three_${i}`,
         type: "final_three_drama",
@@ -273,12 +273,12 @@ export function generateNewYearDrawShowPlan(
     }
 
     if (finalThreeStartIdx >= 0 && i > finalThreeStartIdx) {
-      boxCursor += isOfficial ? 1_600 : 1_050;
+      boxCursor += isOfficial ? 1_200 : 900;
       boxSealTimesMs.push(boxCursor);
       continue;
     }
 
-    const stepMs = isOfficial ? (isSmall ? 1_000 : 1_050) : isSmall ? 620 : 680;
+    const stepMs = isOfficial ? (isSmall ? 750 : 780) : isSmall ? 620 : 680;
     boxCursor += stepMs;
     boxSealTimesMs.push(boxCursor);
   }
