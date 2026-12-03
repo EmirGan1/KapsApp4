@@ -1,0 +1,65 @@
+[
+  {
+    "file": "yawn.mp3",
+    "author": "OwlStorm",
+    "source": "https://freesound.org/people/OwlStorm/sounds/151240/",
+    "preview": "https://cdn.freesound.org/previews/151/151240_140737-hq.mp3",
+    "license": "CC0-1.0",
+    "source_sha256": "e3ceeccfb400be73f304bf800328fc1440cfae842e0c3a7b1d7e86e1fcf803a5",
+    "duration": 1.985306
+  },
+  {
+    "file": "snore.mp3",
+    "author": "mattyharm",
+    "source": "https://freesound.org/people/mattyharm/sounds/432997/",
+    "preview": "https://cdn.freesound.org/previews/432/432997_897016-hq.mp3",
+    "license": "CC0-1.0",
+    "source_sha256": "4b3d545d7af028d60618f41d6873d9e7e6047b9a6c80b3843aa49464602b250d",
+    "duration": 1.3
+  },
+  {
+    "file": "glass.mp3",
+    "author": "HenKonen",
+    "source": "https://freesound.org/people/HenKonen/sounds/757209/",
+    "preview": "https://cdn.freesound.org/previews/757/757209_10938187-hq.mp3",
+    "license": "CC0-1.0",
+    "source_sha256": "c86dc1613305bdfccf573b2643142449c9844cafd984312a1ffcf76847003cd1",
+    "duration": 1.149388
+  },
+  {
+    "file": "table.mp3",
+    "author": "3ag1e",
+    "source": "https://freesound.org/people/3ag1e/sounds/746425/",
+    "preview": "https://cdn.freesound.org/previews/746/746425_14750086-hq.mp3",
+    "license": "CC0-1.0",
+    "source_sha256": "3fdcc0c6e9cdcccdb0412c691db77ea1616bd9b6ecfaa292d348039878b1daae",
+    "duration": 1.8
+  },
+  {
+    "file": "creak.mp3",
+    "author": "Rudmer_Rotteveel",
+    "source": "https://freesound.org/people/Rudmer_Rotteveel/sounds/506660/",
+    "preview": "https://cdn.freesound.org/previews/506/506660_4921277-hq.mp3",
+    "license": "CC0-1.0",
+    "source_sha256": "ea2144a09b42a4e518fc83e3c1dc60de138029dec1cc8455ee2fb31884701c17",
+    "duration": 1.750204
+  },
+  {
+    "file": "whoosh.mp3",
+    "author": "qubodup",
+    "source": "https://freesound.org/people/qubodup/sounds/60013/",
+    "preview": "https://cdn.freesound.org/previews/60/60013_71257-hq.mp3",
+    "license": "CC0-1.0",
+    "source_sha256": "ebdb219e7f36f7e1aecdb045d6d8bdad059119af319863777c7302a69fa41a92",
+    "duration": 0.470204
+  },
+  {
+    "file": "firework.mp3",
+    "author": "P4INKILLA",
+    "source": "https://freesound.org/people/P4INKILLA/sounds/841958/",
+    "preview": "https://cdn.freesound.org/previews/841/841958_18342699-hq.mp3",
+    "license": "CC0-1.0",
+    "source_sha256": "3b9fe4dfbf90c52cfffc40654bb23808bfa34e20d5d5879cfb91f139dfcfc66b",
+    "duration": 2.136
+  }
+]

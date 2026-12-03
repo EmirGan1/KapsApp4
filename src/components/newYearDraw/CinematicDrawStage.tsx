@@ -423,6 +423,7 @@ export default function CinematicDrawStage({
         st.celebrationStartAmbient = tAmb;
         st.shake = 0.9;
         live.onCinematicCue?.("finale_celebration");
+        live.onCinematicCue?.("firework_burst");
         if (!rm) {
           backdropRef.current?.triggerFlash(0.28);
           backdropRef.current?.shockNorm(0.55, 0.48, 90, 780, 0.9);
@@ -793,6 +794,7 @@ export default function CinematicDrawStage({
             if (midEv.type === "freeze_whack") {
               fireOnce(`${midEv.id}:start`, () => {
                 live.onCinematicCue?.("freeze_glitch");
+                live.onCinematicCue?.("power_down");
                 st.shake = 0.4;
               });
 
@@ -909,6 +911,7 @@ export default function CinematicDrawStage({
               leanRotDeg = 6.0;
               fireOnce(`${midEv.id}:start`, () => {
                 live.onCinematicCue?.("turbo_whoosh");
+                live.onCinematicCue?.("power_up");
                 backdropRef.current?.triggerFlash(0.16);
               });
             } else if (midEv.type === "final_three_drama") {
@@ -918,6 +921,7 @@ export default function CinematicDrawStage({
               smile = 0.98;
               fireOnce(`${midEv.id}:start`, () => {
                 live.onCinematicCue?.("intro_swell");
+                live.onCinematicCue?.("heartbeat_pulse");
               });
             }
           }

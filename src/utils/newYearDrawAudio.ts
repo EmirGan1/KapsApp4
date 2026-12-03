@@ -5,11 +5,34 @@ export const DRAW_SOUNDS = {
   reveal: '/audio/new-year-draw/reveal.mp3',
 } as const;
 export type DrawSound = keyof typeof DRAW_SOUNDS;
+const recording = (file: string, level: number, rate = 1, maxDuration = 60) => ({
+  url: `/audio/new-year-draw/${file}.mp3`, level, rate, maxDuration,
+});
 export const DRAW_RECORDINGS = {
-  stadium_ambience: { url: '/audio/new-year-draw/stadium.mp3', level: 0.32 },
-  crowd_goal_roar: { url: '/audio/new-year-draw/goal.mp3', level: 0.72 },
-  crowd_away_goal: { url: '/audio/new-year-draw/goal.mp3', level: 0.40 },
-  referee_whistle: { url: '/audio/new-year-draw/whistle.mp3', level: 0.40 },
+  stadium_ambience: recording('stadium', .32),
+  crowd_goal_roar: recording('goal', .72),
+  crowd_away_goal: recording('goal', .40, 1, 3.2),
+  referee_whistle: recording('whistle', .40),
+  screen_creak: recording('creak', .42),
+  kapsapp_shatter: recording('glass', .62),
+  ice_shatter: recording('glass', .32, 1.18),
+  yawn_sigh: recording('yawn', .60),
+  sleep_snore: recording('snore', .45),
+  table_smack: recording('table', .64),
+  table_activate: recording('table', .42, .88),
+  dramatic_hit: recording('table', .42, .8),
+  ball_kick: recording('table', .45, 1.4, .32),
+  net_swish: recording('whoosh', .22, 1.4, .35),
+  camera_whoosh: recording('whoosh', .36),
+  turbo_whoosh: recording('whoosh', .42, 1.15),
+  dream_enter: recording('whoosh', .32, .65),
+  dream_ripple: recording('whoosh', .26, .7),
+  record_scratch: recording('creak', .28, 1.6, .45),
+  firework_burst: recording('firework', .65),
+  alarm_wake: recording('countdown', .44, 1.25),
+  wink_glint: recording('reveal', .20, 1.4, .55),
+  party_horn: recording('complete', .30, 1.1),
+  finale_celebration: recording('complete', .40),
 } as const;
 
 export type DrawCinematicFx =
@@ -116,11 +139,19 @@ export class NewYearDrawAudio {
         }),
       ]);
       // Optional cinematic recordings must never prevent core audio or the draw.
+      const decoded = new Map<string, Promise<AudioBuffer>>();
       await Promise.allSettled(Object.entries(DRAW_RECORDINGS).map(async ([cue, asset]) => {
         if (this.buffers.has(cue)) return;
-        const response = await fetch(asset.url, { cache: 'force-cache' });
-        if (!response.ok) return;
-        const buffer = await context.decodeAudioData(await response.arrayBuffer());
+        let pending = decoded.get(asset.url);
+        if (!pending) {
+          pending = (async () => {
+            const response = await fetch(asset.url, { cache: 'force-cache' });
+            if (!response.ok) throw new Error('Optional recording unavailable');
+            return context.decodeAudioData(await response.arrayBuffer());
+          })();
+          decoded.set(asset.url, pending);
+        }
+        const buffer = await pending;
         if (epoch === this.epoch) this.buffers.set(cue, buffer);
       }));
       return epoch === this.epoch && context.state === 'running';
@@ -172,10 +203,11 @@ export class NewYearDrawAudio {
       try {
         const source = ctx.createBufferSource(), gain = ctx.createGain();
         source.buffer = recordedBuffer;
-        const duration = fx === 'crowd_away_goal' ? Math.min(3.2, recordedBuffer.duration) : recordedBuffer.duration;
+        source.playbackRate.value = recording.rate;
+        const duration = Math.min(recording.maxDuration, recordedBuffer.duration / recording.rate);
         gain.gain.setValueAtTime(0, now);
         gain.gain.linearRampToValueAtTime(v * recording.level, now + 0.06);
-        gain.gain.setValueAtTime(v * recording.level, now + Math.max(.07, duration - .6));
+        gain.gain.setValueAtTime(v * recording.level, now + Math.max(.07, duration - Math.min(.6, duration / 3)));
         gain.gain.linearRampToValueAtTime(0, now + duration);
         source.connect(gain); gain.connect(ctx.destination);
         this.voices.add(source);

@@ -27,3 +27,7 @@ No external audio requests are made at runtime. Original file hashes are recorde
 - whistle.mp3: Referee whistle blow, gymnasium.wav by SpliceSound, https://freesound.org/people/SpliceSound/sounds/218318/ — normalized and faded.
 
 Downloaded from each publisher page's HQ MP3 preview. All three source pages declare CC0: https://creativecommons.org/publicdomain/zero/1.0/
+
+## Additional cinematic foley (CC0 1.0)
+
+See foley-sources.json for the original publisher pages, authors, preview URLs, durations and source hashes for yawn.mp3, snore.mp3, glass.mp3, table.mp3, creak.mp3, whoosh.mp3 and firework.mp3. Each source page declares CC0. Trimmed, normalized to -20 LUFS with -4 dBTP ceiling, and faded; encoded mono 44.1 kHz MP3. Playback-rate and duration variations create softer transitions and short impacts. No source recordings depict Uğur or the real event.

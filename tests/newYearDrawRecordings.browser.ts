@@ -18,7 +18,7 @@ try {
    durations[cue]=buffer.duration;
    if(!audio.playFx(cue,.55))throw Error('Playback failed '+cue);
   }
-  if((audio as any).voices.size!==4)throw Error('Expected four recorded sources');
+  if((audio as any).voices.size!==Object.keys(DRAW_RECORDINGS).length)throw Error('Expected one source per recorded cue');
   audio.stop();if((audio as any).voices.size!==0)throw Error('Mute did not stop sources');
   audio.dispose();
   return durations;
