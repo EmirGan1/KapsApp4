@@ -104,6 +104,8 @@ export default function OpenLobbiesWidget({
       case "strike":
       case "kapsstrike":
         return { label: "KS:GO 🎯", color: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30" };
+      case "haxball":
+        return { label: "HaxBall ⚽", color: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30" };
       case "billiards":
         return { label: "KapsPool 🎱", color: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30" };
       case "okey101":
@@ -176,6 +178,7 @@ export default function OpenLobbiesWidget({
           {[
             { id: "all", label: "Tümü" },
             { id: "strike", label: "KS:GO 🎯" },
+            { id: "haxball", label: "HaxBall ⚽" },
             { id: "billiards", label: "Bilardo 🎱" },
             { id: "okey101", label: "101 Okey 🀄" },
             { id: "okey", label: "Klasik Okey" },
@@ -224,6 +227,7 @@ export default function OpenLobbiesWidget({
           ) : (
             filteredTables.map((table) => {
               const isStrike = table.gameType === "strike" || table.gameType === "kapsstrike";
+              const isHaxball = table.gameType === "haxball";
               const badge = getGameBadge(table.gameType);
               const isWaiting = table.status === "Lobi Bekliyor" || table.playerCount < table.maxPlayers;
 
@@ -237,6 +241,14 @@ export default function OpenLobbiesWidget({
                     })
                   );
                   onNavigateGames?.("kapsstrike");
+                } else if (isHaxball) {
+                  const roomCode = String(table.id);
+                  window.dispatchEvent(
+                    new CustomEvent("kaps:join_game", {
+                      detail: { game: "haxball", roomId: roomCode }
+                    })
+                  );
+                  onNavigateGames?.("haxball");
                 } else {
                   onNavigateGames?.();
                 }
@@ -328,7 +340,13 @@ export default function OpenLobbiesWidget({
                     </span>
 
                     <Link
-                      to={isStrike ? `/oyunlar?oyun=kapsstrike&room=${table.id}` : "/oyunlar"}
+                      to={
+                        isStrike
+                          ? `/oyunlar?oyun=kapsstrike&room=${table.id}`
+                          : isHaxball
+                          ? `/oyunlar?oyun=haxball&room=${table.id}`
+                          : "/oyunlar"
+                      }
                       onClick={handleJoinDirect}
                       className={`p-2 rounded-xl transition-all shadow-sm flex items-center gap-1 text-xs font-bold cursor-pointer ${
                         isStrike

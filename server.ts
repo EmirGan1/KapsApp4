@@ -97,6 +97,7 @@ import { DungeonManager } from "./src/server/dungeonServer.ts";
 import { KapstorialManager } from "./src/server/kapstorialServer.ts";
 import { KapsStrikeServerManager } from "./src/server/kapsstrikeServer.ts";
 import { KapsCraftServerManager } from "./src/server/kapscraftServer.ts";
+import { HaxBallServerManager } from "./src/server/haxballServer.ts";
 
 dotenv.config();
 
@@ -2654,6 +2655,7 @@ async function startServer() {
   const dungeonManager = new DungeonManager(io, client);
   const kapsstrikeManager = new KapsStrikeServerManager(io, client);
   const kapscraftManager = new KapsCraftServerManager(io, client);
+  const haxballManager = new HaxBallServerManager(io);
   await dungeonManager.initialize().catch(() => console.error("Dungeon progression storage is unavailable; game remains playable."));
   await kapscraftManager.initialize().catch(() => console.error("KapsCraft world storage is unavailable; running in-memory."));
   let closeAnyTableAndNotify: (tableId: string) => boolean;
@@ -2851,6 +2853,15 @@ async function startServer() {
       const tid = String(kcTable.id);
       if (!addedIds.has(tid)) {
         list.push(kcTable as any);
+        addedIds.add(tid);
+      }
+    }
+
+    // 12. HaxBall (KapsBall) multiplayer rooms
+    for (const hbTable of haxballManager.getUnifiedTables()) {
+      const tid = String(hbTable.id);
+      if (!addedIds.has(tid)) {
+        list.push(hbTable as any);
         addedIds.add(tid);
       }
     }
@@ -8256,6 +8267,7 @@ async function startServer() {
     dungeonManager.register(socket, user);
     kapsstrikeManager.register(socket, user);
     kapscraftManager.register(socket, user);
+    haxballManager.register(socket, user);
 
     socket.on("kapstorial:send_invite", (data: { targetUserId: number; roomCode: string; mapName?: string; bet?: number }) => {
       const targetSockId = onlineUsers.get(Number(data.targetUserId));
@@ -11947,6 +11959,7 @@ async function startServer() {
       }
       kapsstrikeManager.handleDisconnect(socket, userIdNum);
       kapscraftManager.handleDisconnect(socket);
+      haxballManager.handleDisconnect(socket);
       broadcastActiveTables();
 
       const voiceRoomId = socket.data.currentVoiceRoom;

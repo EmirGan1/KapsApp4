@@ -24,6 +24,7 @@ import './games/kapsstrike/kapsstrike.css';
 const GeceNobetiGame = lazy(() => import('./games/gece-nobeti/GeceNobetiGame'));
 const KapsStrikeGame = lazy(() => import('./games/kapsstrike/KapsStrikeGame'));
 const KapsCraftGame = lazy(() => import('./games/kapscraft/KapsCraftGame'));
+const HaxBallGame = lazy(() => import('./games/haxball/HaxBallGame'));
 import DungeonGame from './games/dungeon/DungeonGame';
 import KapstorialGame from './games/kapstorial/KapstorialGame';
 import CardTableLobbyModal, { CardTableInfo, CreateTableOptions } from './CardTableLobbyModal';
@@ -60,7 +61,7 @@ interface LeaderboardUser {
 }
 
 type GameCategory = 'all' | 'cards' | 'arcade' | 'strategy' | 'active_lobbies';
-type SelectedGameType = 'hub' | 'okey' | 'okey101' | 'uno' | 'drawguess' | 'blackjack' | 'batak' | 'poker' | 'battleroyale' | 'party' | 'billiards' | 'kapstorial' | 'dungeon' | 'kapsstrike' | 'kapscraft' | 'gece-nobeti';
+type SelectedGameType = 'hub' | 'okey' | 'okey101' | 'uno' | 'drawguess' | 'blackjack' | 'batak' | 'poker' | 'battleroyale' | 'party' | 'billiards' | 'kapstorial' | 'dungeon' | 'kapsstrike' | 'kapscraft' | 'haxball' | 'gece-nobeti';
 
 export default function Games(props: GamesProps) {
   const location = useLocation();
@@ -123,6 +124,11 @@ function GamesContent({
         if (room) {
           setSelectedGameTableId(room);
         }
+      } else if (oyun === 'haxball') {
+        setSelectedGame('haxball');
+        if (room) {
+          setSelectedGameTableId(room);
+        }
       }
     };
     checkParams();
@@ -135,6 +141,11 @@ function GamesContent({
         }
       } else if (e.detail?.game === 'kapscraft') {
         setSelectedGame('kapscraft');
+        if (e.detail?.roomId) {
+          setSelectedGameTableId(String(e.detail.roomId));
+        }
+      } else if (e.detail?.game === 'haxball') {
+        setSelectedGame('haxball');
         if (e.detail?.roomId) {
           setSelectedGameTableId(String(e.detail.roomId));
         }
@@ -509,6 +520,23 @@ function GamesContent({
     );
   }
 
+  if (selectedGame === 'haxball') {
+    return (
+      <Suspense fallback={<div role="status" className="p-8 text-center font-bold text-emerald-400">KapsBall (HaxBall) yükleniyor...</div>}>
+        <HaxBallGame
+          socket={socket}
+          currentUserId={currentUserId}
+          username={username}
+          targetRoomCode={selectedGameTableId}
+          onBack={() => {
+            setSelectedGame('hub');
+            setSelectedGameTableId(null);
+          }}
+        />
+      </Suspense>
+    );
+  }
+
   if (selectedGame === 'gece-nobeti') return <Suspense fallback={<div role="status" className="p-8">Gece Nöbeti yükleniyor…</div>}><GeceNobetiGame onBack={() => setSelectedGame('hub')}/></Suspense>;
 
   if (selectedGame === 'dungeon') return <DungeonGame socket={socket} currentUserId={currentUserId} onBack={() => setSelectedGame('hub')} />;
@@ -533,6 +561,47 @@ function GamesContent({
 
   // Games definition list
   const allGames = [
+    {
+      id: 'haxball',
+      title: 'KapsBall (HaxBall)',
+      subtitle: 'Çok Oyunculu & Botlu 2D Futbol • 7 Stadyum, Masa Kurma, Özel Formalar & Fizik',
+      category: ['arcade', 'strategy'],
+      badge: 'YENİ',
+      badgeColor: 'bg-emerald-500 text-slate-950 font-black',
+      gradient: 'from-emerald-600 via-green-700 to-teal-800',
+      icon: '⚽',
+      capacity: '1–16 Oyuncu & Akıllı Botlar',
+      activeRooms: activeTables.filter(t => (t.gameType as any) === 'haxball').length,
+      features: [
+        'Orijinal 60Hz HaxBall Fiziği: Çember Dışı Koşu, Santra Bariyeri, Tek Basış Şut & Altın Gol Uzatması',
+        'Masa / Oda Kurma, Şifreli Odalar, Takım Kilidi, Dengeleme, Yönetici Atama & /avatar /colors Sohbet Komutları',
+        '7 Farklı Stadyum (Klasik, Büyük, Küçük, Yuvarlak Köşe, Buz Hokeyi, Futsal Pro, Dev Stadyum)',
+        '6 Zemin Teması, 12+ Çizgili Takım Forması, Top Stilleri, Fizik Ayarları ve Akıllı Kaleci/Forvet Botları'
+      ],
+      preview: (
+        <div className="flex items-center justify-between py-2.5 px-3.5 w-full gap-3 rounded-xl bg-[#152820] border border-emerald-500/30">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              <span className="w-6 h-6 rounded-full bg-[#e56e56] border-2 border-slate-950 text-[10px] font-black text-white flex items-center justify-center">9</span>
+              <span className="w-4 h-4 rounded-full bg-white border-2 border-slate-950" />
+              <span className="w-6 h-6 rounded-full bg-[#5689e5] border-2 border-slate-950 text-[10px] font-black text-white flex items-center justify-center">10</span>
+            </div>
+            <div className="text-left">
+              <div className="text-base font-black tracking-tight text-white leading-tight">
+                KAPS<span className="text-emerald-400">BALL</span>
+              </div>
+              <div className="text-[11px] text-emerald-200/80">60Hz Fizik · 7 Stadyum · Özel Formalar</div>
+            </div>
+          </div>
+          <span className="text-xs font-mono text-emerald-300 shrink-0">1v1 – 6v6</span>
+        </div>
+      ),
+      actionPrimary: 'KapsBall Oyna',
+      onClick: () => {
+        setSelectedGameTableId(null);
+        setSelectedGame('haxball');
+      }
+    },
     {
       id: 'kapscraft',
       title: 'KapsCraft 3D',
