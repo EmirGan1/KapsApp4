@@ -106,19 +106,42 @@ export class StrikeRenderer {
   private knifeAttackCombo = 0;
   private qualityApplied = "";
   private utilityMeshes = new Map<string,Mesh>();
+  private utilityPool: Mesh[] = [];
+  private scratchUtilityIds = new Set<string>();
+  private scratchSupplyIds = new Set<string>();
+  private scratchRemoteIds = new Set<string>();
   private renderUtility(grenades: Grenade[] | undefined, now: number) {
-    if (!grenades?.length && !this.utilityMeshes.size) return;
-    const ids = new Set(grenades?.map(g => g.id));
-    for (const [id,mesh] of this.utilityMeshes) if (!ids.has(id)) {
-      mesh.dispose();
-      this.utilityMeshes.delete(id);
+    const count = grenades?.length ?? 0;
+    if (!count && !this.utilityMeshes.size) return;
+    const ids = this.scratchUtilityIds;
+    ids.clear();
+    if (grenades) {
+      for (let i = 0; i < count; i++) ids.add(grenades[i].id);
     }
-    for (const grenade of grenades ?? []) {
+    for (const [id, mesh] of this.utilityMeshes) {
+      if (!ids.has(id)) {
+        mesh.setEnabled(false);
+        this.utilityMeshes.delete(id);
+        if (this.utilityPool.length < 16) this.utilityPool.push(mesh);
+        else mesh.dispose();
+      }
+    }
+    if (!grenades) return;
+    for (let i = 0; i < count; i++) {
+      const grenade = grenades[i];
       let mesh = this.utilityMeshes.get(grenade.id);
       if (!mesh) {
-        mesh = MeshBuilder.CreateSphere("utility-"+grenade.id,{diameter:1,segments:8},this.scene);
-        mesh.isPickable = false;
-        this.utilityMeshes.set(grenade.id,mesh);
+        mesh = this.utilityPool.pop();
+        if (!mesh) {
+          mesh = MeshBuilder.CreateSphere("utility-" + grenade.id, { diameter: 1, segments: 8 }, this.scene);
+          mesh.isPickable = false;
+          mesh.checkCollisions = false;
+        } else {
+          mesh.name = "utility-" + grenade.id;
+          mesh.visibility = 1;
+          mesh.setEnabled(true);
+        }
+        this.utilityMeshes.set(grenade.id, mesh);
       }
       const smoke = grenade.expires !== undefined && grenade.kind === "smoke";
       const burst = grenade.expires !== undefined && !smoke;
@@ -131,10 +154,11 @@ export class StrikeRenderer {
         mesh.material = this.material("#ff983f", true);
         mesh.visibility = .85 * (1 - progress);
       } else {
-        const scale = smoke ? SMOKE_RADIUS*2 : burst ? 1.6 : .23;
-        mesh.scaling.set(scale,smoke ? scale*.7 : scale,scale);
-        mesh.position.set(grenade.position.x,grenade.position.y+(smoke?1.3:0),grenade.position.z);
-        mesh.material = this.material(smoke ? "#71777d" : burst ? "#ffffff" : "#405b49",burst,undefined,undefined,smoke);
+        const scale = smoke ? SMOKE_RADIUS * 2 : burst ? 1.6 : .23;
+        mesh.scaling.set(scale, smoke ? scale * .7 : scale, scale);
+        mesh.position.set(grenade.position.x, grenade.position.y + (smoke ? 1.3 : 0), grenade.position.z);
+        mesh.material = this.material(smoke ? "#71777d" : burst ? "#ffffff" : "#405b49", burst, undefined, undefined, smoke);
+        mesh.visibility = 1;
       }
     }
   }
@@ -211,6 +235,7 @@ export class StrikeRenderer {
   private appliedKnifeVisibility = "";
   private visibleWeapon?: WeaponId;
   private shadowTick = 0;
+  private readonly isSoftwareGl: boolean;
   constructor(
     readonly canvas: HTMLCanvasElement,
     readonly map: MapDefinition,
@@ -219,12 +244,12 @@ export class StrikeRenderer {
   ) {
     this.settings = settings;
     this.hasMovingTargets = Array.isArray(map.targets) && map.targets.some((t) => !!t.moving);
-    const effectiveQuality = settings.quality === "auto" ? detectAutoQuality() : settings.quality;
+    const initialQuality = settings.quality === "auto" ? detectAutoQuality() : settings.quality;
     this.engine =
       injectedEngine ||
       new Engine(
         canvas,
-        effectiveQuality !== "low",
+        initialQuality !== "low",
         {
           preserveDrawingBuffer: false,
           stencil: true,
@@ -233,6 +258,20 @@ export class StrikeRenderer {
         },
         false,
       );
+    let softwareGl = false;
+    if (!injectedEngine) {
+      try {
+        const info = this.engine.getGlInfo?.();
+        const rendererStr = `${info?.renderer || ""} ${info?.vendor || ""}`;
+        if (/swiftshader|llvmpipe|softpipe|microsoft basic render|software/i.test(rendererStr)) {
+          softwareGl = true;
+        }
+      } catch {
+        // Ignore WebGL info probe failure
+      }
+    }
+    this.isSoftwareGl = softwareGl;
+    const effectiveQuality = this.quality();
     try {
       this.scene = new StrikeScene(this.engine);
       this.scene.clearColor = Color4.FromHexString(map.sky + "ff");
@@ -241,6 +280,10 @@ export class StrikeRenderer {
       this.scene.fogEnd = map.bombSites?220:175;
       this.scene.fogColor = Color3.FromHexString(map.sky);
       this.scene.skipPointerMovePicking = true;
+      this.scene.constantlyUpdateMeshUnderPointer = false;
+      this.scene.pointerMovePredicate = () => false;
+      this.scene.pointerDownPredicate = () => false;
+      this.scene.pointerUpPredicate = () => false;
       this.scene.shadowsEnabled=effectiveQuality==='high';
       this.scene.autoClear = true;
       const hemi = new HemisphericLight(
@@ -360,7 +403,7 @@ export class StrikeRenderer {
         const material=meshes[0].material as StandardMaterial;
         const batch=Mesh.MergeMeshes(meshes,true,true)!;
         batch.name="district-"+key;batch.metadata={detail:key.endsWith("|detail"), highOnly:key.endsWith("|high")};batch.material=material;
-        batch.receiveShadows=true;batch.isPickable=false;batch.freezeWorldMatrix();batch.doNotSyncBoundingInfo=true;
+        batch.receiveShadows=true;batch.isPickable=false;batch.checkCollisions=false;batch.freezeWorldMatrix();batch.doNotSyncBoundingInfo=true;
         this.shadow?.addShadowCaster(batch);
       }
       // Large framed photos are separate from collision and are batched by their shared frame material.
@@ -524,7 +567,7 @@ export class StrikeRenderer {
       throw error;
     }
   }
-  private quality(){return this.settings.quality==='auto'?detectAutoQuality():this.settings.quality;}
+  private quality(){return this.settings.quality==='auto'?(this.isSoftwareGl?'low':detectAutoQuality()):this.settings.quality;}
   private textureSize(){return this.quality()==='high'?512:GRAPHICS[this.quality()].surface;}
   private finishMaterial(finish: import('./cosmetics').Cosmetic): StandardMaterial {
         return resolveFinishMaterial(this.scene, finish, this.quality());
@@ -560,7 +603,7 @@ export class StrikeRenderer {
     const cosmeticsChanged = JSON.stringify(this.settings.cosmeticLoadout) !== JSON.stringify(next.cosmeticLoadout);
     this.settings=next;
     if (cosmeticsChanged) this.applyCosmetics();
-    const q=next.quality==='auto'?detectAutoQuality():next.quality;
+    const q=this.quality();
     if(q!==this.qualityApplied){
       this.qualityApplied=q;this.dynamicScale=1;this.slowSamples=0;this.fastSamples=0;
       for(const mesh of this.scene.meshes){
@@ -593,10 +636,16 @@ export class StrikeRenderer {
       for(const puff of this.smoke)puff.setEnabled(false);
       return;
     }
-    const visiblePickups = world.pickups.filter(p => !p.opened && (!bombOrClassic || p.kind === 'dropped'));
-    const ids = new Set(visiblePickups.map(p => p.id));
+    const ids = this.scratchSupplyIds;
+    ids.clear();
+    for (let i = 0; i < world.pickups.length; i++) {
+      const p = world.pickups[i];
+      if (!p.opened && (!bombOrClassic || p.kind === 'dropped')) ids.add(p.id);
+    }
     for(const [id,node] of this.supplyMeshes)if(!ids.has(id)){node.dispose();this.supplyMeshes.delete(id);}
-    for(const p of visiblePickups){
+    for(let i = 0; i < world.pickups.length; i++){
+      const p = world.pickups[i];
+      if (p.opened || (bombOrClassic && p.kind !== 'dropped')) continue;
       let node=this.supplyMeshes.get(p.id);
       if(!node){
         node=new TransformNode(p.id,this.scene);
@@ -678,7 +727,7 @@ export class StrikeRenderer {
     mesh.setVerticesData(VertexBuffer.UVKind,uv);
   }
   private terrainMaterial(color:string,emissive=false,surface?:Solid['surface'],label?:string,doubleSided=false,finish?:keyof typeof catalogMaterials){
-    const q=this.settings.quality==='auto'?detectAutoQuality():this.settings.quality;
+    const q=this.quality();
     if(finish && (q==='high'||q==='medium') && this.engine.getClassName()!=='NullEngine'){
       const metadata={color,surface,label,emissive,doubleSided,finish};
       const maps: CatalogMaps=catalogMaterials[finish][q];
@@ -1179,12 +1228,24 @@ export class StrikeRenderer {
     this.muzzle.position.set(muzzleOff[0], muzzleOff[1], muzzleOff[2]);
     this.muzzle.setEnabled(!isSpectatingFp && activeWeapon !== "knife" && this.gunKick > 0.045);
     const nowPerf = performance.now();
-    for (const a of this.tracerPool){
-      if(a.until<nowPerf)a.mesh.setEnabled(false);
-      else a.mesh.visibility=Math.min(1,(a.until-nowPerf)/100);
+    for (let i = 0; i < this.tracerPool.length; i++) {
+      const a = this.tracerPool[i];
+      if (a.until > 0) {
+        if (a.until < nowPerf) {
+          a.mesh.setEnabled(false);
+          a.until = 0;
+        } else {
+          a.mesh.visibility = Math.min(1, (a.until - nowPerf) / 100);
+        }
+      }
     }
-    for (const a of this.impactPool)
-      if (a.until < nowPerf) a.mesh.setEnabled(false);
+    for (let i = 0; i < this.impactPool.length; i++) {
+      const a = this.impactPool[i];
+      if (a.until > 0 && a.until < nowPerf) {
+        a.mesh.setEnabled(false);
+        a.until = 0;
+      }
+    }
     if(!this.localShield)this.localShield=this.spawnShield('local');
     this.localShield.position.set(m.position.x,m.position.y+(m.stance==='stand'?.9:.6),m.position.z);
     this.localShield.scaling.y=m.stance==='stand'?1:.75;
@@ -1228,16 +1289,17 @@ export class StrikeRenderer {
         if(b.phase==='planted'){
           const left=Math.max(0,b.deadline-state.tick*C.dt);
           const freq=left>20?1.3:left>10?2.4:left>5?4.8:left>2?9.5:18;
-          const phase=Math.sin(performance.now()*0.001*freq*Math.PI*2);
+          const phase=Math.sin(nowPerf*0.001*freq*Math.PI*2);
           const pulse=phase>0?1:0.15;
           if(indicator){
             indicator.scaling.setAll(0.85+pulse*0.65);
             const mat=indicator.material as StandardMaterial;
-            mat.emissiveColor=pulse>0.5?new Color3(1,.22,.18):new Color3(.35,.04,.04);
+            if(pulse>0.5)mat.emissiveColor.set(1,.22,.18);
+            else mat.emissiveColor.set(.35,.04,.04);
           }
           if(beaconRing){
             beaconRing.setEnabled(true);
-            const cycle=(performance.now()*0.001*freq)%1;
+            const cycle=(nowPerf*0.001*freq)%1;
             beaconRing.scaling.set(0.6+cycle*2.2,1,0.6+cycle*2.2);
             (beaconRing.material as StandardMaterial).alpha=Math.max(0,(1-cycle)*0.65);
           }
@@ -1293,9 +1355,9 @@ export class StrikeRenderer {
       this.camera.rotation.x+=shake.x;this.camera.rotation.y+=shake.y;this.camera.rotation.z+=shake.z;
     }
     this.scene.render();
-    if(this.observer && this.settings.dynamicResolution && performance.now()-this.scaleTimer>1500){
-      this.scaleTimer=performance.now();const fps=this.engine.getFps();
-      this.slowSamples=fps<45 ? this.slowSamples+1:0;
+    if(this.observer && this.settings.dynamicResolution && nowPerf-this.scaleTimer>1000){
+      this.scaleTimer=nowPerf;const fps=this.engine.getFps();
+      this.slowSamples=fps<48 ? this.slowSamples+1:0;
       this.fastSamples=fps>58 ? this.fastSamples+1:0;
       const before=this.dynamicScale;
       if(this.slowSamples>=2){this.dynamicScale=Math.max(this.quality()==='low'?.55:this.quality()==='high'?.85:.65,this.dynamicScale-.1);this.slowSamples=0;}
@@ -1333,7 +1395,8 @@ export class StrikeRenderer {
     hiddenPlayerId?: string
   ) {
     if((import.meta as any).env?.DEV&&this.settings.showDebugStats)(this.combatOverlay??=new CombatDebug(this.scene)).poses(players.filter(p=>p.id!==localPlayerId&&p.hp>0).map(p=>({...p,height:p.stance==='stand'?C.standing:C.crouching})));
-    const activeIds = new Set<string>();
+    const activeIds = this.scratchRemoteIds;
+    activeIds.clear();
     const now = performance.now();
 
     for (const p of players) {
@@ -1467,6 +1530,11 @@ export class StrikeRenderer {
       p.tagMat?.dispose();
       p.model.dispose();
     }
+    this.utilityPool = [];
+    this.utilityMeshes.clear();
+    this.scratchUtilityIds.clear();
+    this.scratchSupplyIds.clear();
+    this.scratchRemoteIds.clear();
     this.remotePlayerMeshes.clear();
     this.flashes.clear();
   }

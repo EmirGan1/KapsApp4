@@ -18,11 +18,16 @@ export function collisionSolids(map: MapDefinition): Solid[] {
   return result.solids;
 }
 
-type SpatialIndex = { solids: Solid[]; cells: Map<string, Solid[]> };
+type SpatialIndex = { solids: Solid[]; cells: Map<number, Solid[]> };
 const spatialCache = new WeakMap<MapDefinition, SpatialIndex>();
 const viewmodelSpatialCache = new WeakMap<MapDefinition, SpatialIndex>();
+const grenadeSpatialCache = new WeakMap<MapDefinition, SpatialIndex>();
 const CELL = 8;
 const EMPTY_SOLIDS: Solid[] = [];
+
+function cellKey(cx: number, cz: number): number {
+  return ((cx + 32768) << 16) | ((cz + 32768) & 0xffff);
+}
 
 /** Broad phase only: preserve authored order and the exact capsule/ramp narrow phase. */
 export function nearbyCollisionSolids(map: MapDefinition, p: Vec3): Solid[] {
@@ -34,16 +39,26 @@ export function nearbyViewmodelSolids(map: MapDefinition, p: Vec3): Solid[] {
   return collisionCell(map, p, 1, viewmodelSpatialCache);
 }
 
+/** Broad phase candidate solids for fast grenade sweep steps (2.2m padding covers max 64Hz throw step). */
+export function nearbyGrenadeSolids(map: MapDefinition, p: Vec3): Solid[] {
+  return collisionCell(map, p, 2.2, grenadeSpatialCache);
+}
+
 function collisionCell(map: MapDefinition, p: Vec3, padding: number, cache: WeakMap<MapDefinition, SpatialIndex>): Solid[] {
   const solids = collisionSolids(map);
   if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) return solids;
   let index = cache.get(map);
   if (!index || index.solids !== solids) {
-    const cells = new Map<string, Solid[]>();
-    for (const s of solids) {
-      for (let x = Math.floor((s.x - s.w / 2 - padding) / CELL); x <= Math.floor((s.x + s.w / 2 + padding) / CELL); x++) {
-        for (let z = Math.floor((s.z - s.d / 2 - padding) / CELL); z <= Math.floor((s.z + s.d / 2 + padding) / CELL); z++) {
-          const key = x + "," + z;
+    const cells = new Map<number, Solid[]>();
+    for (let i = 0; i < solids.length; i++) {
+      const s = solids[i];
+      const minX = Math.floor((s.x - s.w / 2 - padding) / CELL);
+      const maxX = Math.floor((s.x + s.w / 2 + padding) / CELL);
+      const minZ = Math.floor((s.z - s.d / 2 - padding) / CELL);
+      const maxZ = Math.floor((s.z + s.d / 2 + padding) / CELL);
+      for (let x = minX; x <= maxX; x++) {
+        for (let z = minZ; z <= maxZ; z++) {
+          const key = cellKey(x, z);
           let list = cells.get(key);
           if (!list) {
             list = [];
@@ -56,7 +71,7 @@ function collisionCell(map: MapDefinition, p: Vec3, padding: number, cache: Weak
     index = { solids, cells };
     cache.set(map, index);
   }
-  return index.cells.get(Math.floor(p.x / CELL) + "," + Math.floor(p.z / CELL)) ?? EMPTY_SOLIDS;
+  return index.cells.get(cellKey(Math.floor(p.x / CELL), Math.floor(p.z / CELL))) ?? EMPTY_SOLIDS;
 }
 
 export const clamp = (n: number, a: number, b: number) =>
@@ -115,15 +130,21 @@ function capsuleHitsSolid(s: Solid, p: Vec3, height: number): boolean {
 }
 
 export function fits(map: MapDefinition, p: Vec3, height: number) {
-  return !nearbyCollisionSolids(map, p).some((s) => capsuleHitsSolid(s, p, height));
+  const list = nearbyCollisionSolids(map, p);
+  for (let i = 0; i < list.length; i++) {
+    if (capsuleHitsSolid(list[i], p, height)) return false;
+  }
+  return true;
 }
 
 export function support(map: MapDefinition, p: Vec3, maxY: number) {
   let y = 0;
-  for (const s of nearbyCollisionSolids(map, p)) {
+  const list = nearbyCollisionSolids(map, p);
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
     if (s.detail || !overlaps(s, p, C.radius)) continue;
     const top = surface(s, p.x, p.z);
-    if (top <= maxY + 0.001) y = Math.max(y, top);
+    if (top <= maxY + 0.001 && top > y) y = top;
   }
   return y;
 }

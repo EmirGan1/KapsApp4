@@ -1,5 +1,5 @@
 import type { MapDefinition, Solid, Vec3 } from "./types";
-import { clamp, collisionSolids, raySolid } from "./physics";
+import { clamp, collisionSolids, nearbyGrenadeSolids, raySolid } from "./physics";
 
 export const GRENADE_NAMES = { flash: "Flaş bombası", frag: "El bombası", smoke: "Sis bombası" } as const;
 export type GrenadeKind = keyof typeof GRENADE_NAMES;
@@ -290,10 +290,11 @@ export function stepGrenade(grenade: Grenade, map: MapDefinition, dt: number, no
   if (grenade.expires !== undefined) return false;
   const p = grenade.position;
   const v = grenade.velocity;
-  const solids = collisionSolids(map);
 
   // Sub-step fast throws so grenades never tunnel through thin walls or doorframes.
   const speed = Math.hypot(v.x, v.y, v.z);
+  const maxStepTravel = speed * dt + 16 * dt * dt + GRENADE_RADIUS;
+  const solids = maxStepTravel < 1.85 ? nearbyGrenadeSolids(map, p) : collisionSolids(map);
   const subSteps = Math.max(1, Math.min(8, Math.ceil((speed * dt + 0.01) / 0.05)));
   const subDt = dt / subSteps;
   let touchesGround = false;

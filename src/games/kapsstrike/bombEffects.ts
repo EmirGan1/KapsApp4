@@ -10,7 +10,10 @@ import type {Vec3} from './types';
 import type {BombMatch} from './bomb';
 /** Bounded, pooled CS-style C4 detonation visual effect. Its camera offsets never modify gameplay aim. */
 export class BombEffects{
+ private static readonly ZERO_SHAKE:Vec3={x:0,y:0,z:0};
+ private readonly shakeOut:Vec3={x:0,y:0,z:0};
  private seen='';public age=10;private position:Vec3={x:0,y:0,z:0};
+ private active=false;
  private meshes:Mesh[]=[];private mats:StandardMaterial[]=[];
  private sparks:Mesh[]=[];private sparkMats:StandardMaterial[]=[];
  private scorchMesh?:Mesh;private scorchMat?:StandardMaterial;
@@ -19,17 +22,31 @@ export class BombEffects{
  constructor(private scene:Scene){}
  update(blast:BombMatch['explosion'],dt:number,eye:Vec3,low:boolean){
   if(blast){
-   const key=blast.at+':'+JSON.stringify(blast.position);
+   const key=`${blast.at}:${blast.position.x}:${blast.position.y}:${blast.position.z}`;
    if(key!==this.seen){
-    this.seen=key;this.age=0;this.position={...blast.position};this.create();
+    this.seen=key;this.age=0;this.active=true;
+    this.position.x=blast.position.x;this.position.y=blast.position.y;this.position.z=blast.position.z;
+    this.create();
    }
-  }else if(this.age<3){
+  }else if(this.active){
    this.age=10;this.seen='';
+  }else{
+   return BombEffects.ZERO_SHAKE;
   }
   this.age+=Math.min(.1,Math.max(0,dt));
   const t=this.age;
-  for(const [i,m] of this.meshes.entries()){
-   m.setEnabled(t<3&&(i<2||!low||i<6));if(!m.isEnabled())continue;
+  if(t>=3){
+   for(let i=0;i<this.meshes.length;i++)this.meshes[i].setEnabled(false);
+   for(let i=0;i<this.sparks.length;i++)this.sparks[i].setEnabled(false);
+   this.scorchMesh?.setEnabled(false);
+   this.blastLight?.setEnabled(false);
+   this.active=false;
+   return BombEffects.ZERO_SHAKE;
+  }
+  for(let i=0;i<this.meshes.length;i++){
+   const m=this.meshes[i];
+   const enabled=i<2||!low||i<6;
+   m.setEnabled(enabled);if(!enabled)continue;
    const mat=this.mats[i];m.position.set(this.position.x,this.position.y+.2,this.position.z);
    if(i===0){
     // Primary supersonic ground shockwave ring
@@ -43,7 +60,7 @@ export class BombEffects{
     m.position.y+=1.1+t*1.4;
     m.rotation.y=t*2.4;
     const heat=Math.max(0,1-t/1.15);
-    mat.emissiveColor=new Color3(1,.45+heat*.5,.15+heat*.65);
+    mat.emissiveColor.set(1,.45+heat*.5,.15+heat*.65);
     mat.alpha=Math.max(0,.98*heat);
    }else if(i<5){
     // Secondary rising fireball lobes forming the CS C4 mushroom cap
@@ -64,11 +81,13 @@ export class BombEffects{
    }
   }
   // Ballistic glowing sparks & debris chunks
-  for(const [i,sp] of this.sparks.entries()){
+  const sparkLen=Math.max(1,this.sparks.length);
+  for(let i=0;i<this.sparks.length;i++){
+   const sp=this.sparks[i];
    const active=t>0&&t<1.65&&(!low||i<6);
    sp.setEnabled(active);
    if(!active)continue;
-   const angle=i*(Math.PI*2/Math.max(1,this.sparks.length))+0.37;
+   const angle=i*(Math.PI*2/sparkLen)+0.37;
    const speed=7.5+(i%4)*3.2;
    const vy=6.8+(i%3)*2.6;
    sp.position.set(
@@ -90,7 +109,7 @@ export class BombEffects{
     const expand=Math.min(1,t/.25);
     this.scorchMesh.scaling.setAll(.8+expand*4.2);
     const glow=Math.max(0,1-t/1.2);
-    this.scorchMat.emissiveColor=new Color3(.95*glow+.08,.38*glow+.06,.08*glow+.05);
+    this.scorchMat.emissiveColor.set(.95*glow+.08,.38*glow+.06,.08*glow+.05);
     this.scorchMat.alpha=Math.max(0,.85*(1-t/3));
    }
   }
@@ -104,8 +123,11 @@ export class BombEffects{
    }
   }
   const d=Math.hypot(eye.x-this.position.x,eye.y-this.position.y,eye.z-this.position.z),strength=Math.max(0,1-d/75)*Math.max(0,1-t/1.5)*.032;
-  if(!strength)return {x:0,y:0,z:0};
-  return {x:Math.sin(t*79)*strength,y:Math.sin(t*97)*strength,z:Math.sin(t*61)*strength*.75};
+  if(!strength)return BombEffects.ZERO_SHAKE;
+  this.shakeOut.x=Math.sin(t*79)*strength;
+  this.shakeOut.y=Math.sin(t*97)*strength;
+  this.shakeOut.z=Math.sin(t*61)*strength*.75;
+  return this.shakeOut;
  }
  private cloudTexture(fire:boolean){
   if(typeof document==='undefined'||this.scene.getEngine().getClassName()==='NullEngine')return undefined;

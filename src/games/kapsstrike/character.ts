@@ -334,6 +334,39 @@ export function createCharacter(
     box("jug-pauldron-r", 0.47, 1.3, 0, 0.26, 0.24, 0.38, skin.trim, "armor");
   }
 
+  // Batch static tactical gear meshes by material (~45 meshes -> ~5-6 draw calls per remote player)
+  // while keeping body/head/neck/handAnchor separate and preserving unique per-skin mesh identifiers.
+  const gearChildren = gearRoot.getChildMeshes(true) as Mesh[];
+  const gearByMat = new Map<StandardMaterial, Mesh[]>();
+  for (const child of gearChildren) {
+    const mat = child.material as StandardMaterial | null;
+    if (!mat) continue;
+    let group = gearByMat.get(mat);
+    if (!group) {
+      group = [];
+      gearByMat.set(mat, group);
+    }
+    group.push(child);
+  }
+  let gearBatchIdx = 0;
+  for (const [mat, group] of gearByMat) {
+    const batchName = `${id}-gear-${skinId}-${skin.gear}-${gearBatchIdx++}`;
+    if (group.length > 1) {
+      for (const m of group) m.computeWorldMatrix(true);
+      const merged = Mesh.MergeMeshes(group, true, true);
+      if (merged) {
+        merged.name = batchName;
+        merged.parent = gearRoot;
+        merged.material = mat;
+        merged.isPickable = false;
+        merged.checkCollisions = false;
+      }
+    } else if (group.length === 1) {
+      group[0].name = batchName;
+      group[0].checkCollisions = false;
+    }
+  }
+
   // Right-hand anchor node for held weapons/knives/grenades/C4 (pitches with look angle!)
   const handAnchor = new TransformNode(`${id}-hand`, scene);
   handAnchor.parent = root;

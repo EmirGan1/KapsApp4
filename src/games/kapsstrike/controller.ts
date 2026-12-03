@@ -197,6 +197,8 @@ export class StrikeController {
   private localUtility: Partial<Record<GrenadeKind, number>> = { frag: 2, flash: 2, smoke: 2 };
   private localGrenades: Grenade[] = [];
   private localFlashedUntil = 0;
+  private lastFlashedUntil = 0;
+  private localFlashEffects = new Map<string, number>();
   private lastDefuseAudioTick=0;
   private lastActionKind?: 'plant' | 'defuse';
   equipBomb(){this.bombEquipped=!this.bombEquipped;this.clearInput();}
@@ -564,7 +566,7 @@ export class StrikeController {
         }
         const respawned=(this.state.player.hp<=0&&myServerState.hp>0)||(snapshot.bomb?.round!==this.state.bomb?.round);
         const died=this.state.player.hp>0&&myServerState.hp<=0;
-        if(died){this.clearInput();this.unacknowledgedInputs=[];}
+        if(died){this.clearInput();this.unacknowledgedInputs=[];this.audio.clearFlashEffect();this.lastFlashedUntil=0;}
         const frozen=!!snapshot.bomb&&!["active","planted","result"].includes(snapshot.bomb.phase);
         if(frozen)this.unacknowledgedInputs=[];
         const oldPosition={...this.state.player.movement.position};
@@ -946,7 +948,15 @@ export class StrikeController {
             const nowSec = this.state.tick * C.dt;
             const mapDef = MAPS[this.state.map];
             for (const g of offlineList) {
-              if (!stepGrenade(g, mapDef, C.dt, nowSec) || g.kind !== "flash") continue;
+              const prevVx = g.velocity.x, prevVy = g.velocity.y, prevVz = g.velocity.z;
+              const detonated = stepGrenade(g, mapDef, C.dt, nowSec);
+              if (!detonated && g.expires === undefined) {
+                const dv = Math.hypot(g.velocity.x - prevVx, g.velocity.y - prevVy, g.velocity.z - prevVz);
+                if (dv > 1.85) {
+                  this.audio.grenadeBounce(g.kind, g.position, clamp(dv / 14, 0.25, 1));
+                }
+              }
+              if (!detonated || g.kind !== "flash") continue;
               if (this.state.player.hp <= 0) continue;
               const effect = grenadeEffect(
                 "flash",
@@ -956,6 +966,7 @@ export class StrikeController {
                 aimDirection(this.yaw, this.pitch)
               );
               if (effect > 0) {
+                this.localFlashEffects.set(g.id, effect);
                 this.localFlashedUntil = Math.max(this.localFlashedUntil, nowSec + effect);
                 const bp = this.state.bomb?.players[this.state.player.id];
                 if (bp) bp.flashedUntil = Math.max(bp.flashedUntil ?? 0, nowSec + effect);
@@ -1037,14 +1048,41 @@ export class StrikeController {
       // Offline grenades are now stepped inside the fixed C.dt simulation loop above.
 
       const bomb=this.state.bomb;
+      const nowSec = this.state.tick * C.dt;
+      const localBombPlayer = bomb?.players[this.socket?.id || this.state.player.id];
+      const activeFlashedUntil = this.isMultiplayer
+        ? (localBombPlayer?.flashedUntil ?? 0)
+        : Math.max(this.localFlashedUntil, localBombPlayer?.flashedUntil ?? 0);
       const activeGrenades = bomb?.grenades ?? (!this.isMultiplayer ? this.localGrenades : undefined);
       const detonated = new Set<string>();
       for (const grenade of activeGrenades ?? []) {
         if (grenade.expires === undefined) continue;
         detonated.add(grenade.id);
-        if (!this.heardGrenades.has(grenade.id)) this.audio.grenade(grenade.kind, grenade.position);
+        if (!this.heardGrenades.has(grenade.id)) {
+          let flashBlindSec = 0;
+          if (grenade.kind === "flash") {
+            const recorded = this.localFlashEffects.get(grenade.id);
+            if (recorded !== undefined) {
+              flashBlindSec = recorded;
+              this.localFlashEffects.delete(grenade.id);
+              this.lastFlashedUntil = Math.max(this.lastFlashedUntil, activeFlashedUntil);
+            } else if (activeFlashedUntil > this.lastFlashedUntil + 0.05 && activeFlashedUntil > nowSec) {
+              flashBlindSec = activeFlashedUntil - nowSec;
+              this.lastFlashedUntil = activeFlashedUntil;
+            }
+          }
+          this.audio.grenade(grenade.kind, grenade.position, flashBlindSec);
+        }
       }
       this.heardGrenades = detonated;
+      if (this.localFlashEffects.size > 16) this.localFlashEffects.clear();
+      // Catch multiplayer flash snapshots that arrive slightly after the grenade detonation packet
+      if (activeFlashedUntil > this.lastFlashedUntil + 0.05 && activeFlashedUntil > nowSec && this.state.player.hp > 0) {
+        this.audio.triggerFlashblind(activeFlashedUntil - nowSec);
+        this.lastFlashedUntil = activeFlashedUntil;
+      } else if (activeFlashedUntil <= nowSec && this.lastFlashedUntil > 0 && nowSec >= this.lastFlashedUntil) {
+        this.lastFlashedUntil = 0;
+      }
       if (!bomb?.explosion) this.lastExplosionKey = '';
       if(bomb?.explosion){
         const expKey=`${bomb.explosion.at}:${bomb.explosion.position.x}:${bomb.explosion.position.z}`;
@@ -1282,6 +1320,7 @@ export class StrikeController {
     this.state.player.yaw=this.yaw;this.state.player.pitch=0;
     this.previous={...this.state.player.movement.position};
     this.lastHurt=undefined;this.lastHit=undefined;this.state.lastDamageTick=-10000;
+    this.localFlashedUntil=0;this.lastFlashedUntil=0;this.localFlashEffects.clear();this.audio.clearFlashEffect();
     this.clearInput();this.pendingInteract=false;this.renderer.resetView();
   }
   interact(){if(this.active)this.pendingInteract=true;}
@@ -1566,6 +1605,7 @@ export class StrikeController {
     const item=this.utilityEquipped;
     if(!this.active||this.menuOverlay||!item||!this.canEquipUtility(item))return;
     this.selectUtility();
+    this.audio.grenadeThrow(item);
     if (this.isMultiplayer) {
       this.socket?.emit('strike:bomb_action',{kind:'throw_utility',item,short});
     } else {
