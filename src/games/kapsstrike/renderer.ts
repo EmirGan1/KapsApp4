@@ -107,6 +107,8 @@ export class StrikeRenderer {
   private qualityApplied = "";
   private utilityMeshes = new Map<string,Mesh>();
   private utilityPool: Mesh[] = [];
+  private activeDroppedWeapons = new Map<string, { poolKey: string; root: TransformNode; weaponNode: TransformNode; halo: Mesh; weapon: WeaponId; skinKey: string }>();
+  private droppedWeaponPool = new Map<string, Array<{ poolKey: string; root: TransformNode; weaponNode: TransformNode; halo: Mesh; weapon: WeaponId; skinKey: string }>>();
   private scratchUtilityIds = new Set<string>();
   private scratchSupplyIds = new Set<string>();
   private scratchRemoteIds = new Set<string>();
@@ -630,6 +632,14 @@ export class StrikeRenderer {
     const bombOrClassic = !!state.bomb || this.map.id==='bolluca'||this.map.id==='bollucav2'||this.map.id==='dust2v2';
     const world=state.world;
     if(!world){
+      for(const [id,entry] of this.activeDroppedWeapons){
+        entry.root.setEnabled(false);
+        const bucket=this.droppedWeaponPool.get(entry.poolKey)||[];
+        if(bucket.length<3){bucket.push(entry);this.droppedWeaponPool.set(entry.poolKey,bucket);}
+        else entry.root.dispose();
+        this.activeDroppedWeapons.delete(id);
+        this.supplyMeshes.delete(id);
+      }
       for(const node of this.supplyMeshes.values())node.dispose();
       this.supplyMeshes.clear();
       this.plane?.setEnabled(false);this.falling?.setEnabled(false);
@@ -642,41 +652,69 @@ export class StrikeRenderer {
       const p = world.pickups[i];
       if (!p.opened && (!bombOrClassic || p.kind === 'dropped')) ids.add(p.id);
     }
-    for(const [id,node] of this.supplyMeshes)if(!ids.has(id)){node.dispose();this.supplyMeshes.delete(id);}
+    for(const [id,node] of this.supplyMeshes){
+      if(!ids.has(id)){
+        const pooled=this.activeDroppedWeapons.get(id);
+        if(pooled){
+          pooled.root.setEnabled(false);
+          const bucket=this.droppedWeaponPool.get(pooled.poolKey)||[];
+          if(bucket.length<3){bucket.push(pooled);this.droppedWeaponPool.set(pooled.poolKey,bucket);}
+          else pooled.root.dispose();
+          this.activeDroppedWeapons.delete(id);
+        } else {
+          node.dispose();
+        }
+        this.supplyMeshes.delete(id);
+      }
+    }
     for(let i = 0; i < world.pickups.length; i++){
       const p = world.pickups[i];
       if (p.opened || (bombOrClassic && p.kind !== 'dropped')) continue;
       let node=this.supplyMeshes.get(p.id);
       if(!node){
-        node=new TransformNode(p.id,this.scene);
         if(p.kind==='dropped'){
           // Physical sculpted 3D ground weapon model with its exact equipped skin resting flat on the floor.
+          // Reuse pooled nodes per weapon/knife style to avoid synchronous geometry & shader hitches on kills.
           const finish = cosmetic(p.skinId);
           const spec = WEAPON_PRESENTATION[p.weapon] || WEAPON_PRESENTATION.rifle;
-          const weaponNode = buildWeaponModel(this.scene, p.weapon, {
-            detail: 'world',
-            quality: this.quality(),
-            prefix: p.id + '-',
-            knifeStyle: finish?.knife,
-          });
-          applyWeaponCosmetic(weaponNode, p.weapon, finish, this.scene, this.quality());
-          weaponNode.parent = node;
-          weaponNode.scaling.setAll(spec.groundScale);
-          weaponNode.position.set(0, spec.groundY, 0);
-          weaponNode.rotation.set(0, 0, spec.groundRollZ);
+          const poolKey = p.weapon === 'knife' ? `knife:${finish?.knife || 'default'}` : p.weapon;
+          const skinKey = finish?.id || '';
+          const bucket = this.droppedWeaponPool.get(poolKey);
+          let entry = bucket?.pop();
+          if (!entry) {
+            const root = new TransformNode(p.id, this.scene);
+            const weaponNode = buildWeaponModel(this.scene, p.weapon, {
+              detail: 'world',
+              quality: this.quality(),
+              prefix: p.id + '-',
+              knifeStyle: finish?.knife,
+            });
+            weaponNode.parent = root;
+            weaponNode.scaling.setAll(spec.groundScale);
+            weaponNode.position.set(0, spec.groundY, 0);
+            weaponNode.rotation.set(0, 0, spec.groundRollZ);
 
-          // Subtle grounded tactical floor halo for clear gameplay readability without floating arcade boxes.
-          const halo = MeshBuilder.CreateTorus(
-            p.id + '-halo',
-            { diameter: p.weapon === 'pistol' ? 0.56 : 0.92, thickness: 0.022, tessellation: 20 },
-            this.scene,
-          );
-          halo.parent = node;
-          halo.position.y = 0.015;
-          halo.isPickable = false;
-          const haloColor = finish?.accent || '#f59e0b';
-          halo.material = this.material(haloColor, true);
+            const halo = MeshBuilder.CreateTorus(
+              p.id + '-halo',
+              { diameter: p.weapon === 'pistol' ? 0.56 : 0.92, thickness: 0.022, tessellation: 16 },
+              this.scene,
+            );
+            halo.parent = root;
+            halo.position.y = 0.015;
+            halo.isPickable = false;
+            entry = { poolKey, root, weaponNode, halo, weapon: p.weapon, skinKey: '__init__' };
+          } else {
+            entry.root.name = p.id;
+          }
+          if (entry.skinKey !== skinKey) {
+            applyWeaponCosmetic(entry.weaponNode, p.weapon, finish, this.scene, this.quality());
+            entry.halo.material = this.material(finish?.accent || '#f59e0b', true);
+            entry.skinKey = skinKey;
+          }
+          node = entry.root;
+          this.activeDroppedWeapons.set(p.id, entry);
         } else {
+          node=new TransformNode(p.id,this.scene);
           const box=MeshBuilder.CreateBox(p.id+'-case',{width:1.1,height:.65,depth:.7},this.scene);box.parent=node;box.position.y=.4;box.material=this.material(p.consumable==='health'?'#16a34a':p.consumable==='armor'?'#2563eb':p.kind==='airdrop'?'#dc2626':'#78716c',false,'metal');
           const lid=MeshBuilder.CreateBox(p.id+'-lid',{width:1.12,height:.09,depth:.72},this.scene);lid.parent=node;lid.position.y=.77;lid.material=this.material(p.consumable==='health'?'#4ade80':p.consumable==='armor'?'#60a5fa':p.kind==='airdrop'?'#f87171':(WEAPONS[p.weapon]?.color||'#d6d3d1'),true);
           if(p.consumable==='health'){for(const [w,h] of [[.13,.42],[.42,.13]]){const m=MeshBuilder.CreateBox(p.id+'-cross',{width:w,height:h,depth:.04},this.scene);m.parent=node;m.position.set(0,.5,-.37);m.material=this.material('#d9ffe3',true);}}
@@ -1404,8 +1442,22 @@ export class StrikeRenderer {
       activeIds.add(p.id);
 
       let item = this.remotePlayerMeshes.get(p.id);
-      if (item && (item.skin !== cleanSkin(p.skin) || item.team !== (p.team || "none"))) {
+      const nextTeam = p.team || "none";
+      if (item && item.skin !== cleanSkin(p.skin)) {
         item.tagTex?.dispose();item.tagMat?.dispose();item.model.dispose();this.remotePlayerMeshes.delete(p.id);item=undefined;
+      } else if (item && item.team !== nextTeam) {
+        // Update team nameplate color in-place on halftime / admin team swap without destroying & rebuilding the character rig.
+        item.team = nextTeam;
+        const updatedTeamColor =
+          nextTeam === "red"
+            ? "#ef4444"
+            : nextTeam === "blue"
+              ? "#3b82f6"
+              : p.color || "#10b981";
+        if (item.tagTex) {
+          const displayName = (p.username || "Oyuncu").slice(0, 16);
+          item.tagTex.drawText(displayName, null, 42, "bold 26px monospace", "#ffffff", updatedTeamColor, true);
+        }
       }
       if (!item) {
         const teamColor =
@@ -1532,6 +1584,8 @@ export class StrikeRenderer {
     }
     this.utilityPool = [];
     this.utilityMeshes.clear();
+    this.activeDroppedWeapons.clear();
+    this.droppedWeaponPool.clear();
     this.scratchUtilityIds.clear();
     this.scratchSupplyIds.clear();
     this.scratchRemoteIds.clear();

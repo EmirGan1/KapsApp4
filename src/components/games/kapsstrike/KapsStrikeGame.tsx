@@ -4,6 +4,7 @@ import {
   getTouchCombatButtonState,
   getTopRightEquipmentSlots,
   getReadOnlyInventoryContents,
+  getNumberKeyHotbar,
 } from "../../../games/kapsstrike/hudEquipment";
 import { BOMB_WIN_TARGETS } from "../../../games/kapsstrike/bomb";
 import { Maximize, Minimize } from "lucide-react";
@@ -98,10 +99,12 @@ export default function KapsStrikeGame({
     }
   });
   const [view, setView] = useState<"menu" | "lobby" | "loading" | "play" | "pause" | "match_end">("menu");
-  const [panel, setPanel] = useState<"weapons" | "settings" | "controls" | "skins" | "inventory" | "inventory_admin" | "input" | "create_room" | "touch_layout" | null>(null);
+  const [panel, setPanel] = useState<"weapons" | "settings" | "controls" | "skins" | "inventory" | "inventory_admin" | "team_manage" | "input" | "create_room" | "touch_layout" | null>(null);
   const [touchLayout, setTouchLayout] = useState<TouchLayout>(() => loadTouchLayout());
   const [hud, setHUD] = useState<StrikeHUD | null>(null);
   const [error, setError] = useState("");
+  const [teamMoveBusy, setTeamMoveBusy] = useState(false);
+  const [teamMoveMessage, setTeamMoveMessage] = useState("");
   const [fullscreen, setFullscreen] = useState(false);
   const canFullscreen = typeof document !== "undefined" && document.fullscreenEnabled;
   useEffect(() => {
@@ -123,6 +126,7 @@ export default function KapsStrikeGame({
   const [returnFire, setReturnFire] = useState(false);
   const [supported, setSupported] = useState(true);
   const [inventoryAdmin,setInventoryAdmin]=useState(false);
+  const canManageTeams = inventoryAdmin || username.trim().toLowerCase() === "emirgan";
   useEffect(()=>{if(!socket?.connected)return;const check=()=>socket.timeout(4000).emit('strike:inventory_admin_check',(e:any,r:any)=>setInventoryAdmin(!e&&r?.success&&r.allowed===true));check();socket.on('connect',check);return()=>{socket.off('connect',check);};},[socket]);
 
   // Mobile / Touch state
@@ -469,7 +473,14 @@ export default function KapsStrikeGame({
         Math.floor(room.timeLeft ?? 0) !== Math.floor(updated.timeLeft ?? 0) ||
         prevScores?.red !== nextScores?.red ||
         prevScores?.blue !== nextScores?.blue ||
-        room.players.some((p, idx) => p.isAlive !== updated.players[idx]?.isAlive || p.kills !== updated.players[idx]?.kills || p.deaths !== updated.players[idx]?.deaths);
+        room.players.some(
+          (p, idx) =>
+            p.isAlive !== updated.players[idx]?.isAlive ||
+            p.kills !== updated.players[idx]?.kills ||
+            p.deaths !== updated.players[idx]?.deaths ||
+            p.team !== updated.players[idx]?.team ||
+            p.pendingTeam !== updated.players[idx]?.pendingTeam,
+        );
       if (viewRef.current !== "play" || summaryChanged) {
         setCurrentRoom(updated);
       }
@@ -534,15 +545,20 @@ export default function KapsStrikeGame({
     }, 250);
 
     const onMatchEnded = (payload: any) => {
-      setKillFeed([]);
-      launchToken.current++;
-      if (launchRaf.current !== null) {
-        cancelAnimationFrame(launchRaf.current);
-        launchRaf.current = null;
+      const alreadyEnded = viewRef.current === "match_end" && !game.current;
+      if (!alreadyEnded) {
+        setKillFeed([]);
+        launchToken.current++;
+        if (launchRaf.current !== null) {
+          cancelAnimationFrame(launchRaf.current);
+          launchRaf.current = null;
+        }
+        activeRoom.current = null;
+        clearTimeout(loadTimer.current);
+        setConnectionNotice("");
+        game.current?.dispose();
+        game.current = null;
       }
-      activeRoom.current = null;
-      clearTimeout(loadTimer.current);
-      setConnectionNotice("");
       let stats: MatchStats;
       if (payload && Array.isArray(payload.players)) {
         const roomState = payload as StrikeRoomState;
@@ -580,8 +596,6 @@ export default function KapsStrikeGame({
       }
       setMatchStats(stats);
       setView("match_end");
-      game.current?.dispose();
-      game.current = null;
     };
 
     const onError = (data: { message?: string; error?: string }) => {
@@ -1107,6 +1121,48 @@ export default function KapsStrikeGame({
   const returnToLobbyAsHost = () => {
     if (!socket?.connected || !currentRoom) return;
     socket.emit("strike:return_to_lobby");
+  };
+
+  const adminMoveTeam = (targetUserId: number, targetTeam: StrikeTeam) => {
+    if (!socket?.connected || !currentRoom || !canManageTeams || teamMoveBusy) return;
+    setTeamMoveBusy(true);
+    setTeamMoveMessage("");
+    socket
+      .timeout(4000)
+      .emit(
+        "strike:admin_move_team",
+        { targetUserId, team: targetTeam },
+        (
+          err: Error | null,
+          res?: { success: boolean; queued?: boolean; room?: StrikeRoomState; error?: string },
+        ) => {
+          setTeamMoveBusy(false);
+          if (err) {
+            setTeamMoveMessage("Sunucu yanıt vermedi. Tekrar dene.");
+            return;
+          }
+          if (!res?.success) {
+            setTeamMoveMessage(res?.error || "Takım değiştirilemedi.");
+            return;
+          }
+          if (res.room) updateCurrentRoom(res.room);
+          const teamText =
+            currentRoom.mode === "bomb"
+              ? targetTeam === "red"
+                ? "T · Saldırı"
+                : "CT · Savunma"
+              : targetTeam === "red"
+              ? "Kırmızı Takım"
+              : "Mavi Takım";
+          setTeamMoveMessage(
+            res.queued
+              ? currentRoom.mode === "bomb"
+                ? `Planlandı: Oyuncu sonraki turda ${teamText} tarafında doğacak.`
+                : `Planlandı: Oyuncu sonraki doğuşta ${teamText} tarafına geçecek.`
+              : `Oyuncu ${teamText} tarafına geçirildi.`,
+          );
+        },
+      );
   };
 
   const toggleVoice = async () => {
@@ -1839,79 +1895,141 @@ export default function KapsStrikeGame({
                   <th>Hasar</th>
                   <th>Ses Seviyesi</th>
                   <th>Ping</th>
+                  {canManageTeams && currentRoom.mode !== "ffa" && <th>Takım Değiştir</th>}
                 </tr>
               </thead>
               <tbody>
-                {currentRoom.players.map((p) => (
-                  <tr
-                    key={p.id}
-                    className={
-                      p.team === "red"
-                        ? "red-row"
-                        : p.team === "blue"
-                        ? "blue-row"
-                        : ""
-                    }
-                  >
-                    <td className="flex items-center gap-2">
-                      <span
-                        className={`ks-voice-indicator ${
-                          speakingUsers.get(p.userId) ? "speaking" : ""
-                        }`}
-                      />
-                      <span className="font-bold">
-                        <UserProfileLink username={p.username} user={p} /> {p.userId === currentUserId ? "(Sen)" : ""}
-                      </span>
-                    </td>
-                    <td>
-                      <span
-                        className={`ks-badge ${
-                          p.team === "red"
-                            ? "bg-red-500/20 text-red-400"
-                            : p.team === "blue"
-                            ? "bg-blue-500/20 text-blue-400"
-                            : "bg-slate-700 text-slate-300"
-                        }`}
-                      >
-                        {p.team === "red"
-                          ? "Kırmızı"
+                {currentRoom.players.map((p) => {
+                  const oppositeTeam: StrikeTeam = p.team === "red" ? "blue" : "red";
+                  const nextLabel =
+                    currentRoom.mode === "bomb"
+                      ? oppositeTeam === "red"
+                        ? "→ T"
+                        : "→ CT"
+                      : oppositeTeam === "red"
+                      ? "→ Kırmızı"
+                      : "→ Mavi";
+                  const pendingLabel =
+                    p.pendingTeam &&
+                    (currentRoom.mode === "bomb"
+                      ? p.pendingTeam === "red"
+                        ? "Sonraki tur: T"
+                        : "Sonraki tur: CT"
+                      : p.pendingTeam === "red"
+                      ? "Sonraki doğuş: Kırmızı"
+                      : "Sonraki doğuş: Mavi");
+                  return (
+                    <tr
+                      key={p.id}
+                      className={
+                        p.team === "red"
+                          ? "red-row"
                           : p.team === "blue"
-                          ? "Mavi"
-                          : "FFA"}
-                      </span>
-                    </td>
-                    <td className="font-mono">
-                      {p.kills} / {p.deaths}
-                    </td>
-                    <td className="font-mono">{Math.round(p.damage)}</td>
-                    <td>
-                      {p.userId !== currentUserId && (
-                        <input
-                          type="range"
-                          min="0"
-                          max="1.5"
-                          step="0.05"
-                          value={playerVolumes[p.userId] ?? 1.0}
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value);
-                            setPlayerVolumes((prev) => ({ ...prev, [p.userId]: val }));
-                            voice.current?.setPlayerVolume(p.userId, val);
-                          }}
-                          className="w-20"
+                          ? "blue-row"
+                          : ""
+                      }
+                    >
+                      <td className="flex items-center gap-2">
+                        <span
+                          className={`ks-voice-indicator ${
+                            speakingUsers.get(p.userId) ? "speaking" : ""
+                          }`}
                         />
+                        <span className="font-bold">
+                          <UserProfileLink username={p.username} user={p} /> {p.userId === currentUserId ? "(Sen)" : ""}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`ks-badge ${
+                              p.team === "red"
+                                ? "bg-red-500/20 text-red-400"
+                                : p.team === "blue"
+                                ? "bg-blue-500/20 text-blue-400"
+                                : "bg-slate-700 text-slate-300"
+                            }`}
+                          >
+                            {currentRoom.mode === "bomb"
+                              ? p.team === "red"
+                                ? "T"
+                                : p.team === "blue"
+                                ? "CT"
+                                : "FFA"
+                              : p.team === "red"
+                              ? "Kırmızı"
+                              : p.team === "blue"
+                              ? "Mavi"
+                              : "FFA"}
+                          </span>
+                          {pendingLabel && (
+                            <span className="ks-badge bg-amber-500/20 text-amber-300 text-[10px]">
+                              {pendingLabel}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="font-mono">
+                        {p.kills} / {p.deaths}
+                      </td>
+                      <td className="font-mono">{Math.round(p.damage)}</td>
+                      <td>
+                        {p.userId !== currentUserId && (
+                          <input
+                            type="range"
+                            min="0"
+                            max="1.5"
+                            step="0.05"
+                            value={playerVolumes[p.userId] ?? 1.0}
+                            onChange={(e) => {
+                              const val = parseFloat(e.target.value);
+                              setPlayerVolumes((prev) => ({ ...prev, [p.userId]: val }));
+                              voice.current?.setPlayerVolume(p.userId, val);
+                            }}
+                            className="w-20"
+                          />
+                        )}
+                      </td>
+                      <td className="font-mono text-xs text-slate-400">
+                        {p.userId === currentUserId && hud?.ping !== undefined && hud.ping > 0
+                          ? `${Math.round(hud.ping)} ms`
+                          : p.ping && p.ping > 0
+                          ? `${Math.round(p.ping)} ms`
+                          : "ölçülüyor"}
+                      </td>
+                      {canManageTeams && currentRoom.mode !== "ffa" && (
+                        <td>
+                          {p.pendingTeam ? (
+                            <button
+                              type="button"
+                              disabled={teamMoveBusy}
+                              onClick={() => adminMoveTeam(p.userId, p.team)}
+                              style={{ padding: "3px 8px", minHeight: "auto", fontSize: "11px" }}
+                            >
+                              İptal
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={teamMoveBusy}
+                              onClick={() => adminMoveTeam(p.userId, oppositeTeam)}
+                              style={{ padding: "3px 8px", minHeight: "auto", fontSize: "11px" }}
+                            >
+                              {nextLabel}
+                            </button>
+                          )}
+                        </td>
                       )}
-                    </td>
-                    <td className="font-mono text-xs text-slate-400">
-                      {p.userId === currentUserId && hud?.ping !== undefined && hud.ping > 0
-                        ? `${Math.round(hud.ping)} ms`
-                        : p.ping && p.ping > 0
-                        ? `${Math.round(p.ping)} ms`
-                        : "ölçülüyor"}
-                    </td>
-                  </tr>
-                ))}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+            {canManageTeams && currentRoom.mode !== "ffa" && (
+              <p className="text-[11px] text-slate-400 mt-2">
+                İpucu: Fare kilitliyken ESC → Takım Yönetimi üzerinden oyuncuları takımdan takıma taşıyabilirsin.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -1961,7 +2079,7 @@ export default function KapsStrikeGame({
                   onClick={() => game.current?.triggerDemoBomb()}
                   className="mt-1 px-2.5 py-1 rounded bg-red-600/80 hover:bg-red-500 text-white text-xs font-bold border border-red-400/50 shadow pointer-events-auto"
                 >
-                  💣 [7] C4 Kur & Patlat (Test)
+                  💣 [P] C4 Kur & Patlat (Test)
                 </button>
               )}
             </div>
@@ -1998,19 +2116,51 @@ export default function KapsStrikeGame({
                   : "AYAKTA"}
               </span>
             </div>
-            {!isMobile && (
-              <div className="ks-ammo">
-                <small>{hud.utilityEquipped?GRENADE_NAMES[hud.utilityEquipped]:hud.bombEquipped?"BOMBA · G ile bırak":WEAPONS[hud.weapon]?.name}</small>
-                <strong>
-                  {hud.utilityEquipped ? hud.utilityCount : hud.weapon === "knife" ? "∞" : <>{hud.ammo} <span>/ {hud.capacity}</span></>}
-                </strong>
-                <span>
-                  {hud.utilityEquipped ? "Sol tık · At | Sağ tık · Yakına at" : hud.reload > 0
-                    ? `ŞARJÖR · ${hud.reload.toFixed(1)} sn`
-                    : `${label(settings.bindings?.reload||'KeyR')} · Yenile | ${label(settings.bindings?.inspect||'KeyF')} · İncele | ${label(settings.bindings?.interact||'KeyE')} · Al`}
-                </span>
-              </div>
-            )}
+            {!isMobile && (() => {
+              const hotbarSlots = getNumberKeyHotbar({
+                weapons: (hud.inventory && hud.inventory.length > 0 ? hud.inventory : WEAPON_ORDER.slice(0, 6)).filter(
+                  (wId) => isBombRoom || wId === "knife" || !settings.hiddenWeapons?.includes(wId),
+                ),
+                utilityInventory: hud.utilityInventory,
+                isBombCarrier: hud.isBombCarrier,
+                isBombMode: isBombRoom,
+                activeWeapon: hud.weapon,
+                activeUtility: hud.utilityEquipped,
+                bombEquipped: hud.bombEquipped,
+              });
+              return (
+                <div className="ks-hotbar-stack">
+                  <div
+                    className="ks-desktop-hotbar"
+                    aria-label="Hızlı silah ve bomba tuşları"
+                    data-testid="ks-desktop-hotbar"
+                  >
+                    {hotbarSlots.map((slot) => (
+                      <div
+                        key={`${slot.kind}-${slot.id}`}
+                        className={`ks-hotbar-slot${slot.active ? " is-active" : ""}`}
+                        data-active={slot.active ? "true" : "false"}
+                      >
+                        <span className="ks-hotbar-key">[{slot.keyLabel}]</span>
+                        <span>{slot.label}</span>
+                        {slot.kind === "grenade" && <span className="ks-hotbar-count">×{slot.count}</span>}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="ks-ammo">
+                    <small>{hud.utilityEquipped?GRENADE_NAMES[hud.utilityEquipped]:hud.bombEquipped?"BOMBA · G ile bırak":WEAPONS[hud.weapon]?.name}</small>
+                    <strong>
+                      {hud.utilityEquipped ? hud.utilityCount : hud.weapon === "knife" ? "∞" : <>{hud.ammo} <span>/ {hud.capacity}</span></>}
+                    </strong>
+                    <span>
+                      {hud.utilityEquipped ? "Sol tık · At | Sağ tık · Yakına at" : hud.reload > 0
+                        ? `ŞARJÖR · ${hud.reload.toFixed(1)} sn`
+                        : `${label(settings.bindings?.reload||'KeyR')} · Yenile | ${label(settings.bindings?.inspect||'KeyF')} · İncele | ${label(settings.bindings?.interact||'KeyE')} · Al`}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {(!isMobile || settings.showDebugStats) && (
@@ -2189,9 +2339,22 @@ export default function KapsStrikeGame({
                               <span className="text-amber-400 text-xs font-bold">👑 Host</span>
                             )}
                           </div>
-                          <span className={p.ready ? "text-emerald-400 text-xs font-bold" : "text-slate-500 text-xs"}>
-                            {p.ready ? "✓ HAZIR" : "BEKLİYOR"}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            {canManageTeams && (
+                              <button
+                                type="button"
+                                disabled={teamMoveBusy}
+                                onClick={() => adminMoveTeam(p.userId, "blue")}
+                                title={currentRoom.mode === "bomb" ? "CT · Savunma takımına taşı" : "Mavi takıma taşı"}
+                                style={{ padding: "2px 8px", minHeight: "auto", fontSize: "11px" }}
+                              >
+                                {currentRoom.mode === "bomb" ? "→ CT" : "→ Mavi"}
+                              </button>
+                            )}
+                            <span className={p.ready ? "text-emerald-400 text-xs font-bold" : "text-slate-500 text-xs"}>
+                              {p.ready ? "✓ HAZIR" : "BEKLİYOR"}
+                            </span>
+                          </div>
                         </div>
                       ))}
                   </div>
@@ -2218,9 +2381,22 @@ export default function KapsStrikeGame({
                               <span className="text-amber-400 text-xs font-bold">👑 Host</span>
                             )}
                           </div>
-                          <span className={p.ready ? "text-emerald-400 text-xs font-bold" : "text-slate-500 text-xs"}>
-                            {p.ready ? "✓ HAZIR" : "BEKLİYOR"}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            {canManageTeams && (
+                              <button
+                                type="button"
+                                disabled={teamMoveBusy}
+                                onClick={() => adminMoveTeam(p.userId, "red")}
+                                title={currentRoom.mode === "bomb" ? "T · Saldırı takımına taşı" : "Kırmızı takıma taşı"}
+                                style={{ padding: "2px 8px", minHeight: "auto", fontSize: "11px" }}
+                              >
+                                {currentRoom.mode === "bomb" ? "→ T" : "→ Kırmızı"}
+                              </button>
+                            )}
+                            <span className={p.ready ? "text-emerald-400 text-xs font-bold" : "text-slate-500 text-xs"}>
+                              {p.ready ? "✓ HAZIR" : "BEKLİYOR"}
+                            </span>
+                          </div>
                         </div>
                       ))}
                   </div>
@@ -2250,6 +2426,12 @@ export default function KapsStrikeGame({
                     ))}
                   </div>
                 </div>
+              )}
+
+              {canManageTeams && teamMoveMessage && (
+                <p className="text-xs text-amber-300 font-medium" role="status">
+                  {teamMoveMessage}
+                </p>
               )}
 
               {/* LOBBY CONTROLS */}
@@ -2638,6 +2820,12 @@ export default function KapsStrikeGame({
           <p>{game.current?.isMultiplayer?"Maç devam ediyor. Hazır olduğunda geri dön.":"Antrenman duraklatıldı."}</p>
           <button className="ks-primary ks-resume" onClick={()=>{setPanel(null);resume();}}>▶ Oyuna Devam Et</button>
           <nav className="ks-pause-options" aria-label="Duraklatma seçenekleri">
+            {canManageTeams && game.current?.isMultiplayer && currentRoom && currentRoom.mode !== "ffa" && (
+              <button onClick={() => { setTeamMoveMessage(""); setPanel("team_manage"); }}>
+                Takım Yönetimi
+                <small>Oyuncuları takımdan takıma taşı</small>
+              </button>
+            )}
             <button aria-label="Görüntü ve ses" onClick={()=>setPanel('settings')}>Görüntü ve ses<small>Kalite, FOV, ses düzeyleri</small></button>
             <button aria-label="Kontroller" onClick={()=>setPanel('controls')}>Kontroller<small>Tuş atamaları ve silah inceleme</small></button>
             <button onClick={()=>setPanel('input')}>Mobil Kontroller / Jiroskop<small>Dokunma, hassasiyet ve sensör</small></button>
@@ -2650,9 +2838,94 @@ export default function KapsStrikeGame({
       )}
       {panel && panel !== 'create_room' && panel !== 'touch_layout' && ['menu','lobby','pause'].includes(view) && (
         <div className="ks-overlay ks-feature-overlay" onClick={e=>{if(e.target===e.currentTarget)setPanel(null);}}>
-          <div className="ks-menu ks-feature-card" role="dialog" aria-modal="true" aria-label={{weapons:'Silah düzeni',inventory_admin:'Yönetici envanteri',inventory:'Envanter ve kasalar',skins:'Karakter seçimi',controls:'Kontroller',settings:'Görüntü ve ses',input:'Mobil kontroller'}[panel]}>
-            <div className="ks-panel-bar"><span>KAPSSTRIKE / {{weapons:'SİLAH DÜZENİ',inventory_admin:'YÖNETİM',inventory:'ENVANTER',skins:'KARAKTER',controls:'KONTROLLER',settings:'AYARLAR',input:'MOBİL KONTROLLER'}[panel]}</span><button autoFocus onClick={()=>setPanel(null)} aria-label="Paneli kapat">Geri dön <span aria-hidden="true">×</span></button></div>
+          <div className="ks-menu ks-feature-card" role="dialog" aria-modal="true" aria-label={{weapons:'Silah düzeni',inventory_admin:'Yönetici envanteri',team_manage:'Takım yönetimi',inventory:'Envanter ve kasalar',skins:'Karakter seçimi',controls:'Kontroller',settings:'Görüntü ve ses',input:'Mobil kontroller'}[panel]}>
+            <div className="ks-panel-bar"><span>KAPSSTRIKE / {{weapons:'SİLAH DÜZENİ',inventory_admin:'YÖNETİM',team_manage:'TAKIM YÖNETİMİ',inventory:'ENVANTER',skins:'KARAKTER',controls:'KONTROLLER',settings:'AYARLAR',input:'MOBİL KONTROLLER'}[panel]}</span><button autoFocus onClick={()=>setPanel(null)} aria-label="Paneli kapat">Geri dön <span aria-hidden="true">×</span></button></div>
             <div className="ks-panel-content">
+              {panel==='team_manage'&&currentRoom&&canManageTeams&&(
+                <div className="space-y-4">
+                  <div>
+                    <h2 className="text-lg font-black text-amber-300">Maç İçi Takım Yönetimi</h2>
+                    <p className="text-xs text-slate-300 mt-1">
+                      {currentRoom.mode === "bomb"
+                        ? "Taşınan oyuncu bu turu mevcut takımında tamamlar, sonraki tur başladığında yeni takımında doğar."
+                        : "Taşınan oyuncu sonraki doğuşunda (veya şu an ölüyse hemen) yeni takımına geçer."}
+                    </p>
+                  </div>
+                  {teamMoveMessage && (
+                    <p className="text-xs font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-2" role="status">
+                      {teamMoveMessage}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {(["red", "blue"] as const).map((teamKey) => {
+                      const oppositeTeam: StrikeTeam = teamKey === "red" ? "blue" : "red";
+                      const title =
+                        currentRoom.mode === "bomb"
+                          ? teamKey === "red"
+                            ? "T · SALDIRI"
+                            : "CT · SAVUNMA"
+                          : teamKey === "red"
+                          ? "KIRMIZI TAKIM"
+                          : "MAVİ TAKIM";
+                      const moveBtnLabel =
+                        currentRoom.mode === "bomb"
+                          ? oppositeTeam === "red"
+                            ? "→ T’ye Taşı"
+                            : "→ CT’ye Taşı"
+                          : oppositeTeam === "red"
+                          ? "→ Kırmızıya Taşı"
+                          : "→ Maviye Taşı";
+                      const teamPlayers = currentRoom.players.filter((p) => p.team === teamKey);
+                      return (
+                        <div key={teamKey} className={`ks-team-col ${teamKey}`}>
+                          <div className={`ks-team-header ${teamKey}`}>
+                            <span>{title} ({teamPlayers.length})</span>
+                          </div>
+                          {teamPlayers.length === 0 ? (
+                            <div className="text-xs text-slate-500 p-3">Bu takımda oyuncu yok.</div>
+                          ) : (
+                            teamPlayers.map((p) => (
+                              <div key={p.id} className="ks-player-item">
+                                <div className="ks-player-info flex flex-col items-start gap-0.5">
+                                  <span className={`font-bold ${teamKey === "red" ? "text-red-400" : "text-blue-400"}`}>
+                                    {p.username} {p.userId === currentUserId ? "(Sen)" : ""}
+                                  </span>
+                                  {p.pendingTeam && (
+                                    <span className="text-[11px] font-semibold text-amber-300">
+                                      {currentRoom.mode === "bomb"
+                                        ? `Sonraki tur: ${p.pendingTeam === "red" ? "T" : "CT"}`
+                                        : `Sonraki doğuş: ${p.pendingTeam === "red" ? "Kırmızı" : "Mavi"}`}
+                                    </span>
+                                  )}
+                                </div>
+                                {p.pendingTeam ? (
+                                  <button
+                                    type="button"
+                                    disabled={teamMoveBusy}
+                                    onClick={() => adminMoveTeam(p.userId, p.team)}
+                                    style={{ padding: "4px 10px", minHeight: "auto", fontSize: "11px" }}
+                                  >
+                                    İptal Et
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={teamMoveBusy}
+                                    onClick={() => adminMoveTeam(p.userId, oppositeTeam)}
+                                    style={{ padding: "4px 10px", minHeight: "auto", fontSize: "11px" }}
+                                  >
+                                    {moveBtnLabel}
+                                  </button>
+                                )}
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {panel==='weapons'&&<div><h2>Kill Yarışı · Silah düzeni</h2><p>Gizlenen silahlar tekerlek ve hızlı seçimde atlanır. Eşyaların silinmez; istediğin zaman geri alabilirsin. Bıçak her zaman kullanılabilir.</p><div className="ks-loadout-grid">{WEAPON_ORDER.filter(w=>w!=='knife').map(w=><button key={w} disabled={loadoutBusy} aria-pressed={!settings.hiddenWeapons?.includes(w)} onClick={()=>toggleWeapon(w)}><b>{WEAPONS[w].name}</b><span>{STARTER_WEAPONS.includes(w)?"Başlangıç silahı":"Ganimet silahı"}</span><small>{settings.hiddenWeapons?.includes(w)?'Gizli · Geri al':'Etkin · Gizle'}</small></button>)}</div><p role="status">{loadoutError||'Tercihler hesabına kaydedilir.'}</p></div>}
               {panel==='inventory'&&<StrikeInventory socket={socket} initialSkin={settings.selectedSkin} onSkin={skin=>setting({selectedSkin:skin})} onChange={state=>setting({cosmeticLoadout:state.equipped})}/>}
               {panel==='inventory_admin'&&<StrikeInventoryAdmin socket={socket}/>}

@@ -222,3 +222,143 @@ export function getReadOnlyInventoryContents(params: {
   }
   return { weaponNames, grenadeItems, equipmentTags };
 }
+
+export const HOTBAR_DIGIT_CODES = [
+  "Digit1",
+  "Digit2",
+  "Digit3",
+  "Digit4",
+  "Digit5",
+  "Digit6",
+  "Digit7",
+  "Digit8",
+  "Digit9",
+  "Digit0",
+] as const;
+
+export const HOTBAR_KEY_LABELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
+
+export type NumberHotbarSlot =
+  | {
+      slotIndex: number;
+      keyCode: (typeof HOTBAR_DIGIT_CODES)[number];
+      keyLabel: (typeof HOTBAR_KEY_LABELS)[number];
+      kind: "weapon";
+      id: WeaponId;
+      label: string;
+      color: string;
+      active: boolean;
+    }
+  | {
+      slotIndex: number;
+      keyCode: (typeof HOTBAR_DIGIT_CODES)[number];
+      keyLabel: (typeof HOTBAR_KEY_LABELS)[number];
+      kind: "grenade";
+      id: GrenadeKind;
+      label: string;
+      count: number;
+      active: boolean;
+    }
+  | {
+      slotIndex: number;
+      keyCode: (typeof HOTBAR_DIGIT_CODES)[number];
+      keyLabel: (typeof HOTBAR_KEY_LABELS)[number];
+      kind: "bomb";
+      id: "c4";
+      label: string;
+      active: boolean;
+    };
+
+/**
+ * Builds the deterministic 1..9, 0 hotbar mapping for ALL owned weapons
+ * (including carbine, lmg, railgun), owned grenades (flash, frag, smoke), and C4 bomb.
+ * Shared as the single source of truth between keyboard input (StrikeController) and HUD badges.
+ */
+export function getNumberKeyHotbar(params: {
+  weapons: readonly WeaponId[];
+  utilityInventory?: Partial<Record<GrenadeKind, number>>;
+  isBombCarrier?: boolean;
+  isBombMode?: boolean;
+  activeWeapon?: WeaponId;
+  activeUtility?: GrenadeKind;
+  bombEquipped?: boolean;
+}): NumberHotbarSlot[] {
+  const uniqueWeapons: WeaponId[] = [];
+  const seen = new Set<WeaponId>();
+  const orderedSource = params.isBombMode
+    ? [
+        ...WEAPON_ORDER.filter((w) => w !== "pistol" && w !== "knife"),
+        "pistol" as WeaponId,
+        "knife" as WeaponId,
+      ]
+    : WEAPON_ORDER;
+
+  for (const w of orderedSource) {
+    if (params.weapons.includes(w) && !seen.has(w)) {
+      seen.add(w);
+      uniqueWeapons.push(w);
+    }
+  }
+  for (const w of params.weapons) {
+    if (!seen.has(w) && w in WEAPONS) {
+      seen.add(w);
+      uniqueWeapons.push(w);
+    }
+  }
+
+  const slots: NumberHotbarSlot[] = [];
+  const pushSlot = (
+    item:
+      | { kind: "weapon"; id: WeaponId; label: string; color: string; active: boolean }
+      | { kind: "grenade"; id: GrenadeKind; label: string; count: number; active: boolean }
+      | { kind: "bomb"; id: "c4"; label: string; active: boolean },
+  ) => {
+    const idx = slots.length;
+    if (idx >= HOTBAR_DIGIT_CODES.length) return;
+    slots.push({
+      slotIndex: idx,
+      keyCode: HOTBAR_DIGIT_CODES[idx],
+      keyLabel: HOTBAR_KEY_LABELS[idx],
+      ...item,
+    } as NumberHotbarSlot);
+  };
+
+  const holdingUtility = Boolean(params.activeUtility);
+  const holdingBomb = Boolean(params.bombEquipped);
+
+  for (const w of uniqueWeapons) {
+    const spec = WEAPONS[w];
+    pushSlot({
+      kind: "weapon",
+      id: w,
+      label: spec.name,
+      color: spec.color,
+      active: !holdingUtility && !holdingBomb && params.activeWeapon === w,
+    });
+  }
+
+  for (const gKey of GRENADE_KEYS) {
+    const count = params.utilityInventory?.[gKey] ?? 0;
+    if (count > 0) {
+      pushSlot({
+        kind: "grenade",
+        id: gKey,
+        label: GRENADE_NAMES[gKey],
+        count,
+        active: params.activeUtility === gKey,
+      });
+    }
+  }
+
+  if (params.isBombCarrier) {
+    pushSlot({
+      kind: "bomb",
+      id: "c4",
+      label: "C4",
+      active: holdingBomb,
+    });
+  }
+
+  return slots;
+}
+

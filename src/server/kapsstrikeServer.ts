@@ -189,6 +189,7 @@ export class StrikeServerPlayer {
   color: string;
   team: StrikeTeam;
   originalTeam: StrikeTeam = "none";
+  pendingTeam?: StrikeTeam;
   isHost: boolean;
   ready: boolean;
   isDisconnected = false;
@@ -368,6 +369,7 @@ export class StrikeRoom {
       avatar: p.avatar,
       color: p.color,
       team: p.team,
+      pendingTeam: p.pendingTeam,
       isHost: p.isHost,
       ready: p.ready,
       isAlive: p.state.hp > 0,
@@ -419,6 +421,7 @@ export class StrikeRoom {
       skin: p.skin,
       weaponSkin: resolveActiveWeaponSkin(p.state, p.state.weapon.selected, p.cosmeticLoadout),
       team: p.team,
+      pendingTeam: p.pendingTeam,
       color: p.color,
       hp: p.state.hp,
       position: { ...p.state.movement.position },
@@ -974,9 +977,96 @@ export class KapsStrikeServerManager {
     if(room.mode==='bomb'&&[...room.players.values()].filter(p=>p.team===team&&p.id!==socketId).length>=5)return false;
     player.team = team;
     player.originalTeam = team;
+    player.pendingTeam = undefined;
     player.color = team === "red" ? "#ef4444" : "#3b82f6";
     this.broadcastRoomState(room, false);
     return true;
+  }
+
+  /**
+   * Server-authoritative team move reserved exclusively for the authenticated `emirgan` account.
+   * - In lobby: moves the target player immediately and updates all clients.
+   * - Mid-match (Bomb): queues `pendingTeam` so the player spawns on the new team at the start of the next round.
+   * - Mid-match (TDM): queues `pendingTeam` for the next respawn (or applies immediately if currently dead).
+   */
+  public adminMovePlayerTeam(
+    requesterSocketId: string,
+    targetUserId: number,
+    targetTeam: StrikeTeam,
+  ): { success: boolean; queued?: boolean; room?: StrikeRoomState; error?: string } {
+    const roomCode = this.socketToRoom.get(requesterSocketId);
+    if (!roomCode) return { success: false, error: "Aktif bir odada değilsin." };
+    const room = this.rooms.get(roomCode);
+    if (!room) return { success: false, error: "Oda bulunamadı." };
+    if (room.mode === "ffa") {
+      return { success: false, error: "Herkes Tek (FFA) modunda takım değiştirilemez." };
+    }
+    const requester = room.players.get(requesterSocketId);
+    if (!requester || requester.username.trim().toLowerCase() !== "emirgan") {
+      return { success: false, error: "Yetkisiz işlem: Bu yetki yalnızca emirgan hesabına aittir." };
+    }
+    if (targetTeam !== "red" && targetTeam !== "blue") {
+      return { success: false, error: "Geçersiz hedef takım." };
+    }
+    if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
+      return { success: false, error: "Geçersiz oyuncu kimliği." };
+    }
+
+    const target = Array.from(room.players.values()).find((p) => p.userId === targetUserId);
+    if (!target) {
+      return { success: false, error: "Oyuncu bu odada bulunamadı." };
+    }
+
+    if (room.status === "lobby") {
+      if (
+        room.mode === "bomb" &&
+        [...room.players.values()].filter((p) => p.team === targetTeam && p.id !== target.id).length >= 5
+      ) {
+        return { success: false, error: "Hedef takım dolu (en fazla 5 oyuncu)." };
+      }
+      target.team = targetTeam;
+      target.originalTeam = targetTeam;
+      target.pendingTeam = undefined;
+      target.color = targetTeam === "red" ? "#ef4444" : "#3b82f6";
+      this.broadcastRoomState(room, false);
+      return { success: true, queued: false, room: room.getPublicRoomState() };
+    }
+
+    if (room.status === "in_progress") {
+      if (targetTeam === target.team) {
+        target.pendingTeam = undefined;
+        this.broadcastRoomState(room, false);
+        return { success: true, queued: false, room: room.getPublicRoomState() };
+      }
+
+      if (room.mode === "bomb") {
+        // Count how many players will be on targetTeam next round
+        const projectedCount = [...room.players.values()].filter(
+          (p) => p.id !== target.id && (p.pendingTeam ?? p.team) === targetTeam,
+        ).length;
+        if (projectedCount >= 5) {
+          return { success: false, error: "Hedef takımda gelecek tur için boş yer yok (en fazla 5 oyuncu)." };
+        }
+        target.pendingTeam = targetTeam;
+        this.broadcastRoomState(room, false);
+        return { success: true, queued: true, room: room.getPublicRoomState() };
+      }
+
+      // TDM mid-match: apply immediately if dead, otherwise on next respawn
+      if (target.state.hp <= 0) {
+        target.team = targetTeam;
+        target.originalTeam = targetTeam;
+        target.pendingTeam = undefined;
+        target.color = targetTeam === "red" ? "#ef4444" : "#3b82f6";
+        this.broadcastRoomState(room, false);
+        return { success: true, queued: false, room: room.getPublicRoomState() };
+      }
+      target.pendingTeam = targetTeam;
+      this.broadcastRoomState(room, false);
+      return { success: true, queued: true, room: room.getPublicRoomState() };
+    }
+
+    return { success: false, error: "Maç bittiği için takım değiştirilemez." };
   }
 
   public startGame(socketId: string, options?: { fillBot?: boolean }): { success: boolean; error?: string } {
@@ -1033,6 +1123,7 @@ export class KapsStrikeServerManager {
     const occupiedSpawns:Vec3[]=[];
     room.players.forEach((p) => {
       p.damageCredits.clear();
+      p.pendingTeam = undefined;
       p.kills = 0;
       p.deaths = 0;
       p.assists = 0;
@@ -1096,6 +1187,7 @@ export class KapsStrikeServerManager {
     room.bomb=undefined;
     room.winner = undefined;
     room.timeLeft = room.timeLimit;
+    room.players.forEach((p) => { p.pendingTeam = undefined; });
 
     this.broadcastRoomState(room);
     this.io.to(`strike:${room.roomCode}`).emit("strike:match_reset_to_lobby", room.getPublicRoomState());
@@ -1160,13 +1252,48 @@ export class KapsStrikeServerManager {
     else if(!room.bomb)advanceWorld(room.world,mapDef,room.tick);
     else room.world.pickups=room.world.pickups.filter(p=>!p.opened&&p.expires>room.tick);
     if(room.bomb){const b=room.bomb,round=b.round,phase=b.phase,explosion=b.explosion;
-      for(const p of Object.values(b.players)){const live=room.players.get(p.id);p.alive=!!live&&live.state.hp>0;if(live)p.position={...live.state.movement.position};}
+      for(const id in b.players){
+        const p=b.players[id];
+        const live=room.players.get(p.id);
+        p.alive=!!live&&live.state.hp>0;
+        if(live){
+          const pos=live.state.movement.position;
+          p.position.x=pos.x;p.position.y=pos.y;p.position.z=pos.z;
+        }
+      }
       stepBomb(b,room.tick*C.dt);
       if(b.explosion&&b.explosion!==explosion)for(const p of room.players.values())if(!b.players[p.id]?.alive&&p.state.hp>0){p.state.hp=0;p.state.deadUntil=room.tick+C.respawnTicks;p.deaths++;p.pendingFire=undefined;p.inputQueue=[];room.addEvent({actor:p.id,kind:'death'});}
-      if(b.phase==='result'&&phase!=='result')for(const p of room.players.values())if(b.players[p.id]?.team===b.winner)this.creditReward(p.userId,`${room.rewardMatchId}:round:${round}`,'round');
+      if(b.phase==='result'&&phase!=='result'){
+        const winnerSide=b.winner;
+        const rewardEventId=`${room.rewardMatchId}:round:${round}`;
+        const winnerUserIds:number[]=[];
+        for(const p of room.players.values()){
+          if(!p.id.startsWith('bot-') && b.players[p.id]?.team===winnerSide) winnerUserIds.push(p.userId);
+        }
+        if(winnerUserIds.length>0){
+          setImmediate(()=>{for(const uid of winnerUserIds)this.creditReward(uid,rewardEventId,'round');});
+        }
+      }
       room.teamScores={red:b.scores.T,blue:b.scores.CT};
       if(b.phase==='finished'){this.concludeMatch(room,{team:b.winner==='T'?'red':'blue',reason:b.reason||'Bomba maçı sona erdi'});return;}
       if(b.round!==round||room.tick===1){room.world.pickups=[];
+        let appliedTeamSwap = false;
+        if (b.round !== round) {
+          for (const p of room.players.values()) {
+            const bp = b.players[p.id];
+            if (!bp || !p.pendingTeam) continue;
+            const nextSide = p.pendingTeam === "red" ? "T" : "CT";
+            bp.team = nextSide;
+            if (nextSide !== "CT") bp.kit = false;
+            p.pendingTeam = undefined;
+            appliedTeamSwap = true;
+          }
+          if (appliedTeamSwap) {
+            if (!b.carrier || b.players[b.carrier]?.team !== "T") {
+              b.carrier = Object.values(b.players).find((x) => x.team === "T")?.id;
+            }
+          }
+        }
         const counts={red:0,blue:0,none:0},occupied:Vec3[]=[];
         for(const p of room.players.values()){
           const bp=b.players[p.id];if(!bp)continue;
@@ -1185,6 +1312,9 @@ export class KapsStrikeServerManager {
           p.state.weapon.selected=bp.weapons.find(w=>w!=='knife'&&w!=='pistol')||(bp.weapons.includes('pistol')?'pistol':'knife');p.state.weapon.reloadUntil=0;p.state.weapon.nextFire=0;p.state.weapon.triggerHeld=false;
           for(const w of WEAPON_ORDER)p.state.weapon.ammo[w]=WEAPONS[w].capacity;
           p.history=[];p.pendingFire=undefined;p.heldItem=undefined;room.addEvent({actor:p.id,kind:'respawn',from:spawn});
+        }
+        if (appliedTeamSwap) {
+          this.broadcastRoomState(room, false);
         }
       }
     }
@@ -1211,6 +1341,14 @@ export class KapsStrikeServerManager {
       if (player.state.hp <= 0) {
         player.heldItem=undefined;
         if (!room.bomb && room.tick >= player.state.deadUntil) {
+          let swappedOnRespawn = false;
+          if (player.pendingTeam && (player.pendingTeam === "red" || player.pendingTeam === "blue")) {
+            player.team = player.pendingTeam;
+            player.originalTeam = player.pendingTeam;
+            player.color = player.pendingTeam === "red" ? "#ef4444" : "#3b82f6";
+            player.pendingTeam = undefined;
+            swappedOnRespawn = true;
+          }
           const spawnPos = room.getSpawnPosition(player.team, Math.floor(Math.random() * 100000));
           player.state.movement = newMovement(spawnPos);
           player.damageCredits.clear();
@@ -1228,6 +1366,9 @@ export class KapsStrikeServerManager {
             kind: "respawn",
             from: spawnPos,
           });
+          if (swappedOnRespawn) {
+            this.broadcastRoomState(room, false);
+          }
         }
         player.inputQueue = [];player.heldInput=undefined;player.pendingFire=undefined;
         return;
@@ -1377,12 +1518,13 @@ export class KapsStrikeServerManager {
         accumulator += Math.min(0.15, (now - last) / 1000);
         last = now;
         let steps = 0;
-        while (accumulator >= C.dt && steps++ < 18 && room.status === "in_progress") {
+        while (accumulator >= C.dt && steps++ < 6 && room.status === "in_progress") {
           const tickStart = performance.now();
           this.tickSimulation(room);
           recordTickDurationMs(performance.now() - tickStart);
           accumulator -= C.dt;
         }
+        if (accumulator > C.dt * 2) accumulator = 0;
       } catch (err) {
         console.error(`[Strike Simulation Error in room ${room.roomCode}]:`, err);
       }
@@ -1555,14 +1697,20 @@ export class KapsStrikeServerManager {
       if(id!==killer.id && helper && credit.amount>=20 && room.tick-credit.tick<=8/C.dt){helper.assists++;helper.score+=25;}
     }
     victim.damageCredits.clear();
-    if(room.bomb)dropBombWeapon(room.bomb,room.world,victim.state,room.tick,true,victim.cosmeticLoadout,MAPS[room.map]);
-    dropInventory(room.world,victim.state,room.tick,MAPS[room.map],victim.cosmeticLoadout);
+    if(room.bomb){
+      dropBombWeapon(room.bomb,room.world,victim.state,room.tick,true,victim.cosmeticLoadout,MAPS[room.map]);
+    } else {
+      dropInventory(room.world,victim.state,room.tick,MAPS[room.map],victim.cosmeticLoadout);
+    }
     if(room.bomb){room.bomb.players[victim.id].alive=false;dropBomb(room.bomb,victim.id);killer.state.hp=Math.min(100,killer.state.hp);const p=room.bomb.players[killer.id];if(p)p.money=Math.min(BOMB_RULES.maxMoney,p.money+BOMB_RULES.killReward);}
     victim.deaths++;
     victim.state.deadUntil = room.tick + C.respawnTicks;
 
     killer.kills++;
-    if(killer.userId!==victim.userId)this.creditReward(killer.userId,`${room.rewardMatchId}:kill:${victim.userId}:${victim.deaths}`,'kill');
+    if(killer.userId!==victim.userId && !killer.id.startsWith('bot-')){
+      const kUserId=killer.userId, killEventId=`${room.rewardMatchId}:kill:${victim.userId}:${victim.deaths}`;
+      setImmediate(()=>this.creditReward(kUserId,killEventId,'kill'));
+    }
     killer.score += headshot ? 150 : 100;
     if (headshot) killer.headshots++;
 
@@ -1887,6 +2035,23 @@ export class KapsStrikeServerManager {
       if(typeof cb!=='function')return;
       const ok = await verifyAdmin();
       cb({success:true,allowed:ok});
+    });
+    socket.on('strike:admin_move_team', async (data: any, cb?: any) => {
+      const reply = (payload: { success: boolean; queued?: boolean; room?: StrikeRoomState; error?: string }) => {
+        if (typeof cb === 'function') cb(payload);
+      };
+      // Strict server-side authorization: only the authenticated `emirgan` account may move players between teams.
+      if (!(await verifyAdmin())) {
+        reply({ success: false, error: 'Yetkisiz işlem: Bu yetki yalnızca emirgan hesabına aittir.' });
+        return;
+      }
+      const targetUserId = Number(data?.targetUserId);
+      const team = data?.team;
+      if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0 || (team !== 'red' && team !== 'blue')) {
+        reply({ success: false, error: 'Geçersiz oyuncu veya hedef takım.' });
+        return;
+      }
+      reply(this.adminMovePlayerTeam(socket.id, targetUserId, team));
     });
     socket.on('strike:inventory_admin_search',async(data:any,cb:any)=>{
       if(typeof cb!=='function')return;

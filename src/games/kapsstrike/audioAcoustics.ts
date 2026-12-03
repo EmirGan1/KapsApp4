@@ -155,11 +155,11 @@ export interface FlashbangAcousticParams {
 }
 
 /**
- * Pure CS:GO-authentic flashbang ear-stun acoustic curve.
- * Maps actual blind duration (0..4s) & detonation distance into:
- * - Piercing dual-detuned high-frequency tinnitus (~2785 Hz + 2796 Hz)
- * - Immediate world audio low-pass muffle (~340 Hz) + volume ducking
- * - Smooth hearing recovery synchronized with visual white-out fade
+ * Clean tactical flashbang ear-stun acoustic curve.
+ * Maps actual blind duration (0..2s) & detonation distance into:
+ * - Subtle, clean high-frequency ear ring (~2650 Hz, no harsh beating/warble)
+ * - Smooth world audio low-pass muffle (~520 Hz) + moderate ducking
+ * - Crisp hearing recovery synchronized with the shorter visual white-out fade
  */
 export function computeFlashbangAcoustics(
   blindDurationSec: number,
@@ -169,40 +169,40 @@ export function computeFlashbangAcoustics(
   const safeDist = Number.isFinite(distanceMeters) ? Math.max(0, distanceMeters) : 12;
 
   if (safeBlind <= 0.05) {
-    // Turned away or out of LOS: no tinnitus ringing, keep hearing open.
-    // Very close flash behind player still gives a brief sub-second ear thump.
-    const nearThump = safeDist < 4.5 ? (1 - safeDist / 4.5) * 0.25 : 0;
+    // Turned away or out of LOS: no ringing, keep hearing open.
+    // Very close flash behind player still gives a brief sub-second ear pressure thump.
+    const nearThump = safeDist < 4.5 ? (1 - safeDist / 4.5) * 0.22 : 0;
     return {
       severity: nearThump,
       tinnitusGain: 0,
-      tinnitusFreqHz: 2785,
-      tinnitusDetuneHz: 2796,
+      tinnitusFreqHz: 2650,
+      tinnitusDetuneHz: 2650,
       tinnitusHoldSec: 0,
       tinnitusTotalSec: 0,
-      muffleCutoffHz: nearThump > 0 ? Math.round(20000 - nearThump * 14500) : 20000,
-      worldDuckGain: 1 - nearThump * 0.25,
+      muffleCutoffHz: nearThump > 0 ? Math.round(20000 - nearThump * 13000) : 20000,
+      worldDuckGain: 1 - nearThump * 0.22,
       muffleHoldSec: 0,
-      muffleRecoverSec: nearThump > 0 ? 0.45 : 0,
+      muffleRecoverSec: nearThump > 0 ? 0.38 : 0,
     };
   }
 
-  // CS:GO full flash is ~3.0 - 3.6s; normalize severity smoothly in [0.18, 1.0]
-  const severity = Math.min(1, Math.max(0.18, safeBlind / 2.9));
-  const tinnitusGain = 0.08 + severity * 0.28; // crisp, unmistakable CS:GO ring without clipping
-  const tinnitusHoldSec = Math.max(0.15, safeBlind * 0.42);
-  const tinnitusTotalSec = Math.max(0.95, Math.min(5.2, safeBlind * 1.18 + 0.65));
+  // Direct flash peaks around ~1.85s; normalize severity smoothly in [0.18, 1.0]
+  const severity = Math.min(1, Math.max(0.18, safeBlind / 1.65));
+  const tinnitusGain = Number((0.035 + severity * 0.085).toFixed(4)); // subtle, clean ear ring (0.05..0.12)
+  const tinnitusHoldSec = Math.max(0.08, Math.min(0.55, safeBlind * 0.28));
+  const tinnitusTotalSec = Math.max(0.55, Math.min(2.25, safeBlind * 0.95 + 0.25));
 
-  // Muffle cutoff drops from 20 kHz down to ~340 Hz on a full direct flash
-  const muffleCutoffHz = Math.round(340 + (1 - severity) * 2600);
-  const worldDuckGain = Number((0.26 + (1 - severity) * 0.44).toFixed(3));
-  const muffleHoldSec = Math.max(0.12, safeBlind * 0.36);
-  const muffleRecoverSec = Math.max(0.85, Math.min(4.8, safeBlind * 1.08 + 0.45));
+  // Muffle cutoff drops smoothly to ~520 Hz on a full direct flash and recovers quickly
+  const muffleCutoffHz = Math.round(520 + (1 - severity) * 2400);
+  const worldDuckGain = Number((0.35 + (1 - severity) * 0.42).toFixed(3));
+  const muffleHoldSec = Math.max(0.06, Math.min(0.45, safeBlind * 0.24));
+  const muffleRecoverSec = Math.max(0.5, Math.min(2.1, safeBlind * 0.9 + 0.2));
 
   return {
     severity,
     tinnitusGain,
-    tinnitusFreqHz: 2785,
-    tinnitusDetuneHz: 2796,
+    tinnitusFreqHz: 2650,
+    tinnitusDetuneHz: 2650,
     tinnitusHoldSec,
     tinnitusTotalSec,
     muffleCutoffHz,

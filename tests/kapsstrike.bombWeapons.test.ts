@@ -215,14 +215,15 @@ test('airborne flashbang blinds at any distance/altitude when visible and player
  const blindLooking = grenadeEffect('flash', open, thrown.position, playerEye, lookingForward);
  const blindBlocked = grenadeEffect('flash', wall, thrown.position, playerEye, lookingForward);
  const blindAway = grenadeEffect('flash', open, thrown.position, playerEye, lookingAway);
- assert.ok(blindLooking >= 2.0, `Airborne visible flash must strongly blind (got ${blindLooking})`);
+ assert.ok(blindLooking >= 1.0 && blindLooking <= 1.9, `Airborne visible flash must blind concisely (got ${blindLooking})`);
  assert.equal(blindBlocked, 0, 'Solid wall must block flashbang');
  assert.equal(blindAway, 0, 'Looking away from distant airborne flash must not blind');
 
  // 2. High overhead pop-flash (40m away, 18m up) visible when looking up at it
  const highFlash = { x: 0, y: 18, z: 40 };
  const lookingUpAtFlash = aimDirection(0, -0.38);
- assert.ok(grenadeEffect('flash', open, highFlash, playerEye, lookingUpAtFlash) >= 2.0);
+ const highBlind = grenadeEffect('flash', open, highFlash, playerEye, lookingUpAtFlash);
+ assert.ok(highBlind >= 1.0 && highBlind <= 1.9, `High overhead pop-flash should blind concisely (got ${highBlind})`);
 
  // 3. Server-authoritative bomb room: airborne flash blinds player looking at it even during initial spawn protection
  const io: any = { to: () => ({ emit() {} }), emit() {} };
@@ -256,5 +257,5 @@ test('airborne flashbang blinds at any distance/altitude when visible and player
   detonate: now,
  }];
  server.tickSimulation(room);
- assert.ok((bomb.players.a.flashedUntil ?? 0) > now + 2.0, 'Server must blind player on mid-air flash detonation');
+ assert.ok((bomb.players.a.flashedUntil ?? 0) > now + 1.1 && (bomb.players.a.flashedUntil ?? 0) <= now + 1.9, 'Server must blind player concisely on mid-air flash detonation');
 });

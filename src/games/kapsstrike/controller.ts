@@ -3,7 +3,8 @@ import {FootstepTracker,stepSurface} from "./footsteps";
 import {touchAimDelta, TouchCombatAssist, type TouchCombatTarget} from './aimAssist';
 import {TeamSpectator} from './spectator';
 import {nearestSupply,supplyLabel} from './world';
-import { cleanBindings, held, Bindings, Action } from "./controls";
+import { cleanBindings, DEFAULT_BINDINGS, held, Bindings, Action } from "./controls";
+import { getNumberKeyHotbar, HOTBAR_DIGIT_CODES } from "./hudEquipment";
 import type { Socket } from "socket.io-client";
 import { StrikeRenderer } from "./renderer";
 import { StrikeAudio } from "./audio";
@@ -192,6 +193,7 @@ export class StrikeController {
   private nextBombBeep=0;
   private lastExplosionKey="";
   private heardGrenades = new Set<string>();
+  private scratchDetonated = new Set<string>();
   private bombEquipped=false;
   private utilityEquipped?:GrenadeKind;
   private localUtility: Partial<Record<GrenadeKind, number>> = { frag: 2, flash: 2, smoke: 2 };
@@ -201,7 +203,18 @@ export class StrikeController {
   private localFlashEffects = new Map<string, number>();
   private lastDefuseAudioTick=0;
   private lastActionKind?: 'plant' | 'defuse';
-  equipBomb(){this.bombEquipped=!this.bombEquipped;this.clearInput();}
+  equipBomb(){
+    const isCarrier = Boolean(
+      this.state.bomb && this.state.bomb.carrier === (this.isMultiplayer ? this.socket?.id : this.state.player.id)
+    );
+    if (!isCarrier && !this.bombEquipped) return;
+    this.bombEquipped=!this.bombEquipped;
+    if (this.bombEquipped) {
+      this.utilityEquipped = undefined;
+      this.pendingWeapon = undefined;
+    }
+    this.pushHUD();
+  }
   private previous = { x: 0, y: 0, z: 0 };
   private lastHit?: StrikeHUD["hit"];
   private lastHurt?: StrikeHUD["hurt"];
@@ -332,7 +345,7 @@ export class StrikeController {
       if(this.watchingTeam&&(e.code==='ArrowLeft'||e.code==='ArrowRight')){
         e.preventDefault();if(!e.repeat)this.cycleSpectator(e.code==='ArrowLeft'?-1:1);return;
       }
-      if (!this.isMultiplayer && e.code === "Digit7" && !e.repeat) {
+      if (!this.isMultiplayer && e.code === "KeyP" && !e.repeat) {
         e.preventDefault();
         this.triggerDemoBomb();
         return;
@@ -463,7 +476,63 @@ export class StrikeController {
       const bombWeapons=this.state.bomb?.players[this.socket?.id||'']?.weapons;
       const available=WEAPON_ORDER.filter(w=>bombWeapons?bombWeapons.includes(w):ownsWeapon(this.state.player.weapon,w)&&!this.settings.hiddenWeapons?.includes(w));
       const current = this.pendingWeapon || this.state.player.weapon.selected;
-      let weapon: WeaponId | undefined = available.find(w => w in this.bindings && this.down(w as Action));
+      const utilInv = this.getUtilityInventory();
+      const isCarrier = Boolean(
+        this.state.bomb && this.state.bomb.carrier === (this.isMultiplayer ? this.socket?.id : this.state.player.id)
+      );
+      const hotbar = getNumberKeyHotbar({
+        weapons: available,
+        utilityInventory: utilInv,
+        isBombCarrier: isCarrier,
+        isBombMode: Boolean(this.state.bomb),
+        activeWeapon: current,
+        activeUtility: this.utilityEquipped,
+        bombEquipped: this.bombEquipped && isCarrier,
+      });
+
+      // 1. Honor explicit custom non-default weapon keybindings first.
+      let weapon: WeaponId | undefined = available.find(
+        (w) =>
+          w in this.bindings &&
+          this.bindings[w as Action] !== DEFAULT_BINDINGS[w as Action] &&
+          this.down(w as Action),
+      );
+
+      // 2. Unified 1, 2, 3, 4, 5, 6, 7, 8, 9, 0 hotbar switching for ALL owned weapons, grenades & C4.
+      if (!weapon) {
+        const hasMod =
+          this.keys.has("ControlLeft") || this.keys.has("ControlRight") ||
+          this.keys.has("AltLeft") || this.keys.has("AltRight") ||
+          this.keys.has("MetaLeft") || this.keys.has("MetaRight");
+        const pressedDigit = !hasMod ? HOTBAR_DIGIT_CODES.find((code) => this.keys.has(code)) : undefined;
+        if (pressedDigit) {
+          const slot = hotbar.find((s) => s.keyCode === pressedDigit);
+          if (slot) {
+            if (slot.kind === "weapon") {
+              weapon = slot.id;
+            } else if (slot.kind === "grenade") {
+              if (this.canEquipUtility(slot.id)) {
+                this.selectUtility(this.utilityEquipped === slot.id ? undefined : slot.id);
+              }
+              return true;
+            } else if (slot.kind === "bomb") {
+              this.equipBomb();
+              return true;
+            }
+          }
+        }
+      }
+
+      // 3. Fallback to default weapon bindings if a custom/non-digit binding matched.
+      if (!weapon) {
+        weapon = available.find(
+          (w) =>
+            w in this.bindings &&
+            !(HOTBAR_DIGIT_CODES as readonly string[]).includes(this.bindings[w as Action]) &&
+            this.down(w as Action),
+        );
+      }
+
       if (this.down("next") || this.down("previous")) {
         const slots = [...available, ...GRENADE_KEYS.filter(item=>this.canEquipUtility(item))];
         const index = slots.indexOf(this.utilityEquipped ?? current);
@@ -478,7 +547,10 @@ export class StrikeController {
       if (this.down("last")&&available.includes(this.previousWeapon)) weapon = this.previousWeapon;
       if (weapon) {
         this.utilityEquipped=undefined;
+        this.bombEquipped=false;
         if(current!==weapon){this.previousWeapon=current;this.pendingWeapon=weapon;}
+        this.pushHUD();
+        return true;
       }
     }
     return (Object.keys(this.bindings) as Action[]).some(a => this.down(a));
@@ -621,7 +693,14 @@ export class StrikeController {
           if(!respawned&&Math.hypot(dx,dy,dz)<3){this.correction.x+=dx;this.correction.y+=dy;this.correction.z+=dz;}
           else this.correction={x:0,y:0,z:0};
           this.previous={...position};
-          if(respawned){this.unacknowledgedInputs=[];this.remoteSnapshots=[];this.viewTick=undefined;this.resetView();}
+          if(respawned){
+            this.unacknowledgedInputs=[];
+            if (this.remoteSnapshots.length > 1) {
+              this.remoteSnapshots = [this.remoteSnapshots[this.remoteSnapshots.length - 1]];
+            }
+            this.viewTick=undefined;
+            this.resetView();
+          }
         } else {
           this.state.player.movement.position = { ...myServerState.position };
           this.state.player.movement.velocity = { ...myServerState.velocity };
@@ -1054,7 +1133,8 @@ export class StrikeController {
         ? (localBombPlayer?.flashedUntil ?? 0)
         : Math.max(this.localFlashedUntil, localBombPlayer?.flashedUntil ?? 0);
       const activeGrenades = bomb?.grenades ?? (!this.isMultiplayer ? this.localGrenades : undefined);
-      const detonated = new Set<string>();
+      const detonated = this.scratchDetonated;
+      detonated.clear();
       for (const grenade of activeGrenades ?? []) {
         if (grenade.expires === undefined) continue;
         detonated.add(grenade.id);
@@ -1074,7 +1154,10 @@ export class StrikeController {
           this.audio.grenade(grenade.kind, grenade.position, flashBlindSec);
         }
       }
+      // Swap reusable sets instead of allocating a new Set every frame
+      const prevHeard = this.heardGrenades;
       this.heardGrenades = detonated;
+      this.scratchDetonated = prevHeard;
       if (this.localFlashEffects.size > 16) this.localFlashEffects.clear();
       // Catch multiplayer flash snapshots that arrive slightly after the grenade detonation packet
       if (activeFlashedUntil > this.lastFlashedUntil + 0.05 && activeFlashedUntil > nowSec && this.state.player.hp > 0) {
@@ -1135,7 +1218,8 @@ export class StrikeController {
         }
         this.callbacks?.onSynchronized?.();
       }
-      if (now - this.lastHUD > 100) {
+      const hudIntervalMs = !this.isMultiplayer && this.localFlashedUntil > nowSec ? 40 : 100;
+      if (now - this.lastHUD > hudIntervalMs) {
         this.lastHUD = now;
         this.pushHUD();
       }
@@ -1383,7 +1467,7 @@ export class StrikeController {
       utilityCount:this.utilityEquipped ? utilInv?.[this.utilityEquipped] : undefined,
       utilityInventory:utilInv ? { ...utilInv } : undefined,
       flashAlpha: !this.isMultiplayer && this.localFlashedUntil > s.tick * C.dt
-        ? Math.min(1, (this.localFlashedUntil - s.tick * C.dt) / 0.75)
+        ? Math.min(1, (this.localFlashedUntil - s.tick * C.dt) / 0.6)
         : 0,
       bombEquipped:this.bombEquipped && isCarrier,
       isBombCarrier:isCarrier,
@@ -1577,7 +1661,12 @@ export class StrikeController {
   public setTouchSprint(sprint: boolean) { this.touchSprint = sprint; }
   public triggerReload() { this.pendingReload = true; }
   public triggerInspect() { this.renderer.inspect(); }
-  public selectWeapon(w: WeaponId) { this.utilityEquipped=undefined; if(this.state.bomb||!this.settings.hiddenWeapons?.includes(w)) this.pendingWeapon = w; }
+  public selectWeapon(w: WeaponId) {
+    this.utilityEquipped=undefined;
+    this.bombEquipped=false;
+    if(this.state.bomb||!this.settings.hiddenWeapons?.includes(w)) this.pendingWeapon = w;
+    this.pushHUD();
+  }
   private getUtilityInventory(): Partial<Record<GrenadeKind, number>> | undefined {
     if (!this.isMultiplayer && !this.state.bomb) {
       return this.localUtility;

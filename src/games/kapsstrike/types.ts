@@ -203,6 +203,7 @@ export interface NetworkPlayer {
   avatar: string | null;
   color: string;
   team: StrikeTeam;
+  pendingTeam?: StrikeTeam;
   isHost: boolean;
   ready: boolean;
   isAlive: boolean;
@@ -237,6 +238,7 @@ export interface PlayerSnapshot {
   userId: number;
   username: string;
   team: StrikeTeam;
+  pendingTeam?: StrikeTeam;
   color: string;
   hp: number;
   position: Vec3;

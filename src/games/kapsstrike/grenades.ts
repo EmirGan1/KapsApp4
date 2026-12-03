@@ -393,11 +393,11 @@ export function grenadeEffect(kind: GrenadeKind, map: MapDefinition, origin: Vec
     : 1;
   if (dot <= 0) {
     // Turned away: only brief close-proximity half-flash when detonating right behind the player
-    if (distance >= 7) return 0;
-    return 0.55 * (1 - distance / 7);
+    if (distance >= 5.5) return 0;
+    return 0.32 * (1 - distance / 5.5);
   }
-  // Looking toward a visible flashbang: strong blind at any range/altitude, smoothly scaled by distance & view angle
-  const distFactor = 0.65 + 0.35 * Math.exp(-distance / 32);
-  const angleFactor = dot >= 0.35 ? 1 : 0.45 + 0.55 * (dot / 0.35);
-  return 3.6 * distFactor * angleFactor;
+  // Looking toward a visible flashbang: crisp tactical blind at any range/altitude, smoothly scaled by distance & view angle
+  const distFactor = 0.6 + 0.4 * Math.exp(-distance / 28);
+  const angleFactor = dot >= 0.35 ? 1 : 0.4 + 0.6 * (dot / 0.35);
+  return 1.85 * distFactor * angleFactor;
 }

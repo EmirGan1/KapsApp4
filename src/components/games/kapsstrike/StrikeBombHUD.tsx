@@ -5,6 +5,7 @@ import {BOMB_RULES, BOMB_SHOP, bombRefundPrice, hasBombPrimary, MAX_GRENADES, to
 import {bindingFromEvent, label} from '../../../games/kapsstrike/controls';
 import type {NetworkPlayer, StrikeSnapshot} from '../../../games/kapsstrike/types';
 import {WEAPONS} from '../../../games/kapsstrike/config';
+import {getNumberKeyHotbar} from '../../../games/kapsstrike/hudEquipment';
 
 type Item = keyof typeof BOMB_SHOP;
 const categories: {name:string;items:Item[]}[] = [
@@ -30,12 +31,27 @@ export default function StrikeBombHUD({socket,players,interactKey,onShopChange,t
   changeRef.current=onShopChange;
   const release=()=>{holding.current=false;socket?.emit('strike:bomb_action',{kind:'hold',held:false});};
   const changeShop=(open:boolean)=>{release();selectUtility();shopRef.current=open;setShop(open);setMessage('');changeRef.current(open);};
+  const lastHudDigestRef=useRef('');
   useEffect(()=>{
     if(!socket)return;
     const snapshot=(s:StrikeSnapshot)=>{
       if(!s.bomb)return;
-      bombRef.current=s.bomb;setBomb(s.bomb);setNow(s.tick/120);
+      bombRef.current=s.bomb;
       if(s.bomb.phase!=='buy'&&shopRef.current)changeShop(false);
+      const secNow=s.tick/120;
+      const myId=socket.id||'';
+      const me=s.bomb.players[myId];
+      const countdownSec=Math.max(0,Math.ceil(s.bomb.deadline-secNow));
+      const flashStep=(me?.flashedUntil??0)>secNow ? Math.round(((me!.flashedUntil!)-secNow)*20) : 0;
+      const actionStep=s.bomb.action ? Math.round((secNow-s.bomb.action.started)*12) : 0;
+      const playersSig=Object.values(s.bomb.players).map(p=>`${p.id}:${p.team}:${p.alive?1:0}`).join(',');
+      const meSig=me?`${me.team}:${me.alive?1:0}:${me.money}:${me.armor}:${me.kit?1:0}:${me.weapons.join('.')}:${me.utility?.flash??0}.${me.utility?.frag??0}.${me.utility?.smoke??0}`:'';
+      const digest=`${s.bomb.round}|${s.bomb.phase}|${s.bomb.scores.T}-${s.bomb.scores.CT}|${countdownSec}|${s.bomb.carrier||''}|${s.bomb.site||''}|${s.bomb.winner||''}|${s.bomb.reason||''}|${s.bomb.explosion?1:0}|${actionStep}|${flashStep}|${playersSig}|${meSig}`;
+      if(digest!==lastHudDigestRef.current){
+        lastHudDigestRef.current=digest;
+        setBomb(s.bomb);
+        setNow(secNow);
+      }
     };
     const timer=setInterval(()=>{if(holding.current)socket.emit('strike:bomb_action',{kind:'hold',held:true});},100);
     const up=()=>release();
@@ -45,18 +61,8 @@ export default function StrikeBombHUD({socket,players,interactKey,onShopChange,t
         if(e.code==='Escape'||e.code==='KeyB'){e.preventDefault();e.stopImmediatePropagation();changeShop(false);}
         return;
       }
-      const slot=['Digit8','Digit9','Digit0'].indexOf(e.code);
-      if(slot>=0&&!e.repeat){
-        const item=GRENADE_KEYS[slot], state=bombRef.current;
-        if(state && ['active','planted'].includes(state.phase) && state.players[socket.id??'']?.utility?.[item]){
-          e.preventDefault();e.stopImmediatePropagation();
-          selectUtility(utilityRef.current.utility===item?undefined:item);
-        }
-        return;
-      }
       if(e.code==='Escape'&&utilityRef.current.utility)selectUtility();
       if(e.code==='KeyG'&&!e.repeat){socket.emit('strike:bomb_action',{kind:e.shiftKey?'drop':'drop_weapon'});return;}
-      if(e.code==='Digit7'&&!e.repeat){equipRef.current();return;}
       if(e.code==='KeyB'&&bombRef.current?.phase==='buy'&&!e.repeat){e.preventDefault();e.stopImmediatePropagation();changeShop(true);}
       else if(bindingFromEvent(e)===interactKey&&!e.repeat){holding.current=true;socket.emit('strike:bomb_action',{kind:'hold',held:true});}
     };
@@ -88,8 +94,18 @@ export default function StrikeBombHUD({socket,players,interactKey,onShopChange,t
   const c4Code='7355608';
   const typedCode=bomb.action?.kind==='plant'?c4Code.slice(0,Math.max(1,Math.ceil(actionRatio*c4Code.length))).padEnd(c4Code.length,'_'):'';
   const soloOrBotMatch=players.filter(p=>!String(p.id).startsWith('bot-')).length<=1;
+  const hotbar = me
+    ? getNumberKeyHotbar({
+        weapons: me.weapons ?? [],
+        utilityInventory: me.utility,
+        isBombCarrier: bomb.carrier === socket?.id,
+        isBombMode: true,
+        activeUtility: utility,
+      })
+    : [];
+  const c4Slot = hotbar.find((s) => s.kind === 'bomb');
   return <>
-    {(me?.flashedUntil ?? 0)>now && <div className="ks-utility-flash" style={{opacity:Math.min(1,((me?.flashedUntil ?? 0)-now)/0.75)}} aria-hidden="true" />}
+    {(me?.flashedUntil ?? 0)>now && <div className="ks-utility-flash" style={{opacity:Math.min(1,((me?.flashedUntil ?? 0)-now)/0.6)}} aria-hidden="true" />}
     <header className="ks-tactical-bar">{cards('CT')}<div className="ks-bomb-score"><div><b>CT {bomb.scores.CT}</b><strong>{Math.max(0,Math.ceil(bomb.deadline-now))}<small>sn</small></strong><b>{bomb.scores.T} T</b></div><small>RAUND {bomb.round} · {phases[bomb.phase]}</small></div>{cards('T')}</header>
     {(bomb.phase==='result'||bomb.phase==='finished')&&bomb.winner&&<div className={`ks-round-banner ks-round-${bomb.winner}`} role="status"><b>{bomb.explosion?'💥 C4 PATLADI · ':''}{bomb.winner==='CT'?'CT · Savunma':'T · Saldırı'} kazandı</b><span>{bomb.reason}</span><small>{bomb.phase==='finished'?'Maç tamamlandı':`Yeni raund ${Math.max(0,Math.ceil(bomb.deadline-now))} sn içinde`}</small></div>}
     <aside className={`ks-bomb-objective ${touch?'is-touch':'is-desktop'}`} aria-label="Envanter İçeriği">
@@ -97,9 +113,13 @@ export default function StrikeBombHUD({socket,players,interactKey,onShopChange,t
       {bomb.carrier===socket?.id&&<strong>Bomba sende · A veya B bölgesine ilerle</strong>}
       {me && (
         <div className="ks-inv-readonly-list" aria-label={`Bomba envanteri (${totalOwnedGrenades}/${MAX_GRENADES})`}>
-          {me.weapons?.length > 0 && (
+          {hotbar.length > 0 && (
             <span className="ks-inv-readonly-item">
-              Silahlar: <b>{me.weapons.map(w => WEAPONS[w]?.name || w).join(' · ')}</b>
+              Tuşlar: {hotbar.map((slot) => (
+                <b key={`${slot.kind}-${slot.id}`} className="ks-inv-grenade-badge">
+                  {!touch && `[${slot.keyLabel}] `}{slot.label}{slot.kind === 'grenade' ? ` ×${slot.count}` : ''}
+                </b>
+              ))}
             </span>
           )}
           {(me.armor > 0 || me.kit) && (
@@ -107,20 +127,11 @@ export default function StrikeBombHUD({socket,players,interactKey,onShopChange,t
               Ekipman: <b>{[me.armor > 0 ? `Zırh +${me.armor}` : '', me.kit ? 'Çözme Kiti' : ''].filter(Boolean).join(' · ')}</b>
             </span>
           )}
-          {GRENADE_KEYS.some(item=>me.utility?.[item]) && (
-            <span className="ks-inv-readonly-item">
-              Bombalar: {GRENADE_KEYS.map((item,index)=>{
-                const count=me.utility?.[item]??0;
-                if(!count)return null;
-                return <b key={item} className="ks-inv-grenade-badge">{!touch && `${[8,9,0][index]} · `}{GRENADE_NAMES[item]} ×{count}</b>;
-              })}
-            </span>
-          )}
         </div>
       )}
       {!touch && bomb.phase==='buy' && me?.alive && <span>B · Satın alma menüsü</span>}
       {!touch && me?.alive && (bomb.phase==='active'||bomb.phase==='planted') && (
-        <span>{label(interactKey)} basılı tut · Kur / Çöz / Al · G: Silahı bırak{bomb.carrier===socket?.id?' · 7: Bombayı ele al · Shift+G: Bombayı bırak':''}</span>
+        <span>{label(interactKey)} basılı tut · Kur / Çöz / Al · G: Silahı bırak{bomb.carrier===socket?.id?` · ${c4Slot?.keyLabel || '7'}: Bombayı ele al · Shift+G: Bombayı bırak`:''}</span>
       )}
       {!touch && utility && me?.alive && (
         <strong>{GRENADE_NAMES[utility]} (×{me.utility?.[utility]??0}) · Sol tık: at · Sağ tık: yakına at</strong>

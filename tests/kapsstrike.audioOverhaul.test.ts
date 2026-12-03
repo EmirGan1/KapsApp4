@@ -27,18 +27,18 @@ test("all 9 KSGO weapons define distinct calibrated acoustic profiles", () => {
   assert.ok(WEAPON_AUDIO_PROFILES.sniper.lowPunchDb > WEAPON_AUDIO_PROFILES.smg.lowPunchDb);
 });
 
-test("CS:GO flashbang acoustics scale muffle cutoff and tinnitus ringing with blind duration", () => {
-  const full = computeFlashbangAcoustics(3.4, 3.5);
+test("tactical flashbang acoustics scale muffle cutoff and clean single-tone ear ring with short blind duration", () => {
+  const full = computeFlashbangAcoustics(1.85, 3.5);
   assert.equal(full.severity, 1);
-  assert.ok(full.tinnitusGain >= 0.3, "full flash should produce strong tinnitus ringing");
-  assert.equal(full.tinnitusFreqHz, 2785);
-  assert.equal(full.tinnitusDetuneHz, 2796);
-  assert.ok(full.muffleCutoffHz <= 400, "full flash should heavily muffle world audio");
-  assert.ok(full.worldDuckGain <= 0.3, "full flash should duck world bus");
-  assert.ok(full.tinnitusTotalSec >= 4.0);
-  assert.ok(full.muffleRecoverSec >= 3.5);
+  assert.ok(full.tinnitusGain >= 0.08 && full.tinnitusGain <= 0.14, "full flash should produce subtle clean ear ring without piercing volume");
+  assert.equal(full.tinnitusFreqHz, 2650);
+  assert.equal(full.tinnitusDetuneHz, 2650, "no harsh dual-detuned siren warble");
+  assert.ok(full.muffleCutoffHz <= 600, "full flash should muffle world audio");
+  assert.ok(full.worldDuckGain <= 0.4, "full flash should duck world bus");
+  assert.ok(full.tinnitusTotalSec >= 1.5 && full.tinnitusTotalSec <= 2.3, "ringing stays concise and clears smoothly");
+  assert.ok(full.muffleRecoverSec >= 1.4 && full.muffleRecoverSec <= 2.2);
 
-  const partial = computeFlashbangAcoustics(1.0, 10);
+  const partial = computeFlashbangAcoustics(0.75, 10);
   assert.ok(partial.severity > 0.18 && partial.severity < full.severity);
   assert.ok(partial.tinnitusGain > 0 && partial.tinnitusGain < full.tinnitusGain);
   assert.ok(partial.muffleCutoffHz > full.muffleCutoffHz && partial.muffleCutoffHz < 5000);

@@ -1618,3 +1618,53 @@ html .ks-root.ks-experience{color:var(--ks-ink);background:var(--ks-bg)}
   }
 }
 
+.ks-hotbar-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.ks-desktop-hotbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 520px;
+  pointer-events: none;
+}
+
+.ks-hotbar-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.25;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background: rgba(15, 25, 34, 0.78);
+  border: 1px solid rgba(124, 148, 168, 0.35);
+  color: #cdd8e2;
+  backdrop-filter: blur(4px);
+}
+
+.ks-hotbar-slot.is-active {
+  background: rgba(237, 189, 118, 0.24);
+  border-color: #edbd76;
+  color: #fff6e0;
+  font-weight: 700;
+  box-shadow: 0 0 0 1px rgba(237, 189, 118, 0.32);
+}
+
+.ks-hotbar-key {
+  color: #edbd76;
+  font-weight: 800;
+}
+
+.ks-hotbar-count {
+  color: #ffd596;
+  font-weight: 700;
+}
+
+

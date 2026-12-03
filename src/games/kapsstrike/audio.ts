@@ -180,6 +180,7 @@ export class StrikeAudio {
   announce(message: string) {
     if (!this.ctx || this.volume <= 0 || typeof speechSynthesis === "undefined") return;
     try {
+      if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
       const speech = new SpeechSynthesisUtterance(message);
       speech.lang = "tr-TR";
       speech.volume = Math.min(1, this.volume * 1.2);
@@ -399,44 +400,25 @@ export class StrikeAudio {
 
     const dest = this.masterGain || ctx.destination;
     const ringGain = ctx.createGain();
+    const ringFilter = ctx.createBiquadFilter();
+    ringFilter.type = "lowpass";
+    ringFilter.frequency.setValueAtTime(3400, now);
     const peak = this.volume * params.tinnitusGain;
 
-    // Iconic CS:GO dual-detuned high-pitched tinnitus (~2785 Hz + 2796 Hz subtle organic beat + faint 5570 Hz air partial)
-    const osc1 = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
-    const oscHarm = ctx.createOscillator();
-    const harmGain = ctx.createGain();
-
-    osc1.type = "sine";
-    osc2.type = "sine";
-    oscHarm.type = "sine";
-
-    osc1.frequency.setValueAtTime(params.tinnitusFreqHz, now);
-    osc2.frequency.setValueAtTime(params.tinnitusDetuneHz, now);
-    oscHarm.frequency.setValueAtTime(params.tinnitusFreqHz * 2, now);
-    // Subtle downward pitch relaxation as ears recover (~1.2% drop)
-    osc1.frequency.linearRampToValueAtTime(params.tinnitusFreqHz * 0.988, now + params.tinnitusTotalSec);
-    osc2.frequency.linearRampToValueAtTime(params.tinnitusDetuneHz * 0.988, now + params.tinnitusTotalSec);
-
-    harmGain.gain.value = 0.09;
-
-    const g1 = ctx.createGain();
-    const g2 = ctx.createGain();
-    g1.gain.value = 0.62;
-    g2.gain.value = 0.38;
+    // Clean, realistic single pure sine ear-ring (no 11 Hz warble or harsh 5.5 kHz screech)
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(params.tinnitusFreqHz, now);
+    osc.frequency.linearRampToValueAtTime(params.tinnitusFreqHz * 0.992, now + params.tinnitusTotalSec);
 
     ringGain.gain.setValueAtTime(0.0001, now);
-    ringGain.gain.linearRampToValueAtTime(peak, now + 0.022);
-    ringGain.gain.setValueAtTime(peak * 0.94, now + params.tinnitusHoldSec);
-    ringGain.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * 0.16), now + params.tinnitusTotalSec * 0.78);
+    ringGain.gain.linearRampToValueAtTime(peak, now + 0.045);
+    ringGain.gain.setValueAtTime(peak * 0.9, now + params.tinnitusHoldSec);
+    ringGain.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * 0.14), now + params.tinnitusTotalSec * 0.72);
     ringGain.gain.exponentialRampToValueAtTime(0.0001, now + params.tinnitusTotalSec);
 
-    osc1.connect(g1);
-    osc2.connect(g2);
-    oscHarm.connect(harmGain);
-    g1.connect(ringGain);
-    g2.connect(ringGain);
-    harmGain.connect(ringGain);
+    osc.connect(ringFilter);
+    ringFilter.connect(ringGain);
     ringGain.connect(dest);
 
     let stopped = false;
@@ -446,12 +428,8 @@ export class StrikeAudio {
       if (this.activeTinnitusStop === stopFn) this.activeTinnitusStop = null;
       this.voices.delete(voiceEntry);
       try {
-        osc1.disconnect();
-        osc2.disconnect();
-        oscHarm.disconnect();
-        g1.disconnect();
-        g2.disconnect();
-        harmGain.disconnect();
+        osc.disconnect();
+        ringFilter.disconnect();
         ringGain.disconnect();
       } catch {}
     };
@@ -462,9 +440,7 @@ export class StrikeAudio {
         ringGain.gain.cancelScheduledValues(t);
         ringGain.gain.setValueAtTime(Math.max(0.0001, ringGain.gain.value), t);
         ringGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
-        osc1.stop(t + 0.05);
-        osc2.stop(t + 0.05);
-        oscHarm.stop(t + 0.05);
+        osc.stop(t + 0.05);
       } catch {
         cleanup();
       }
@@ -473,13 +449,9 @@ export class StrikeAudio {
     this.voices.add(voiceEntry);
     this.activeTinnitusStop = stopFn;
 
-    osc1.onended = cleanup;
-    osc1.start(now);
-    osc2.start(now);
-    oscHarm.start(now);
-    osc1.stop(now + params.tinnitusTotalSec + 0.03);
-    osc2.stop(now + params.tinnitusTotalSec + 0.03);
-    oscHarm.stop(now + params.tinnitusTotalSec + 0.03);
+    osc.onended = cleanup;
+    osc.start(now);
+    osc.stop(now + params.tinnitusTotalSec + 0.03);
   }
 
   private stopActiveTinnitus() {
@@ -757,17 +729,11 @@ export class StrikeAudio {
 
     if (kind === "grenadeFlash") {
       const vol = this.volume;
-      // Authentic CS:GO Flashbang Detonation:
-      // 1. Razor-sharp high-SPL concussive magnesium/flash crack (explosive 0-65ms snap)
-      this.playCachedNoise(input, "white", t0, 0.068, 16500, 2600, vol * 1.28, "lowpass");
-      // 2. Signature hollow metallic canister burst ring (CS:GO crisp bright "PAANG!")
-      this.playMetallicPing(input, t0, 3950, 1520, 0.11, vol * 0.56);
-      this.playMetallicPing(input, t0 + 0.005, 6200, 2900, 0.075, vol * 0.38);
-      // 3. Tight concussive air-pressure slap (fast punchy thump, NOT muddy HE rumble)
-      this.playSubPunch(input, t0, 225, 58, 0.14, vol * 0.72, "sine");
-      // 4. Short crisp outdoor courtyard crack tail
-      this.playCachedNoise(input, "pink", t0 + 0.025, 0.34, 4600, 680, vol * 0.52, "lowpass");
-      finish(0.48);
+      // Crisp, realistic stun grenade bang (tight high-SPL crack + dry concussive pop + short outdoor tail, no sci-fi metallic ping)
+      this.playCachedNoise(input, "white", t0, 0.055, 11000, 1800, vol * 1.05, "lowpass");
+      this.playSubPunch(input, t0, 185, 52, 0.13, vol * 0.68, "sine");
+      this.playCachedNoise(input, "pink", t0 + 0.02, 0.28, 3400, 520, vol * 0.44, "lowpass");
+      finish(0.38);
       return;
     }
 
