@@ -54,3 +54,20 @@ test('joining a finished match and empty recording do not block results', () => 
   assert.equal(recorder.record(snapshot, 1000), null);
   recorder.reset(); snapshot.phase = 'lobby'; assert.equal(recorder.record(snapshot, 2000), null);
 });
+
+test('a real simulation goal and natural match finish produce a playable replay', () => {
+  const sim = new HaxBallSimulation({ ...createDefaultSettings(), scoreLimit: 1, botCount: 0 });
+  sim.addPlayer({ id: 'scorer', userId: 1, username: 'Scorer', team: 'red' });
+  sim.startMatch(); sim.phase = 'playing';
+  const recorder = new HaxballReplay();
+  let clip: ReturnType<HaxballReplay['record']> = null;
+  for (let i = 0; i < 400; i++) {
+    if (i === 120) { sim.ball.x = sim.stadium.fieldWidth + sim.ball.radius + 2; sim.ball.y = 0; sim.ball.lastTouchId = 'scorer'; sim.ball.lastTouchTeam = 'red'; }
+    sim.step();
+    const next = recorder.record(sim.getSnapshot(), i * 1000 / 60);
+    if (next) { clip = next; break; }
+  }
+  assert.equal(sim.phase, 'match_over');
+  assert.ok(clip); assert.equal(clip.label, 'SON GOL');
+  assert.ok(replaySnapshot(clip, 0)); assert.ok(clip.duration > 1000 && clip.duration <= 3800);
+});

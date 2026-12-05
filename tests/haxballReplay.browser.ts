@@ -10,8 +10,8 @@ const vite = await createServer({ logLevel: 'error', server: { host: '127.0.0.1'
 } }] });
 await vite.listen(); const browser = await chromium.launch();
 try {
-  for (const width of [390, 1280]) {
-    const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: width === 390 });
+  for (const width of [390, 1280, 768]) {
+    const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: width === 390, reducedMotion: width === 768 ? 'reduce' : 'no-preference' });
     page.setDefaultTimeout(6000);
     const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
     await page.goto(`http://127.0.0.1:${(vite.httpServer!.address() as any).port}/replay-test`);
@@ -24,10 +24,18 @@ try {
     await page.evaluate(() => document.dispatchEvent(new Event('fixture-goal')));
     await page.waitForTimeout(650);
     await page.evaluate(() => document.dispatchEvent(new Event('fixture-end')));
+    if (width === 768) {
+      await page.getByRole('heading', { name: 'Kırmızı Takım Kazandı!' }).waitFor();
+      assert.equal(await page.getByTestId('haxball-instant-replay').count(), 0);
+      await page.getByRole('button', { name: 'Son tekrarı izle' }).click();
+    }
     await page.getByTestId('haxball-instant-replay').waitFor();
     assert.equal(await page.getByRole('dialog').count(), 0, 'results wait until replay completes');
     await page.getByRole('button', { name: 'Tekrarı geç →', exact: true }).click();
     await page.getByRole('heading', { name: 'Kırmızı Takım Kazandı!' }).waitFor();
+    await page.getByRole('button', { name: 'Son tekrarı izle' }).click();
+    await page.getByTestId('haxball-instant-replay').waitFor();
+    await page.getByRole('button', { name: 'Tekrarı geç →', exact: true }).click();
     await page.getByRole('region', { name: 'Maç raporu' }).waitFor();
     await page.getByText('🏆 MVP', { exact: true }).waitFor();
     assert.equal(await page.getByTestId('haxball-instant-replay').count(), 0);
@@ -35,6 +43,11 @@ try {
     await page.evaluate(() => document.dispatchEvent(new Event('fixture-restart')));
     await page.waitForTimeout(800);
     await page.evaluate(() => document.dispatchEvent(new Event('fixture-end')));
+    if (width === 768) {
+      await page.getByRole('heading', { name: 'Kırmızı Takım Kazandı!' }).waitFor();
+      assert.equal(await page.getByTestId('haxball-instant-replay').count(), 0);
+      await page.getByRole('button', { name: 'Son tekrarı izle' }).click();
+    }
     await page.getByTestId('haxball-instant-replay').waitFor();
     await page.getByRole('heading', { name: 'Kırmızı Takım Kazandı!' }).waitFor({ timeout: 4500 });
     assert.equal(await page.getByTestId('haxball-instant-replay').count(), 0);

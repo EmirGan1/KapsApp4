@@ -106,6 +106,10 @@ export default function HaxBallGame({
   const recorderRef = useRef(new HaxballReplay());
   const replayRef = useRef<{ clip: ReplayClip; startedAt: number; renderer: HaxBallRenderer } | null>(null);
   const [replay, setReplay] = useState<ReplayClip | null>(null);
+  const [lastReplay, setLastReplay] = useState<ReplayClip | null>(null);
+  useEffect(() => {
+    if (mode === 'hub' || hudSnapshot?.phase !== 'match_over') setLastReplay(null);
+  }, [mode, hudSnapshot?.phase]);
   const stopReplay = useCallback(() => { replayRef.current = null; setReplay(null); }, []);
   useEffect(() => {
     if (mode === 'hub') { recorderRef.current.reset(); stopReplay(); }
@@ -853,6 +857,7 @@ export default function HaxBallGame({
       if (live) {
         if (replayRef.current && live.phase !== 'match_over') stopReplay();
         const clip = recorderRef.current.record(live, now);
+        if (clip) setLastReplay(clip);
         if (clip && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
           replayRef.current = { clip, startedAt: now, renderer: new HaxBallRenderer() };
           keysHeldRef.current.clear();
@@ -1252,6 +1257,18 @@ export default function HaxBallGame({
                   {formatClock(hudSnapshot.elapsedSec)}
                 </div>
               </div>
+            </div>
+
+            <div className="rounded-xl border border-emerald-400/30 bg-emerald-400/5 p-3 space-y-2">
+              <button type="button" disabled={!lastReplay} onClick={() => {
+                if (!lastReplay) return;
+                replayRef.current = { clip: lastReplay, startedAt: performance.now(), renderer: new HaxBallRenderer() };
+                setShowRoomMenuOverlay(false);
+                setReplay(lastReplay);
+              }} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">
+                <RotateCcw size={16} /> Son tekrarı izle
+              </button>
+              <p className="text-[11px] text-slate-300">{lastReplay ? `${lastReplay.label} · ${Math.ceil(lastReplay.duration / 1000)} saniye. Tekrarı kaçırdıysan buradan yeniden izle.` : 'Bu maç için yeterli tekrar kaydı yok. Maçı bu ekranda açık tutarak oyna; kayıt sonraki maçta oluşur.'}</p>
             </div>
 
             <HaxballMatchReport snapshot={hudSnapshot} />
