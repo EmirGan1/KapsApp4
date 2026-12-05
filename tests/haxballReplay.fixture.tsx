@@ -13,6 +13,7 @@ const socket: any = { id: 'replay-player', connected: true,
   on(event: string, callback: any) { if (!listeners.has(event)) listeners.set(event, new Set()); listeners.get(event)!.add(callback); },
   off(event: string, callback: any) { listeners.get(event)?.delete(callback); },
   emit(event: string, ...args: any[]) {
+    if (event === 'haxball:input') document.documentElement.dataset.fixtureInput = JSON.stringify(args[0]);
     if (event === 'haxball:get_rooms') args[0]?.([]);
     if (event === 'haxball:join_room') args[1]?.({ success: true, room: { roomCode: 'REPLAY', name: 'Replay', maxPlayers: 8, hostSocketId: 'different-host', hostUserId: 999, settings, snapshot, chat: [] } });
   }

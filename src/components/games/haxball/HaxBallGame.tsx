@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import HaxballMatchReport from "./HaxballMatchReport";
 import { HaxballReplay, replaySnapshot, type ReplayClip } from "../../../games/haxball/replay";
+import { joystickState } from "../../../games/haxball/joystick";
 import { HaxBallAudio } from "../../../games/haxball/audio";
 import { FIXED_DT, HaxBallSimulation } from "../../../games/haxball/physics";
 import { HaxBallRenderer } from "../../../games/haxball/renderer";
@@ -147,6 +148,24 @@ export default function HaxBallGame({
   const chatInputRef = useRef<HTMLInputElement | null>(null);
   const joystickOriginRef = useRef<{ x: number; y: number; id: number } | null>(null);
   const [joystickKnob, setJoystickKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const resetJoystick = useCallback(() => {
+    joystickOriginRef.current = null;
+    setJoystickKnob({ x: 0, y: 0 });
+    Object.assign(touchInputRef.current, { up: false, down: false, left: false, right: false });
+  }, []);
+  const updateJoystick = useCallback((clientX: number, clientY: number) => {
+    const origin = joystickOriginRef.current;
+    if (!origin) return;
+    const { x, y, ...directions } = joystickState(clientX - origin.x, clientY - origin.y);
+    Object.assign(touchInputRef.current, directions);
+    setJoystickKnob({ x, y });
+  }, []);
+  useEffect(() => {
+    if (mode === 'hub' || replay || showRoomMenuOverlay || hudSnapshot?.paused || hudSnapshot?.phase === 'match_over') {
+      resetJoystick(); touchInputRef.current.kick = false;
+    }
+  }, [mode, Boolean(replay), showRoomMenuOverlay, hudSnapshot?.paused, hudSnapshot?.phase, resetJoystick]);
+
 
   useEffect(() => {
     prefsRef.current = prefs;
@@ -766,6 +785,7 @@ export default function HaxBallGame({
 
     const clearKeys = () => {
       keysHeldRef.current.clear();
+      resetJoystick();
       touchInputRef.current = { up: false, down: false, left: false, right: false, kick: false };
     };
 
@@ -779,7 +799,7 @@ export default function HaxBallGame({
       window.removeEventListener("blur", clearKeys);
       document.removeEventListener("visibilitychange", clearKeys);
     };
-  }, [startSoloSession, handleTogglePause, showPrefsModal, chatOpen]);
+  }, [startSoloSession, handleTogglePause, showPrefsModal, chatOpen, resetJoystick]);
 
   // Dedicated 60 FPS Canvas + Physics/Interpolation loop
   useEffect(() => {
@@ -1731,54 +1751,25 @@ export default function HaxBallGame({
         <div className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex items-end justify-between px-6">
           {/* Virtual Joystick */}
           <div
-            className="pointer-events-auto relative w-28 h-28 rounded-full bg-slate-950/60 border-2 border-white/25 touch-none"
+            aria-label="Hareket joystick’i" data-testid="haxball-joystick"
+            className="pointer-events-auto relative w-[136px] h-[136px] rounded-full bg-slate-950/60 border-2 border-white/25 touch-none"
             onPointerDown={(e) => {
+              if (joystickOriginRef.current) return;
+              e.preventDefault();
               e.currentTarget.setPointerCapture(e.pointerId);
               const rect = e.currentTarget.getBoundingClientRect();
-              joystickOriginRef.current = {
-                x: rect.left + rect.width / 2,
-                y: rect.top + rect.height / 2,
-                id: e.pointerId,
-              };
+              joystickOriginRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, id: e.pointerId };
+              updateJoystick(e.clientX, e.clientY);
             }}
             onPointerMove={(e) => {
-              const orig = joystickOriginRef.current;
-              if (!orig || orig.id !== e.pointerId) return;
-              const dx = e.clientX - orig.x;
-              const dy = e.clientY - orig.y;
-              const maxR = 38;
-              const dist = Math.hypot(dx, dy);
-              const clampedDist = Math.min(maxR, dist);
-              const ang = Math.atan2(dy, dx);
-              const kx = Math.cos(ang) * clampedDist;
-              const ky = Math.sin(ang) * clampedDist;
-              setJoystickKnob({ x: kx, y: ky });
-              touchInputRef.current.left = dx < -12;
-              touchInputRef.current.right = dx > 12;
-              touchInputRef.current.up = dy < -12;
-              touchInputRef.current.down = dy > 12;
+              if (joystickOriginRef.current?.id === e.pointerId) updateJoystick(e.clientX, e.clientY);
             }}
-            onPointerUp={(e) => {
-              if (joystickOriginRef.current?.id === e.pointerId) {
-                joystickOriginRef.current = null;
-                setJoystickKnob({ x: 0, y: 0 });
-                touchInputRef.current.left = false;
-                touchInputRef.current.right = false;
-                touchInputRef.current.up = false;
-                touchInputRef.current.down = false;
-              }
-            }}
-            onPointerCancel={() => {
-              joystickOriginRef.current = null;
-              setJoystickKnob({ x: 0, y: 0 });
-              touchInputRef.current.left = false;
-              touchInputRef.current.right = false;
-              touchInputRef.current.up = false;
-              touchInputRef.current.down = false;
-            }}
+            onPointerUp={(e) => { if (joystickOriginRef.current?.id === e.pointerId) resetJoystick(); }}
+            onPointerCancel={(e) => { if (joystickOriginRef.current?.id === e.pointerId) resetJoystick(); }}
+            onLostPointerCapture={(e) => { if (joystickOriginRef.current?.id === e.pointerId) resetJoystick(); }}
           >
             <div
-              className="absolute left-1/2 top-1/2 w-11 h-11 -ml-5.5 -mt-5.5 rounded-full bg-white/85 border-2 border-slate-900 shadow"
+              className="absolute left-1/2 top-1/2 w-[52px] h-[52px] -ml-[26px] -mt-[26px] rounded-full bg-white/85 border-2 border-slate-900 shadow"
               style={{ transform: `translate(${joystickKnob.x}px, ${joystickKnob.y}px)` }}
             />
           </div>
