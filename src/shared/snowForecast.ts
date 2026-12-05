@@ -816,7 +816,7 @@ export function computeEffectiveSourceWeights(
     const fam = s.underlyingModelFamily || s.id;
     const countInFamily = familyCounts.get(fam) || 1;
     // Damp correlated sources sharing the same underlying NWP model family
-    const independenceFactor = 1 / Math.sqrt(countInFamily);
+    const independenceFactor = 1 / countInFamily;
 
     // Resolution bonus: finer grid resolution (< 15km) gets a mild boost over coarse (> 25km)
     const resolutionFactor =
@@ -1267,6 +1267,7 @@ export function consolidateMultiSourceSnowForecast(
         continue;
       }
 
+      const hasSnowAmount = srcHours.length > 0 || typeof fallbackDay?.snowfallCm === 'number';
       let srcMin: number;
       let srcMax: number;
       let srcSnowCm: number;
@@ -1313,7 +1314,7 @@ export function consolidateMultiSourceSnowForecast(
       }
 
       const fam = s.underlyingModelFamily || s.id;
-      familyDailySnowCm.set(fam, [...(familyDailySnowCm.get(fam) || []), srcSnowCm]);
+      if (hasSnowAmount) familyDailySnowCm.set(fam, [...(familyDailySnowCm.get(fam) || []), srcSnowCm]);
       familyDailySnowProb.set(fam, [...(familyDailySnowProb.get(fam) || []), srcSnowProb]);
       familyDailyTempMin.set(fam, [...(familyDailyTempMin.get(fam) || []), srcMin]);
 
@@ -1330,7 +1331,7 @@ export function consolidateMultiSourceSnowForecast(
         tempMinC: srcMin,
         tempMaxC: srcMax,
         snowProbPct: srcSnowProb,
-        totalSnowfallCm: srcSnowCm,
+        totalSnowfallCm: hasSnowAmount ? srcSnowCm : null,
         dominantPrecipKind: srcDom,
         dominantPrecipLabelTr: getPrecipKindLabelTr(srcDom),
         noteTr: fallbackDay?.summaryTr,

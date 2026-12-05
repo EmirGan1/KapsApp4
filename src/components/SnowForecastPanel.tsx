@@ -460,6 +460,7 @@ export default function SnowForecastPanel({
           </div>
         )}
 
+        <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">Kaynaklar başarıyla veri döndürdüklerinde hesaba katılır. Aynı model ailesi bağımsız kaynak gibi tekrar sayılmaz. Model uyumu, ölçülmüş doğruluk oranı değildir; mahalle ölçeğinde kar ve tutunma tahmini belirsizlik içerir.</p>
         {/* Official Meteorological Warnings (if any returned from real sources like MGM) */}
         {report && report.warnings.length > 0 && (
           <section className="space-y-2">

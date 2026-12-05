@@ -132,7 +132,7 @@ async function runWithConcurrency<T>(tasks: Array<() => Promise<T>>, limit: numb
 // OPEN-METEO DETERMINISTIC NWP MODELS (ECMWF, GFS, ICON, METEOFRANCE, GEM, UKMO)
 // ============================================================================
 
-interface OpenMeteoModelSpec {
+export interface OpenMeteoModelSpec {
   id: string;
   modelParam: string;
   name: string;
@@ -146,7 +146,12 @@ interface OpenMeteoModelSpec {
   includeSoilTemp?: boolean;
 }
 
-const OPEN_METEO_MODEL_SPECS: OpenMeteoModelSpec[] = [
+export const OPEN_METEO_MODEL_SPECS: OpenMeteoModelSpec[] = [
+  { id: 'ecmwf_ifs_9km', modelParam: 'ecmwf_ifs', name: 'ECMWF IFS HRES 9 km', shortName: 'IFS 9km', institution: 'ECMWF', underlyingModelFamily: 'ecmwf', underlyingModelNoteTr: '9 km IFS; 25 km IFS ile aynı model ailesidir, bağımsız oy sayılmaz.', resolutionKm: 9, baseReliability: .96, forecastDays: 8 },
+  { id: 'ecmwf_aifs', modelParam: 'ecmwf_aifs025_single', name: 'ECMWF AIFS', shortName: 'AIFS', institution: 'ECMWF', underlyingModelFamily: 'ecmwf', underlyingModelNoteTr: 'Yapay zekâ modeli; ortak ECMWF girdileri nedeniyle aynı aile içinde ağırlıklandırılır.', resolutionKm: 25, baseReliability: .88, forecastDays: 8 },
+  { id: 'jma_gsm', modelParam: 'jma_gsm', name: 'JMA GSM Global', shortName: 'JMA', institution: 'Japonya Meteoroloji Ajansı', underlyingModelFamily: 'jma', underlyingModelNoteTr: 'Küresel Japonya GSM modeli; bölgesel MSM yerine Türkiye kapsamı olan GSM kullanılır.', resolutionKm: 55, baseReliability: .80, forecastDays: 7 },
+  { id: 'cma_grapes', modelParam: 'cma_grapes_global', name: 'CMA GRAPES Global', shortName: 'CMA', institution: 'Çin Meteoroloji İdaresi', underlyingModelFamily: 'cma', underlyingModelNoteTr: 'Bağımsız küresel CMA GRAPES modeli; yerel başarımı henüz kalibre edilmemiştir.', resolutionKm: 15, baseReliability: .80, forecastDays: 8 },
+
   {
     id: "ecmwf_ifs",
     modelParam: "ecmwf_ifs025",
@@ -227,7 +232,7 @@ const OPEN_METEO_MODEL_SPECS: OpenMeteoModelSpec[] = [
   },
 ];
 
-async function fetchOpenMeteoModel(
+export async function fetchOpenMeteoModel(
   spec: OpenMeteoModelSpec,
   lat: number,
   lon: number,
@@ -276,6 +281,7 @@ async function fetchOpenMeteoModel(
       const t = h.time[i];
       const temp = h.temperature_2m[i];
       if (typeof t !== "string" || typeof temp !== "number" || !Number.isFinite(temp)) continue;
+      if (![h.precipitation?.[i], h.snowfall?.[i]].every(v => typeof v === "number" && Number.isFinite(v) && v >= 0)) continue;
 
       // Open-Meteo snow_depth is in meters; convert to cm
       const rawSnowDepthM = h.snow_depth?.[i];
@@ -347,7 +353,22 @@ async function fetchOpenMeteoModel(
 // OPEN-METEO MULTI-MODEL ENSEMBLE (PROBABILISTIC SNOW SPREAD)
 // ============================================================================
 
-async function fetchOpenMeteoEnsemble(
+
+export function balancedEnsembleSummary(hourly: Record<string, any>, keys: string[], index: number) {
+  const groups = new Map<string, number[]>();
+  for (const key of keys) {
+    const value = hourly[key]?.[index];
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) continue;
+    const family = key.match(/_(ecmwf_ifs025(?:_ensemble)?|gfs025|ncep_gefs025|icon_seamless(?:_eps)?)$/)?.[1] || 'unspecified';
+    const values = groups.get(family) || []; values.push(value); groups.set(family, values);
+  }
+  if (!groups.size) return null;
+  const weighted = [...groups.values()].flatMap(values => values.map(value => ({ value, weight: 1 / groups.size / values.length }))).sort((a, b) => a.value - b.value);
+  const quantile = (q: number) => { let total = 0; for (const item of weighted) { total += item.weight; if (total + 1e-9 >= q) return item.value; } return weighted.at(-1)!.value; };
+  return { probability: Math.round(weighted.filter(v => v.value >= .08).reduce((sum, v) => sum + v.weight, 0) * 100), p25: quantile(.25), p50: quantile(.5), p90: quantile(.9) };
+}
+
+export async function fetchOpenMeteoEnsemble(
   lat: number,
   lon: number,
   fetchFn: typeof fetch,
@@ -385,10 +406,9 @@ async function fetchOpenMeteoEnsemble(
     const h = data?.hourly;
     if (!h || !Array.isArray(h.time)) throw new Error("Eksik ensemble verisi");
 
-    const snowMemberKeys = Object.keys(h).filter((k) => k.startsWith("snowfall_member") || k === "snowfall");
-    const tempMemberKeys = Object.keys(h).filter((k) => k.startsWith("temperature_2m_member") || k === "temperature_2m");
-
-    if (snowMemberKeys.length === 0) throw new Error("Ensemble kar üyesi yok");
+    const snowMemberKeys = Object.keys(h).filter(k => /^snowfall(?:_member\d+)?(?:_(?:ecmwf_ifs025(?:_ensemble)?|gfs025|ncep_gefs025|icon_seamless(?:_eps)?))?$/.test(k));
+    const tempMemberKeys = Object.keys(h).filter(k => /^temperature_2m(?:_member\d+)?(?:_(?:ecmwf_ifs025(?:_ensemble)?|gfs025|ncep_gefs025|icon_seamless(?:_eps)?))?$/.test(k));
+    if (snowMemberKeys.length < 2 || tempMemberKeys.length < 2) throw new Error('Ensemble üye verisi yetersiz');
 
     const hourly: ProviderHourlyPoint[] = [];
     for (let i = 0; i < h.time.length; i++) {
@@ -407,19 +427,15 @@ async function fetchOpenMeteoEnsemble(
       }
 
       if (snowVals.length === 0 || tempVals.length === 0) continue;
-      snowVals.sort((a, b) => a - b);
+      const distribution = balancedEnsembleSummary(h, snowMemberKeys, i);
+      if (!distribution) continue;
       const meanTemp = tempVals.reduce((a, b) => a + b, 0) / tempVals.length;
-      const snowHits = snowVals.filter((v) => v >= 0.08).length;
-      const probPct = Math.round((snowHits / snowVals.length) * 100);
-
-      const p25 = snowVals[Math.floor(snowVals.length * 0.25)] ?? 0;
-      const p50 = snowVals[Math.floor(snowVals.length * 0.5)] ?? 0;
-      const p90 = snowVals[Math.min(snowVals.length - 1, Math.floor(snowVals.length * 0.9))] ?? 0;
+      const { probability: probPct, p25, p50, p90 } = distribution;
 
       hourly.push({
         time: t.slice(0, 16),
         tempC: round1(meanTemp),
-        precipMm: round1(p50 * 1.0),
+        precipMm: round1(p50 / 0.7),
         rainMm: 0,
         snowfallCm: round1(p50),
         ensembleSnowProbPct: probPct,
@@ -429,6 +445,7 @@ async function fetchOpenMeteoEnsemble(
       });
     }
 
+    if (hourly.length < 12) throw new Error("Ensemble saatlik kapsamı yetersiz");
     const fetchedAt = nowFn();
     return {
       source: {
@@ -708,7 +725,7 @@ async function fetchMgmTurkey(
         tempMinC: tMin,
         tempMaxC: tMax,
         snowProbPct: mapped.snowProb,
-        snowfallCm: mapped.kind === "heavy_snow" ? 12 : mapped.kind === "snow" ? 4 : mapped.kind === "sleet" ? 1 : 0,
+        snowfallCm: null, // MGM condition codes do not specify a snowfall quantity.
         precipKind: mapped.kind,
         summaryTr: `${mapped.labelTr} (${bestStation.ilce || bestStation.il || "MGM"})`,
       });
@@ -875,7 +892,7 @@ export function createSnowForecastService(deps: SnowServiceDependencies = {}) {
   const inflight = new Map<string, Promise<SnowForecastReport>>();
 
   function cacheKey(lat: number, lon: number): string {
-    return `${lat.toFixed(2)},${lon.toFixed(2)}`;
+    return `${lat.toFixed(3)},${lon.toFixed(3)}`;
   }
 
   function evictIfNeeded() {
