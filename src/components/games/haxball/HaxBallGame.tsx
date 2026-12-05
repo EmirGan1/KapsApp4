@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Smartphone,
   Settings,
   Shield,
   Shuffle,
@@ -35,6 +36,7 @@ import {
   TeamId,
 } from "../../../games/haxball/types";
 import HaxBallCustomizePanel, { KitDiscPreview } from "./HaxBallCustomizePanel";
+import { createHaxballDisplay } from "../../../utils/haxballDisplay";
 import HaxBallLobbyBrowser from "./HaxBallLobbyBrowser";
 
 interface HaxBallGameProps {
@@ -99,6 +101,16 @@ export default function HaxBallGame({
   const [showPrefsModal, setShowPrefsModal] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const display = useMemo(() => createHaxballDisplay(), []);
+  const [displayNotice, setDisplayNotice] = useState('');
+  const enterLandscape = useCallback(() => {
+    if (!window.matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints < 1) return;
+    setDisplayNotice('');
+    void display.enter().then(setDisplayNotice);
+  }, [display]);
+  useEffect(() => { if (mode === 'hub') display.release(); }, [mode, display]);
+  useEffect(() => () => display.release(), [display]);
+
 
   // Refs for decoupled 60Hz game loop (zero React re-renders per frame!)
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -863,9 +875,9 @@ export default function HaxBallGame({
         onUpdatePrefs={updatePrefs}
         onUpdateDraftSettings={updateDraftSettings}
         onRefreshRooms={() => socket?.emit("haxball:get_rooms")}
-        onStartSolo={() => startSoloSession(true)}
-        onCreateRoom={handleCreateRoom}
-        onJoinRoom={handleJoinRoom}
+        onStartSolo={() => { enterLandscape(); startSoloSession(true); }}
+        onCreateRoom={(...args) => { enterLandscape(); handleCreateRoom(...args); }}
+        onJoinRoom={(...args) => { enterLandscape(); handleJoinRoom(...args); }}
         onBack={onBack}
       />
     );
@@ -889,6 +901,9 @@ export default function HaxBallGame({
       className="relative h-full w-full overflow-hidden bg-[#0e151d] text-slate-100 select-none"
       data-testid="haxball-game-shell"
     >
+      {displayNotice && <div role="status" className="fixed top-16 inset-x-3 z-30 flex items-start gap-2 rounded-xl border border-amber-400/40 bg-slate-950/95 p-3 text-xs text-amber-100">
+        <span className="flex-1">{displayNotice}</span><button type="button" aria-label="Ekran uyarısını kapat" onClick={() => setDisplayNotice('')}>Kapat</button>
+      </div>}
       {/* Full-viewport 2D Pitch Canvas (isolated from HUD re-renders) */}
       <canvas
         ref={canvasRef}
@@ -898,7 +913,7 @@ export default function HaxBallGame({
       />
 
       {/* Top Perimeter HUD (pointer-events-none wrapper, no backdrop-blur over canvas) */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-2.5 sm:p-3">
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-2.5 sm:p-3">
         {/* Top-left: Room menu toggle & Room code */}
         <div className="pointer-events-auto flex items-center gap-1.5">
           <button
@@ -974,6 +989,12 @@ export default function HaxBallGame({
 
         {/* Top-right compact utility icon cluster */}
         <div className="pointer-events-auto flex items-center gap-1.5">
+          {showTouch && <button type="button" aria-label="Yatay ekran" title="Tam ekran ve yatay görünüm"
+            onClick={enterLandscape}
+            className="p-2 rounded-lg bg-[#0d141c]/92 hover:bg-[#162230] border border-slate-700/90 text-emerald-300 shadow cursor-pointer">
+            <Smartphone size={15} className="rotate-90" />
+          </button>}
+
           <button
             type="button"
             tabIndex={-1}

@@ -82,7 +82,7 @@ export default function Games(props: GamesProps) {
 
   return <>
     <GamesContent {...props} selectedGame={selectedGame} setSelectedGame={setSelectedGame} />
-    {selectedGame !== 'hub' && <div className="absolute bottom-16 left-3 z-40 max-w-[calc(100%-1.5rem)] rounded-xl bg-white p-1 text-slate-900 shadow dark:bg-slate-950 dark:text-white">
+    {selectedGame !== 'hub' && selectedGame !== 'haxball' && <div className="absolute bottom-16 left-3 z-40 max-w-[calc(100%-1.5rem)] rounded-xl bg-white p-1 text-slate-900 shadow dark:bg-slate-950 dark:text-white">
       <InvitePlayer key={selectedGame} socket={props.socket} activity={selectedGame} userId={props.currentUserId} />
     </div>}
   </>;
