@@ -16,7 +16,7 @@ import {
 } from "./types";
 
 export const FIXED_DT = 1 / 60;
-const GOAL_CELEBRATION_SEC = 2.6;
+const GOAL_CELEBRATION_SEC = 3.4;
 const PAUSE_RESUME_COUNTDOWN_SEC = 3.0;
 const EMPTY_INPUT: HaxInputState = { up: false, down: false, left: false, right: false, kick: false };
 

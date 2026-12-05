@@ -29,10 +29,10 @@ export class HaxballReplay {
       if (scored) {
         this.goalAt = now;
         this.highlight = this.frames.filter(f => now - f.at <= 3200);
-        const leadIn = this.frames.filter(f => now - f.at <= 2200);
+        const leadIn = this.frames.filter(f => now - f.at <= 3000);
         if (leadIn.length >= 2) {
           const start = leadIn[0].at, duration = leadIn.at(-1)!.at - start;
-          if (duration >= 200) this.pendingGoal = { frames: leadIn.map(f => ({ at: f.at - start, snapshot: f.snapshot })), duration, label: 'GOL TEKRARI' };
+          if (duration >= 200) this.pendingGoal = { frames: leadIn.map(f => ({ at: (f.at - start) * 3000 / duration, snapshot: f.snapshot })), duration: 3000, label: 'GOL TEKRARI' };
         }
       } else if (now - this.goalAt <= 600) this.highlight.push(frame);
     }

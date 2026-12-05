@@ -78,7 +78,7 @@ test('each goal emits exactly one short replay within the celebration window', (
   for (let goal = 1; goal <= 2; goal++) {
     snapshot.phase = 'goal_scored'; snapshot.scoreRed = goal; snapshot.tick++;
     recorder.record(snapshot, goal * 5000);
-    const clip = recorder.takeGoalReplay(); assert.ok(clip); assert.ok(clip.duration <= 2200); assert.equal(clip.label, 'GOL TEKRARI');
+    const clip = recorder.takeGoalReplay(); assert.ok(clip); assert.equal(clip.duration, 3000); assert.equal(clip.label, 'GOL TEKRARI');
     assert.equal(recorder.takeGoalReplay(), null);
     snapshot.phase = 'playing';
     for (let i = 1; i < 80; i++) { snapshot.tick++; snapshot.elapsedSec += .05; recorder.record(snapshot, goal * 5000 + i * 50); }
