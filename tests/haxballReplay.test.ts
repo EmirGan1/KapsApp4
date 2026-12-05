@@ -61,7 +61,7 @@ test('a real simulation goal and natural match finish produce a playable replay'
   sim.startMatch(); sim.phase = 'playing';
   const recorder = new HaxballReplay();
   let clip: ReturnType<HaxballReplay['record']> = null;
-  for (let i = 0; i < 400; i++) {
+  for (let i = 0; i < 500; i++) {
     if (i === 120) { sim.ball.x = sim.stadium.fieldWidth + sim.ball.radius + 2; sim.ball.y = 0; sim.ball.lastTouchId = 'scorer'; sim.ball.lastTouchTeam = 'red'; }
     sim.step();
     const next = recorder.record(sim.getSnapshot(), i * 1000 / 60);

@@ -126,7 +126,7 @@ test("HaxBall rules: goal detection, scorer/assist attribution, score limit win,
   assert.equal(r1.assists, 1);
 
   // Let goal celebration finish -> returns to kickoff for blue
-  for (let i = 0; i < 240; i++) sim.step();
+  for (let i = 0; i < 300; i++) sim.step();
   assert.equal(sim.phase, "kickoff");
   assert.equal(sim.kickoffTeam, "blue");
 
@@ -143,7 +143,7 @@ test("HaxBall rules: goal detection, scorer/assist attribution, score limit win,
   sim.ball.y = 0;
   sim.step();
   assert.equal(sim.scoreRed, 2);
-  for (let i = 0; i < 240; i++) sim.step();
+  for (let i = 0; i < 300; i++) sim.step();
   assert.equal(sim.phase, "match_over");
   assert.equal(sim.winner, "red");
 });

@@ -26,6 +26,7 @@ setInterval(() => {
 document.addEventListener('fixture-start', () => { snapshot.phase = 'kickoff'; snapshot.tick = 0; snapshot.elapsedSec = 0; emit(); });
 document.addEventListener('fixture-resume', () => { snapshot.phase = 'playing'; emit(); });
 document.addEventListener('fixture-kickoff', () => { snapshot.phase = 'kickoff'; emit(); });
+document.addEventListener('fixture-blue-goal', () => { snapshot.scoreBlue++; snapshot.phase = 'goal_scored'; snapshot.goalBanner = { scoringTeam: 'blue', scorerName: 'Blue Scorer', assistName: null, isOwnGoal: false, scoredAtSec: snapshot.elapsedSec }; emit(); });
 document.addEventListener('fixture-goal', () => { snapshot.scoreRed++; snapshot.phase = 'goal_scored'; snapshot.goalBanner = { scoringTeam: 'red', scorerName: 'Replay Test', assistName: null, isOwnGoal: false, scoredAtSec: snapshot.elapsedSec }; emit(); });
 document.addEventListener('fixture-end', () => { snapshot.phase = 'match_over'; snapshot.winner = 'red'; emit(); });
 document.addEventListener('fixture-restart', () => { snapshot.phase = 'playing'; snapshot.elapsedSec = 0; snapshot.scoreRed = 0; snapshot.goalBanner = null; emit(); });

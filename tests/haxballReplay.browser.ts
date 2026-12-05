@@ -23,12 +23,17 @@ try {
     await page.waitForTimeout(800);
     await page.evaluate(() => document.dispatchEvent(new Event('fixture-goal')));
     if (width !== 768) {
+      await page.getByTestId('haxball-goal-announcement').waitFor();
+      assert.equal(await page.getByTestId('haxball-instant-replay').count(), 0);
+      await page.waitForFunction(() => Boolean(document.querySelector('[data-testid="haxball-replay-transition"]')), undefined, { polling: 'raf' });
       await page.getByTestId('haxball-instant-replay').waitFor();
+      await page.getByText('TEKRAR · REPLAY', { exact: true }).waitFor();
       await page.getByText('GOL TEKRARI', { exact: false }).waitFor();
       await page.getByRole('button', { name: 'Tekrarı geç →', exact: true }).click();
       await page.evaluate(() => document.dispatchEvent(new Event('fixture-resume')));
       await page.waitForTimeout(800);
-      await page.evaluate(() => document.dispatchEvent(new Event('fixture-goal')));
+      await page.evaluate(() => document.dispatchEvent(new Event('fixture-blue-goal')));
+      await page.getByText('MAVİ GOL ATTI!', { exact: true }).waitFor();
       await page.getByTestId('haxball-instant-replay').waitFor();
       await page.evaluate(() => document.dispatchEvent(new Event('fixture-kickoff')));
       await page.getByTestId('haxball-instant-replay').waitFor({ state: 'hidden' });

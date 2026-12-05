@@ -104,7 +104,8 @@ export default function HaxBallGame({
   const [copiedCode, setCopiedCode] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const recorderRef = useRef(new HaxballReplay());
-  const replayRef = useRef<{ clip: ReplayClip; startedAt: number; renderer: HaxBallRenderer } | null>(null);
+  const replayRef = useRef<{ clip: ReplayClip; startedAt: number; renderer: HaxBallRenderer; introMs?: number; stage?: string } | null>(null);
+  const [replayStage, setReplayStage] = useState<'goal' | 'wipe' | 'play'>('play');
   const [replay, setReplay] = useState<ReplayClip | null>(null);
   const lastGoalPlayback = useRef(-Infinity);
   const [lastReplay, setLastReplay] = useState<ReplayClip | null>(null);
@@ -112,7 +113,7 @@ export default function HaxBallGame({
     if (mode === 'hub' || hudSnapshot?.phase !== 'match_over') setLastReplay(null);
     if (mode === 'hub' || hudSnapshot?.phase === 'kickoff' || hudSnapshot?.phase === 'playing' || hudSnapshot?.phase === 'lobby') lastGoalPlayback.current = -Infinity;
   }, [mode, hudSnapshot?.phase]);
-  const stopReplay = useCallback(() => { replayRef.current = null; setReplay(null); }, []);
+  const stopReplay = useCallback(() => { replayRef.current = null; setReplay(null); setReplayStage('play'); }, []);
   useEffect(() => {
     if (mode === 'hub') { recorderRef.current.reset(); stopReplay(); }
   }, [mode, stopReplay]);
@@ -864,7 +865,10 @@ export default function HaxBallGame({
         const autoplay = goalClip || (now - lastGoalPlayback.current > 6000 ? clip : null);
         if (autoplay && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
           if (goalClip) lastGoalPlayback.current = now;
-          replayRef.current = { clip: autoplay, startedAt: now, renderer: new HaxBallRenderer() };
+          const introMs = goalClip ? 1200 : 350;
+          const stage = goalClip ? 'goal' : 'wipe';
+          setReplayStage(stage);
+          replayRef.current = { clip: autoplay, startedAt: now, renderer: new HaxBallRenderer(), introMs, stage };
           keysHeldRef.current.clear();
           touchInputRef.current = { up: false, down: false, left: false, right: false, kick: false };
           setShowRoomMenuOverlay(false);
@@ -873,8 +877,14 @@ export default function HaxBallGame({
         }
       }
       const playback = replayRef.current;
-      const replayFrame = playback ? replaySnapshot(playback.clip, now - playback.startedAt) : null;
-      if (playback && !replayFrame) stopReplay();
+      const elapsed = playback ? now - playback.startedAt : 0;
+      const introMs = playback?.introMs || 0;
+      if (playback) {
+        const stage = elapsed >= introMs ? 'play' : introMs > 350 && elapsed < 850 ? 'goal' : 'wipe';
+        if (playback.stage !== stage) { playback.stage = stage; setReplayStage(stage); }
+      }
+      const replayFrame = playback && elapsed >= introMs ? replaySnapshot(playback.clip, elapsed - introMs) : null;
+      if (playback && elapsed >= introMs + playback.clip.duration) stopReplay();
 
       // Draw to canvas
       const canvas = canvasRef.current;
@@ -898,7 +908,7 @@ export default function HaxBallGame({
               rect.height,
               snapToDraw,
               settingsRef.current,
-              prefsRef.current,
+              replayFrame ? { ...prefsRef.current, showNames: true, showKickRing: true } : prefsRef.current,
               localPlayerIdRef.current,
               dt,
             );
@@ -964,7 +974,7 @@ export default function HaxBallGame({
       />
 
       {/* Top Perimeter HUD (pointer-events-none wrapper, no backdrop-blur over canvas) */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-2.5 sm:p-3">
+      <div aria-hidden={Boolean(replay)} style={{ visibility: replay ? 'hidden' : undefined }} className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-2.5 sm:p-3">
         {/* Top-left: Room menu toggle & Room code */}
         <div className="pointer-events-auto flex items-center gap-1.5">
           <button
@@ -1119,9 +1129,9 @@ export default function HaxBallGame({
       </div>
 
       {/* Goal Celebration Banner */}
-      {hudSnapshot?.phase === "goal_scored" && !replay && hudSnapshot.goalBanner && (
+      {hudSnapshot?.phase === "goal_scored" && (!replay || replayStage === 'goal') && hudSnapshot.goalBanner && (
         <div
-          className="pointer-events-none fixed inset-x-0 top-20 z-20 flex justify-center px-4"
+          className="pointer-events-none fixed inset-x-0 top-[20%] z-40 flex justify-center px-4" data-testid="haxball-goal-announcement"
           role="status"
         >
           <div
@@ -1208,10 +1218,11 @@ export default function HaxBallGame({
         </div>
       )}
 
-      {replay && <div data-testid="haxball-instant-replay" className="fixed inset-0 z-40 pointer-events-none flex flex-col justify-between p-4 sm:p-6" aria-label="Kısa pozisyon tekrarı">
+      {replay && replayStage === 'wipe' && <div data-testid="haxball-replay-transition" className="fixed inset-0 z-50 pointer-events-none overflow-hidden"><div className="h-full w-full flex items-center justify-center bg-gradient-to-r from-slate-950 via-emerald-900 to-slate-950" style={{ animation: 'hax-replay-wipe 350ms ease-in-out both' }}><span className="text-4xl sm:text-6xl font-black tracking-[.18em] text-white">TEKRAR</span></div><style>{`@keyframes hax-replay-wipe { 0% {transform:translateX(-105%) skewX(-8deg)} 45%,55% {transform:translateX(0) skewX(-8deg)} 100% {transform:translateX(105%) skewX(-8deg)} }`}</style></div>}
+      {replay && replayStage === 'play' && <div data-testid="haxball-instant-replay" className="fixed inset-0 z-40 pointer-events-none flex flex-col justify-between p-4 sm:p-6" aria-label="Kısa pozisyon tekrarı">
         <div className="flex justify-between items-start gap-3">
-          <div className="rounded-lg border border-emerald-300/40 bg-slate-950/90 px-3 py-2 text-white shadow-lg" role="status">
-            <div className="flex items-center gap-2 text-xs font-black tracking-widest"><RotateCcw size={14} className="text-emerald-300" /> ANIN TEKRARI</div>
+          <div className="rounded-lg border-2 border-emerald-300 bg-slate-950/95 px-4 py-3 text-white shadow-xl" role="status">
+            <div className="flex items-center gap-2 text-xs font-black tracking-widest"><RotateCcw size={14} className="text-emerald-300" /> TEKRAR · REPLAY</div>
             <div className="mt-1 text-[10px] text-slate-300">{replay.label} · {Math.ceil(replay.duration / 1000)} saniye</div>
           </div>
           <button type="button" autoFocus onClick={stopReplay} className="pointer-events-auto min-h-11 rounded-lg bg-slate-950/90 px-4 py-2 border border-white/30 text-sm font-bold text-white">Tekrarı geç →</button>
