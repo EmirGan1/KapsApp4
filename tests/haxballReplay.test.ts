@@ -71,3 +71,16 @@ test('a real simulation goal and natural match finish produce a playable replay'
   assert.ok(clip); assert.equal(clip.label, 'SON GOL');
   assert.ok(replaySnapshot(clip, 0)); assert.ok(clip.duration > 1000 && clip.duration <= 3800);
 });
+
+test('each goal emits exactly one short replay within the celebration window', () => {
+  const recorder = new HaxballReplay(), snapshot = make();
+  for (let i = 0; i < 80; i++) { snapshot.tick = i; snapshot.elapsedSec = i / 20; recorder.record(snapshot, i * 50); }
+  for (let goal = 1; goal <= 2; goal++) {
+    snapshot.phase = 'goal_scored'; snapshot.scoreRed = goal; snapshot.tick++;
+    recorder.record(snapshot, goal * 5000);
+    const clip = recorder.takeGoalReplay(); assert.ok(clip); assert.ok(clip.duration <= 2200); assert.equal(clip.label, 'GOL TEKRARI');
+    assert.equal(recorder.takeGoalReplay(), null);
+    snapshot.phase = 'playing';
+    for (let i = 1; i < 80; i++) { snapshot.tick++; snapshot.elapsedSec += .05; recorder.record(snapshot, goal * 5000 + i * 50); }
+  }
+});

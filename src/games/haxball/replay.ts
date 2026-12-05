@@ -9,8 +9,10 @@ export class HaxballReplay {
   private frames: ReplayFrame[] = [];
   private highlight: ReplayFrame[] = [];
   private goalAt = -Infinity;
+  private pendingGoal: ReplayClip | null = null;
   private previous: { phase: string; tick: number; elapsedSec: number; score: number } | null = null;
-  reset() { this.frames = []; this.highlight = []; this.goalAt = -Infinity; this.previous = null; }
+  reset() { this.frames = []; this.highlight = []; this.goalAt = -Infinity; this.previous = null; this.pendingGoal = null; }
+  takeGoalReplay(): ReplayClip | null { const clip = this.pendingGoal; this.pendingGoal = null; return clip; }
   record(s: HaxMatchSnapshot, now: number): ReplayClip | null {
     const old = this.previous;
     if (s.phase === 'lobby' || (old && (s.tick < old.tick || s.elapsedSec < old.elapsedSec - .5 || (old.phase === 'match_over' && s.phase !== 'match_over')))) this.reset();
@@ -27,6 +29,11 @@ export class HaxballReplay {
       if (scored) {
         this.goalAt = now;
         this.highlight = this.frames.filter(f => now - f.at <= 3200);
+        const leadIn = this.frames.filter(f => now - f.at <= 2200);
+        if (leadIn.length >= 2) {
+          const start = leadIn[0].at, duration = leadIn.at(-1)!.at - start;
+          if (duration >= 200) this.pendingGoal = { frames: leadIn.map(f => ({ at: f.at - start, snapshot: f.snapshot })), duration, label: 'GOL TEKRARI' };
+        }
       } else if (now - this.goalAt <= 600) this.highlight.push(frame);
     }
     if (!ending) return null;

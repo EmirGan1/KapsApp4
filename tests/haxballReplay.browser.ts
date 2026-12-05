@@ -22,13 +22,27 @@ try {
     await page.getByRole('dialog', { name: 'Oda lobisi ve takım yönetimi' }).waitFor({ state: 'hidden' });
     await page.waitForTimeout(800);
     await page.evaluate(() => document.dispatchEvent(new Event('fixture-goal')));
+    if (width !== 768) {
+      await page.getByTestId('haxball-instant-replay').waitFor();
+      await page.getByText('GOL TEKRARI', { exact: false }).waitFor();
+      await page.getByRole('button', { name: 'Tekrarı geç →', exact: true }).click();
+      await page.evaluate(() => document.dispatchEvent(new Event('fixture-resume')));
+      await page.waitForTimeout(800);
+      await page.evaluate(() => document.dispatchEvent(new Event('fixture-goal')));
+      await page.getByTestId('haxball-instant-replay').waitFor();
+      await page.evaluate(() => document.dispatchEvent(new Event('fixture-kickoff')));
+      await page.getByTestId('haxball-instant-replay').waitFor({ state: 'hidden' });
+      await page.evaluate(() => document.dispatchEvent(new Event('fixture-resume')));
+      await page.waitForTimeout(800);
+      await page.evaluate(() => document.dispatchEvent(new Event('fixture-goal')));
+      await page.getByTestId('haxball-instant-replay').waitFor();
+      await page.getByRole('button', { name: 'Tekrarı geç →', exact: true }).click();
+    }
     await page.waitForTimeout(650);
     await page.evaluate(() => document.dispatchEvent(new Event('fixture-end')));
-    if (width === 768) {
-      await page.getByRole('heading', { name: 'Kırmızı Takım Kazandı!' }).waitFor();
-      assert.equal(await page.getByTestId('haxball-instant-replay').count(), 0);
-      await page.getByRole('button', { name: 'Son tekrarı izle' }).click();
-    }
+    await page.getByRole('heading', { name: 'Kırmızı Takım Kazandı!' }).waitFor();
+    assert.equal(await page.getByTestId('haxball-instant-replay').count(), 0);
+    await page.getByRole('button', { name: 'Son tekrarı izle' }).click();
     await page.getByTestId('haxball-instant-replay').waitFor();
     assert.equal(await page.getByRole('dialog').count(), 0, 'results wait until replay completes');
     await page.getByRole('button', { name: 'Tekrarı geç →', exact: true }).click();

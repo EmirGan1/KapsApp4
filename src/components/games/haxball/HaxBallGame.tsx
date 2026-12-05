@@ -106,9 +106,11 @@ export default function HaxBallGame({
   const recorderRef = useRef(new HaxballReplay());
   const replayRef = useRef<{ clip: ReplayClip; startedAt: number; renderer: HaxBallRenderer } | null>(null);
   const [replay, setReplay] = useState<ReplayClip | null>(null);
+  const lastGoalPlayback = useRef(-Infinity);
   const [lastReplay, setLastReplay] = useState<ReplayClip | null>(null);
   useEffect(() => {
     if (mode === 'hub' || hudSnapshot?.phase !== 'match_over') setLastReplay(null);
+    if (mode === 'hub' || hudSnapshot?.phase === 'kickoff' || hudSnapshot?.phase === 'playing' || hudSnapshot?.phase === 'lobby') lastGoalPlayback.current = -Infinity;
   }, [mode, hudSnapshot?.phase]);
   const stopReplay = useCallback(() => { replayRef.current = null; setReplay(null); }, []);
   useEffect(() => {
@@ -855,16 +857,19 @@ export default function HaxBallGame({
       // Record real match snapshots; replays only replace the local canvas draw.
       const live = modeRef.current === 'multiplayer' ? targetSnapshotRef.current : renderSnapshotRef.current;
       if (live) {
-        if (replayRef.current && live.phase !== 'match_over') stopReplay();
+        if (replayRef.current && live.phase !== 'match_over' && live.phase !== 'goal_scored') stopReplay();
         const clip = recorderRef.current.record(live, now);
+        const goalClip = recorderRef.current.takeGoalReplay();
         if (clip) setLastReplay(clip);
-        if (clip && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          replayRef.current = { clip, startedAt: now, renderer: new HaxBallRenderer() };
+        const autoplay = goalClip || (now - lastGoalPlayback.current > 6000 ? clip : null);
+        if (autoplay && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          if (goalClip) lastGoalPlayback.current = now;
+          replayRef.current = { clip: autoplay, startedAt: now, renderer: new HaxBallRenderer() };
           keysHeldRef.current.clear();
           touchInputRef.current = { up: false, down: false, left: false, right: false, kick: false };
           setShowRoomMenuOverlay(false);
           setChatOpen(false);
-          setReplay(clip);
+          setReplay(autoplay);
         }
       }
       const playback = replayRef.current;
@@ -1114,7 +1119,7 @@ export default function HaxBallGame({
       </div>
 
       {/* Goal Celebration Banner */}
-      {hudSnapshot?.phase === "goal_scored" && hudSnapshot.goalBanner && (
+      {hudSnapshot?.phase === "goal_scored" && !replay && hudSnapshot.goalBanner && (
         <div
           className="pointer-events-none fixed inset-x-0 top-20 z-20 flex justify-center px-4"
           role="status"
@@ -1203,7 +1208,7 @@ export default function HaxBallGame({
         </div>
       )}
 
-      {replay && <div data-testid="haxball-instant-replay" className="fixed inset-0 z-40 pointer-events-none flex flex-col justify-between p-4 sm:p-6" aria-label="Maç sonu kısa tekrar">
+      {replay && <div data-testid="haxball-instant-replay" className="fixed inset-0 z-40 pointer-events-none flex flex-col justify-between p-4 sm:p-6" aria-label="Kısa pozisyon tekrarı">
         <div className="flex justify-between items-start gap-3">
           <div className="rounded-lg border border-emerald-300/40 bg-slate-950/90 px-3 py-2 text-white shadow-lg" role="status">
             <div className="flex items-center gap-2 text-xs font-black tracking-widest"><RotateCcw size={14} className="text-emerald-300" /> ANIN TEKRARI</div>
