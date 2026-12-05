@@ -1,3 +1,4 @@
+import MinecraftPanel from "./MinecraftPanel";
 import UserProfileLink from "./UserProfileLink";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Socket } from "socket.io-client";
@@ -1050,6 +1051,7 @@ export default function AdminPanel({ socket, currentUsername, onUserClick, onPen
           fetchActiveTables();
           setRefreshKey(key => key + 1);
         }}>
+        {activeTab === "minecraft" && <MinecraftPanel />}
         {activeTab === "university" && universityAccess && <UniversityVault />}
         <div hidden={activeTab !== "resets"}>
           <PasswordResetRequests socket={socket} onCountChange={setResetCount} refreshKey={refreshKey} />

@@ -1,3 +1,4 @@
+import { registerMinecraft } from "./src/server/minecraft/controller";
 import { MessageRamCache } from "./src/server/messageRamCache";
 import { createContentDeletion } from "./src/server/contentDeletion";
 import { registerSocialNavigation } from "./src/server/socialNavigation";
@@ -3216,6 +3217,7 @@ async function startServer() {
 
   // Admin, Daily Quote and Screen Time Controllers
   registerAdminController(app, client, requireEmirganAdmin, io);
+  registerMinecraft(app, requireEmirganAdmin);
   registerAgendaController(app, client);
   registerAyvalikCasRoutes(app, client, io);
   registerNewYearDrawRoutes(app, client, io);
