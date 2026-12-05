@@ -20,6 +20,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import HaxballMatchReport from "./HaxballMatchReport";
 import { HaxballReplay, replaySnapshot, type ReplayClip } from "../../../games/haxball/replay";
 import { HaxBallAudio } from "../../../games/haxball/audio";
 import { FIXED_DT, HaxBallSimulation } from "../../../games/haxball/physics";
@@ -306,7 +307,19 @@ export default function HaxBallGame({
       if (Array.isArray(list)) setRooms(list);
     };
 
+    let lastPhase = targetSnapshotRef.current?.phase;
+    const followMatchStart = (snapshot: HaxMatchSnapshot) => {
+      if ((snapshot.phase === 'kickoff' && (lastPhase !== 'kickoff' || snapshot.tick === 0)) ||
+          (snapshot.phase === 'playing' && (lastPhase === 'lobby' || lastPhase === 'match_over')) ||
+          (snapshot.phase === 'match_over' && lastPhase !== 'match_over')) {
+        setShowRoomMenuOverlay(false);
+        setShowPrefsModal(false);
+        setChatOpen(false);
+      }
+      lastPhase = snapshot.phase;
+    };
     const onRoomState = (state: HaxRoomState) => {
+      followMatchStart(state.snapshot);
       setRoomState(state);
       settingsRef.current = state.settings;
       targetSnapshotRef.current = state.snapshot;
@@ -322,6 +335,7 @@ export default function HaxBallGame({
 
     const onTick = (payload: { snapshot: HaxMatchSnapshot; events?: HaxSimEvent[] }) => {
       if (!payload?.snapshot) return;
+      followMatchStart(payload.snapshot);
       targetSnapshotRef.current = payload.snapshot;
       if (!renderSnapshotRef.current) {
         renderSnapshotRef.current = payload.snapshot;
@@ -1199,7 +1213,7 @@ export default function HaxBallGame({
       {/* Match Over Summary Modal */}
       {hudSnapshot?.phase === "match_over" && !replay && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-lg rounded-xl bg-[#111a24] border border-slate-700 p-6 space-y-5 shadow-2xl">
+          <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-xl bg-[#111a24] border border-slate-700 p-4 sm:p-6 space-y-5 shadow-2xl">
             <div className="text-center space-y-1">
               <div className="text-xs font-semibold text-emerald-400">MAÇ SONA ERDİ</div>
               <h2 className="text-2xl font-black text-white">
@@ -1240,28 +1254,7 @@ export default function HaxBallGame({
               </div>
             </div>
 
-            {/* Top Scorers */}
-            <div className="space-y-1.5 max-h-36 overflow-y-auto">
-              {players
-                .filter((p) => p.team !== "spectator")
-                .sort((a, b) => b.goals - a.goals || b.assists - a.assists)
-                .map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between px-3 py-1.5 rounded bg-[#16212e] text-xs"
-                  >
-                    <span className="font-semibold text-slate-100">
-                      {p.username}
-                      <span className="ml-1.5 text-[11px] text-slate-400">
-                        ({p.team === "red" ? "Kırmızı" : "Mavi"})
-                      </span>
-                    </span>
-                    <span className="font-mono tabular-nums text-slate-300">
-                      {p.goals}G · {p.assists}A
-                    </span>
-                  </div>
-                ))}
-            </div>
+            <HaxballMatchReport snapshot={hudSnapshot} />
 
             <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-800">
               <button

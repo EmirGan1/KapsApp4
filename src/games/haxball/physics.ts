@@ -111,6 +111,9 @@ export class HaxBallSimulation {
       goals: 0,
       assists: 0,
       touches: 0,
+      shots: 0,
+      shotsOnTarget: 0,
+      chancesCreated: 0,
       ping: 0,
     };
     this.players.set(entity.id, entity);
@@ -213,6 +216,9 @@ export class HaxBallSimulation {
       p.goals = 0;
       p.assists = 0;
       p.touches = 0;
+      p.shots = 0;
+      p.shotsOnTarget = 0;
+      p.chancesCreated = 0;
       p.kickHeld = false;
       p.kickConsumed = false;
       p.kickFlash = 0;
@@ -506,6 +512,18 @@ export class HaxBallSimulation {
           p.kickConsumed = true;
           p.kickFlash = 1.0;
 
+          // A shot travels towards the opponent goal from the attacking half.
+          const direction = p.team === 'red' ? 1 : -1;
+          if (this.ball.vx * direction > 0 && this.ball.x * direction >= 0) {
+            p.shots = (p.shots || 0) + 1;
+            const goalX = direction * this.stadium.fieldWidth;
+            const travel = (goalX - this.ball.x) / this.ball.vx;
+            const projectedY = this.ball.y + this.ball.vy * travel;
+            if (travel > 0 && Math.abs(projectedY) < this.stadium.goalHalfHeight) p.shotsOnTarget = (p.shotsOnTarget || 0) + 1;
+            const passerId = this.ball.lastTouchId === p.id ? this.ball.prevTouchId : this.ball.lastTouchId;
+            const passer = passerId ? this.players.get(passerId) : null;
+            if (passer && passer.id !== p.id && passer.team === p.team) passer.chancesCreated = (passer.chancesCreated || 0) + 1;
+          }
           this.registerBallTouch(p);
           if (p.team === "red") this.stats.redShots++;
           else if (p.team === "blue") this.stats.blueShots++;
@@ -812,6 +830,9 @@ export class HaxBallSimulation {
         goals: p.goals,
         assists: p.assists,
         touches: p.touches,
+        shots: p.shots || 0,
+        shotsOnTarget: p.shotsOnTarget || 0,
+        chancesCreated: p.chancesCreated || 0,
         ping: p.ping,
       })),
       stats: { ...this.stats },

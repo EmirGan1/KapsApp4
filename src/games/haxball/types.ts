@@ -127,6 +127,9 @@ export interface HaxPlayerEntity {
   goals: number;
   assists: number;
   touches: number;
+  shots?: number;
+  shotsOnTarget?: number;
+  chancesCreated?: number;
   ping?: number;
 }
 
@@ -199,6 +202,9 @@ export interface HaxMatchSnapshot {
     goals: number;
     assists: number;
     touches: number;
+  shots?: number;
+  shotsOnTarget?: number;
+  chancesCreated?: number;
     ping?: number;
   }>;
   stats: {

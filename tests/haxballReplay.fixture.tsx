@@ -14,7 +14,7 @@ const socket: any = { id: 'replay-player', connected: true,
   off(event: string, callback: any) { listeners.get(event)?.delete(callback); },
   emit(event: string, ...args: any[]) {
     if (event === 'haxball:get_rooms') args[0]?.([]);
-    if (event === 'haxball:join_room') args[1]?.({ success: true, room: { roomCode: 'REPLAY', name: 'Replay', maxPlayers: 8, hostSocketId: socket.id, hostUserId: 1, settings, snapshot, chat: [] } });
+    if (event === 'haxball:join_room') args[1]?.({ success: true, room: { roomCode: 'REPLAY', name: 'Replay', maxPlayers: 8, hostSocketId: 'different-host', hostUserId: 999, settings, snapshot, chat: [] } });
   }
 };
 const emit = () => listeners.get('haxball:tick')?.forEach(cb => cb({ snapshot: structuredClone(snapshot), events: [] }));
@@ -23,6 +23,7 @@ setInterval(() => {
   if (snapshot.phase === 'playing') snapshot.ball.x = Math.sin(snapshot.elapsedSec) * 150;
   emit();
 }, 50);
+document.addEventListener('fixture-start', () => { snapshot.phase = 'kickoff'; snapshot.tick = 0; snapshot.elapsedSec = 0; emit(); });
 document.addEventListener('fixture-goal', () => { snapshot.scoreRed++; snapshot.phase = 'goal_scored'; snapshot.goalBanner = { scoringTeam: 'red', scorerName: 'Replay Test', assistName: null, isOwnGoal: false, scoredAtSec: snapshot.elapsedSec }; emit(); });
 document.addEventListener('fixture-end', () => { snapshot.phase = 'match_over'; snapshot.winner = 'red'; emit(); });
 document.addEventListener('fixture-restart', () => { snapshot.phase = 'playing'; snapshot.elapsedSec = 0; snapshot.scoreRed = 0; snapshot.goalBanner = null; emit(); });

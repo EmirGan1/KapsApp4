@@ -16,6 +16,10 @@ try {
     const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
     await page.goto(`http://127.0.0.1:${(vite.httpServer!.address() as any).port}/replay-test`);
     await page.getByTestId('haxball-canvas').waitFor();
+    await page.getByRole('button', { name: 'Oda & Takımlar', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Oda lobisi ve takım yönetimi' }).waitFor();
+    await page.evaluate(() => document.dispatchEvent(new Event('fixture-start')));
+    await page.getByRole('dialog', { name: 'Oda lobisi ve takım yönetimi' }).waitFor({ state: 'hidden' });
     await page.waitForTimeout(800);
     await page.evaluate(() => document.dispatchEvent(new Event('fixture-goal')));
     await page.waitForTimeout(650);
@@ -24,6 +28,8 @@ try {
     assert.equal(await page.getByRole('dialog').count(), 0, 'results wait until replay completes');
     await page.getByRole('button', { name: 'Tekrarı geç →', exact: true }).click();
     await page.getByRole('heading', { name: 'Kırmızı Takım Kazandı!' }).waitFor();
+    await page.getByRole('region', { name: 'Maç raporu' }).waitFor();
+    await page.getByText('🏆 MVP', { exact: true }).waitFor();
     assert.equal(await page.getByTestId('haxball-instant-replay').count(), 0);
     // A new match can play a new replay; no stale highlight and no repeat loop.
     await page.evaluate(() => document.dispatchEvent(new Event('fixture-restart')));
