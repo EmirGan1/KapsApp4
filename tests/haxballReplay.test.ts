@@ -1,0 +1,56 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { HaxballReplay, replaySnapshot } from '../src/games/haxball/replay';
+import { HaxBallSimulation } from '../src/games/haxball/physics';
+import { createDefaultSettings } from '../src/games/haxball/stadiums';
+const make = () => {
+  const sim = new HaxBallSimulation({ ...createDefaultSettings(), botCount: 0 });
+  sim.addPlayer({ id: 'red', userId: 1, username: 'Red', team: 'red' }); sim.startMatch();
+  return sim.getSnapshot();
+};
+test('replay is capped below four seconds and retains the last goal even after a long finish', () => {
+  const recorder = new HaxballReplay(), snapshot = make();
+  for (let i = 0; i < 200; i++) {
+    snapshot.tick = i; snapshot.elapsedSec = i / 20; snapshot.ball.x = i;
+    snapshot.phase = i >= 100 && i < 130 ? 'goal_scored' : 'playing';
+    snapshot.scoreRed = i >= 100 ? 1 : 0;
+    recorder.record(snapshot, i * 50);
+  }
+  snapshot.phase = 'match_over'; snapshot.tick++;
+  const clip = recorder.record(snapshot, 10000)!;
+  assert.ok(clip); assert.equal(clip.label, 'SON GOL'); assert.ok(clip.duration <= 3800);
+  assert.ok(clip.frames.some(f => f.snapshot.scoreRed === 1));
+  assert.ok(clip.frames.at(-1)!.snapshot.ball.x <= 112, 'highlight must end shortly after the goal');
+  assert.ok(clip.frames.length <= 80);
+  assert.equal(recorder.record(snapshot, 11000), null, 'autoplay once per result');
+});
+test('drawn snapshots cannot mutate the recorded highlight or live game', () => {
+  const recorder = new HaxballReplay(), snapshot = make();
+  for (let i = 0; i <= 10; i++) { snapshot.tick = i; snapshot.ball.x = i * 10; recorder.record(snapshot, i * 100); }
+  snapshot.phase = 'match_over'; snapshot.tick++;
+  const clip = recorder.record(snapshot, 1100)!;
+  snapshot.ball.x = 999; snapshot.players[0].username = 'Changed';
+  assert.equal(clip.frames[0].snapshot.ball.x, 0);
+  assert.equal(clip.frames[0].snapshot.players[0].username, 'Red');
+  const frame = replaySnapshot(clip, 50)!; assert.equal(frame.ball.x, 5);
+  frame.ball.x = -999; frame.players[0].x = -999;
+  assert.equal(clip.frames[0].snapshot.ball.x, 0);
+  assert.notEqual(clip.frames[0].snapshot.players[0].x, -999);
+  assert.equal(replaySnapshot(clip, clip.duration), null);
+});
+test('scoreless match replays a short final position and new match resets highlight', () => {
+  const recorder = new HaxballReplay(), snapshot = make();
+  for (let i = 0; i < 200; i++) { snapshot.tick = i; snapshot.elapsedSec = i / 20; recorder.record(snapshot, i * 50); }
+  snapshot.tick++; snapshot.phase = 'match_over'; const clip = recorder.record(snapshot, 10000)!;
+  assert.equal(clip.label, 'SON POZİSYON'); assert.ok(clip.duration <= 3800);
+  snapshot.phase = 'playing'; snapshot.tick++; snapshot.elapsedSec = 0;
+  recorder.record(snapshot, 11000);
+  snapshot.phase = 'match_over'; snapshot.tick++;
+  assert.equal(recorder.record(snapshot, 11010), null, 'no stale replay from earlier match');
+});
+test('joining a finished match and empty recording do not block results', () => {
+  const recorder = new HaxballReplay(), snapshot = make(); snapshot.phase = 'match_over';
+  assert.equal(recorder.record(snapshot, 0), null);
+  assert.equal(recorder.record(snapshot, 1000), null);
+  recorder.reset(); snapshot.phase = 'lobby'; assert.equal(recorder.record(snapshot, 2000), null);
+});

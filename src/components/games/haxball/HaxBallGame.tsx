@@ -20,6 +20,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { HaxballReplay, replaySnapshot, type ReplayClip } from "../../../games/haxball/replay";
 import { HaxBallAudio } from "../../../games/haxball/audio";
 import { FIXED_DT, HaxBallSimulation } from "../../../games/haxball/physics";
 import { HaxBallRenderer } from "../../../games/haxball/renderer";
@@ -101,6 +102,14 @@ export default function HaxBallGame({
   const [showPrefsModal, setShowPrefsModal] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const recorderRef = useRef(new HaxballReplay());
+  const replayRef = useRef<{ clip: ReplayClip; startedAt: number; renderer: HaxBallRenderer } | null>(null);
+  const [replay, setReplay] = useState<ReplayClip | null>(null);
+  const stopReplay = useCallback(() => { replayRef.current = null; setReplay(null); }, []);
+  useEffect(() => {
+    if (mode === 'hub') { recorderRef.current.reset(); stopReplay(); }
+  }, [mode, stopReplay]);
+
   const display = useMemo(() => createHaxballDisplay(), []);
   const [displayNotice, setDisplayNotice] = useState('');
   const enterLandscape = useCallback(() => {
@@ -763,7 +772,7 @@ export default function HaxBallGame({
       lastTime = now;
       const dt = Math.min(0.05, Math.max(0.001, rawDt));
 
-      const input = readCombinedInput();
+      const input = replayRef.current ? { up: false, down: false, left: false, right: false, kick: false } : readCombinedInput();
 
       if (modeRef.current === "solo" && soloSimRef.current) {
         soloSimRef.current.setInput("local_player", input);
@@ -825,9 +834,27 @@ export default function HaxBallGame({
         }
       }
 
+      // Record real match snapshots; replays only replace the local canvas draw.
+      const live = modeRef.current === 'multiplayer' ? targetSnapshotRef.current : renderSnapshotRef.current;
+      if (live) {
+        if (replayRef.current && live.phase !== 'match_over') stopReplay();
+        const clip = recorderRef.current.record(live, now);
+        if (clip && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          replayRef.current = { clip, startedAt: now, renderer: new HaxBallRenderer() };
+          keysHeldRef.current.clear();
+          touchInputRef.current = { up: false, down: false, left: false, right: false, kick: false };
+          setShowRoomMenuOverlay(false);
+          setChatOpen(false);
+          setReplay(clip);
+        }
+      }
+      const playback = replayRef.current;
+      const replayFrame = playback ? replaySnapshot(playback.clip, now - playback.startedAt) : null;
+      if (playback && !replayFrame) stopReplay();
+
       // Draw to canvas
       const canvas = canvasRef.current;
-      const snapToDraw = renderSnapshotRef.current;
+      const snapToDraw = replayFrame || renderSnapshotRef.current;
       if (canvas && snapToDraw && rendererRef.current) {
         const rect = canvas.getBoundingClientRect();
         if (rect.width > 10 && rect.height > 10) {
@@ -841,7 +868,7 @@ export default function HaxBallGame({
           const ctx = canvas.getContext("2d");
           if (ctx) {
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            rendererRef.current.render(
+            (replayFrame && playback ? playback.renderer : rendererRef.current).render(
               ctx,
               rect.width,
               rect.height,
@@ -860,7 +887,7 @@ export default function HaxBallGame({
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [mode, socket, readCombinedInput, syncHudIfChanged]);
+  }, [mode, socket, readCombinedInput, syncHudIfChanged, stopReplay]);
 
   // Render Hub Browser
   if (mode === "hub") {
@@ -1157,8 +1184,20 @@ export default function HaxBallGame({
         </div>
       )}
 
+      {replay && <div data-testid="haxball-instant-replay" className="fixed inset-0 z-40 pointer-events-none flex flex-col justify-between p-4 sm:p-6" aria-label="Maç sonu kısa tekrar">
+        <div className="flex justify-between items-start gap-3">
+          <div className="rounded-lg border border-emerald-300/40 bg-slate-950/90 px-3 py-2 text-white shadow-lg" role="status">
+            <div className="flex items-center gap-2 text-xs font-black tracking-widest"><RotateCcw size={14} className="text-emerald-300" /> ANIN TEKRARI</div>
+            <div className="mt-1 text-[10px] text-slate-300">{replay.label} · {Math.ceil(replay.duration / 1000)} saniye</div>
+          </div>
+          <button type="button" autoFocus onClick={stopReplay} className="pointer-events-auto min-h-11 rounded-lg bg-slate-950/90 px-4 py-2 border border-white/30 text-sm font-bold text-white">Tekrarı geç →</button>
+        </div>
+        <div className="h-1 overflow-hidden rounded-full bg-white/20"><div className="h-full origin-left bg-emerald-300" style={{ animation: `hax-replay-countdown ${replay.duration}ms linear forwards` }} /></div>
+        <style>{`@keyframes hax-replay-countdown { from { transform: scaleX(1) } to { transform: scaleX(0) } }`}</style>
+      </div>}
+
       {/* Match Over Summary Modal */}
-      {hudSnapshot?.phase === "match_over" && (
+      {hudSnapshot?.phase === "match_over" && !replay && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true">
           <div className="w-full max-w-lg rounded-xl bg-[#111a24] border border-slate-700 p-6 space-y-5 shadow-2xl">
             <div className="text-center space-y-1">
@@ -1662,7 +1701,7 @@ export default function HaxBallGame({
       </div>
 
       {/* Ergonomic Mobile / Touch Virtual Joystick & Kick Button */}
-      {showTouch && !showRoomMenuOverlay && !hudSnapshot?.paused && hudSnapshot?.phase !== "match_over" && (
+      {showTouch && !replay && !showRoomMenuOverlay && !hudSnapshot?.paused && hudSnapshot?.phase !== "match_over" && (
         <div className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex items-end justify-between px-6">
           {/* Virtual Joystick */}
           <div
