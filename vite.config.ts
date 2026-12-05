@@ -21,6 +21,8 @@ export default defineConfig(() => {
         deny: [
           '.env', '.env.*', '*.{crt,pem}', '**/.git/**',
           '**/subject-resources-data/**',
+          '**/minecraft-panel/**',
+          `${normalizePath(path.resolve(process.env.MC_PANEL_DATA_DIR || 'data/minecraft-panel'))}/**`,
           `${normalizePath(path.resolve(process.env.SUBJECT_RESOURCES_DIR || 'subject-resources-data'))}/**`,
         ],
       },

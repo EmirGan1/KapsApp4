@@ -34,3 +34,6 @@ kapsapp.db*
 /models/desklib/
 /services/desklib/.venv/
 /services/desklib/__pycache__/
+
+# Private Minecraft panel backups, RCON-bearing archives and audit records.
+/data/minecraft-panel/

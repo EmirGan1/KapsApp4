@@ -68,7 +68,9 @@
     "test:dm": "node --import tsx --test tests/directMessages.test.ts tests/dmPush.test.ts",
     "test:dm:browser": "node --import tsx tests/directMessages.browser.ts",
     "test:german": "node --import tsx --test tests/german*.test.ts",
-    "test:german:browser": "node --import tsx tests/german.browser.ts"
+    "test:german:browser": "node --import tsx tests/german.browser.ts",
+    "test:minecraft": "node --import tsx --test tests/minecraft.test.ts",
+    "test:minecraft:browser": "node --import tsx tests/minecraft.browser.ts"
   },
   "dependencies": {
     "@babylonjs/core": "8.50.2",

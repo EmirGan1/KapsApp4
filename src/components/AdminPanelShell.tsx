@@ -4,6 +4,7 @@ import AdminServerStatus from "./AdminServerStatus";
 
 const sections = {
   university: { label: "Üniversite belgeleri hazırlık", detail: "CV, sertifika ve başvuru arşivi", icon: Award },
+  minecraft: { label: "MC Sunucu", detail: "KapsCraft sunucusunu yönet", icon: Gamepad2 },
   home: { label: "Ana menü", detail: "", icon: LayoutGrid },
   pending: { label: "Kayıt istekleri", detail: "", icon: UserCheck },
   resets: { label: "Şifre sıfırlama", detail: "", icon: KeyRound },
@@ -95,12 +96,12 @@ export default function AdminPanelShell({ universityAccess = false, activeTab, o
                 })}
               </div>
             </nav>
-            <div className="lg:sticky lg:top-4 lg:col-start-3 lg:row-start-1">
+            <div className={activeTab === "minecraft" ? "hidden" : "lg:sticky lg:top-4 lg:col-start-3 lg:row-start-1"}>
               <AdminServerStatus refreshKey={refreshKey} />
             </div>
           </div>
 
-          <section aria-label={sections[activeTab].label} className="min-w-0 space-y-4 lg:col-start-2 lg:row-start-1">
+          <section aria-label={sections[activeTab].label} className={`min-w-0 space-y-4 lg:col-start-2 lg:row-start-1 ${activeTab === "minecraft" ? "lg:col-span-2" : ""}`}>
             {activeTab === "home" && (
               <>
                 <div className="rounded-2xl border border-teal-200/15 bg-gradient-to-br from-[#162c31] via-[#14212c] to-[#121823] p-4 sm:p-5">
