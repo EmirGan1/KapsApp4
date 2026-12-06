@@ -505,3 +505,8 @@ export function sanitizeSettings(
     blueKit: sanitizeKit(patch.blueKit, current.blueKit),
   };
 }
+
+/** Actual scoring line, including the inset goals on hockey-style rinks. */
+export function getGoalLineX(stadium: HaxStadium): number {
+  return stadium.behindGoalPlayable ? stadium.fieldWidth - stadium.goalDepth - 56 : stadium.fieldWidth;
+}

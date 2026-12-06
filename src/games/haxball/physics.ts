@@ -1,5 +1,5 @@
 import { computeBotInput } from "./botAi";
-import { createDefaultSettings, STADIUMS } from "./stadiums";
+import { createDefaultSettings, getGoalLineX, STADIUMS } from "./stadiums";
 import {
   COLLISION_MASK,
   HaxBallEntity,
@@ -275,7 +275,7 @@ export class HaxBallSimulation {
     const baseX = side * Math.min(this.stadium.fieldWidth * 0.45, Math.max(125, this.stadium.centerCircleRadius + 48));
     const spreadY = Math.min(this.stadium.fieldHeight * 0.65, 58 * (count - 1));
     const y = count === 1 ? 0 : -spreadY / 2 + (spreadY / (count - 1)) * idx;
-    p.x = p.isBot && p.botRole === 'keeper' ? side * (this.stadium.fieldWidth - (this.stadium.behindGoalPlayable ? 60 : 26)) : baseX;
+    p.x = p.isBot && p.botRole === 'keeper' ? side * (getGoalLineX(this.stadium) - (this.stadium.behindGoalPlayable ? 60 : 26)) : baseX;
     p.y = p.isBot && p.botRole === 'keeper' ? 0 : y;
     p.vx = 0;
     p.vy = 0;
@@ -303,7 +303,7 @@ export class HaxBallSimulation {
         p.y = startY + i * step;
         if (p.isBot && p.botRole === 'keeper') {
           const keepers = list.filter(pl => pl.isBot && pl.botRole === 'keeper');
-          p.x = side * (this.stadium.fieldWidth - (this.stadium.behindGoalPlayable ? 60 : 26));
+          p.x = side * (getGoalLineX(this.stadium) - (this.stadium.behindGoalPlayable ? 60 : 26));
           p.y = (keepers.indexOf(p) - (keepers.length - 1) / 2) * Math.min(p.radius * 2 + 2, this.stadium.goalHalfHeight / Math.max(1, keepers.length));
         } else if (p.isBot && p.botRole === 'defender') {
           p.x = side * this.stadium.fieldWidth * .65;
@@ -388,9 +388,7 @@ export class HaxBallSimulation {
 
     // Check goal line crossing
     if (this.phase === "playing" || this.phase === "kickoff") {
-      const gx = this.stadium.behindGoalPlayable
-        ? this.stadium.fieldWidth - this.stadium.goalDepth - 56
-        : this.stadium.fieldWidth;
+      const gx = getGoalLineX(this.stadium);
       const inGoalY = Math.abs(this.ball.y) < this.stadium.goalHalfHeight - this.ball.radius * 0.25;
 
       if (inGoalY && this.ball.x < -gx - this.ball.radius * 0.85) {
@@ -474,6 +472,7 @@ export class HaxBallSimulation {
           this.tick,
           blockedByKickoff,
           p.team === "red" ? blueTeam : redTeam,
+          this.settings.kickPowerMultiplier,
         );
         if (!inp.kick) p.kickConsumed = false;
       } else {
@@ -522,7 +521,7 @@ export class HaxBallSimulation {
           const direction = p.team === 'red' ? 1 : -1;
           if (this.ball.vx * direction > 0 && this.ball.x * direction >= 0) {
             p.shots = (p.shots || 0) + 1;
-            const goalX = direction * this.stadium.fieldWidth;
+            const goalX = direction * getGoalLineX(this.stadium);
             const travel = (goalX - this.ball.x) / this.ball.vx;
             const projectedY = this.ball.y + this.ball.vy * travel;
             if (travel > 0 && Math.abs(projectedY) < this.stadium.goalHalfHeight) p.shotsOnTarget = (p.shotsOnTarget || 0) + 1;
