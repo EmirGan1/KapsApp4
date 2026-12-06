@@ -1,3 +1,4 @@
+import MinecraftStatus from "./components/MinecraftStatus";
 import { recordDeletion, recordClear } from "./utils/contentDeletion";
 import { removeFromGlobalCache, clearGlobalCache } from "./utils/globalChatCache";
 import PostDetail from "./components/PostDetail";
@@ -1739,6 +1740,7 @@ export default function App() {
               active={activeTab === 'dashboard'} 
               onClick={() => handleTabChange('dashboard')} 
             />
+            <NavItem to="/kapsmc" collapsed={preferences.sidebarCollapsed} icon={<Gamepad2 size={18} className="text-lime-500" />} label="KapsMC Sunucu" active={activeTab === 'minecraft'} onClick={() => handleTabChange('minecraft')} />
             {isEmirgan && (
               <NavItem 
                 to="/emirgan"
@@ -2008,6 +2010,7 @@ export default function App() {
             onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           />
         )}
+        {activeTab === 'minecraft' && <MinecraftStatus />}
         {activeTab === 'admin' && isEmirgan && (
           <AdminPanel 
             socket={socket} 

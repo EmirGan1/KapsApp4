@@ -7,6 +7,7 @@ export async function uploadFile(
   form: FormData,
   auth: HeadersInit,
   onProgress?: (percent: number) => void,
+  stageEndpoint = "/api/upload/staged",
 ) {
   const file = form.get("file");
   if (!(file instanceof Blob) || file.size <= UPLOAD_CHUNK_BYTES) {
@@ -20,7 +21,7 @@ export async function uploadFile(
   jsonHeaders.set("Content-Type", "application/json");
   const chunkHeaders = new Headers(auth);
   chunkHeaders.set("Content-Type", "application/octet-stream");
-  const stage = getApiUrl("/api/upload/staged");
+  const stage = getApiUrl(stageEndpoint);
   const request = async (url: string, init: RequestInit) => {
     const response = await fetch(url, { credentials: "include", ...init });
     if (!response.ok) throw new Error(await getUploadError(response));

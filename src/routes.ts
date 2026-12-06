@@ -4,7 +4,7 @@ export { safeDecodeURI };
 
 // Centralized Route Configuration & SEO Metadata for KapsApp
 
-export type AppTab = "german" | "travel" | "ib-m27" | "dashboard" | "chats" | "announcements" | "agenda" | "global" | "feed" | "folders" | "friends" | "profile" | "notifications" | "subject" | "games" | "voice" | "map" | "admin" | "weather" | "snow-forecast" | "ib-calculator" | "ai-checker" | "kapsapp-ai" | "ayvalik-cas" | "new-year-draw" | "settings";
+export type AppTab = "minecraft" | "german" | "travel" | "ib-m27" | "dashboard" | "chats" | "announcements" | "agenda" | "global" | "feed" | "folders" | "friends" | "profile" | "notifications" | "subject" | "games" | "voice" | "map" | "admin" | "weather" | "snow-forecast" | "ib-calculator" | "ai-checker" | "kapsapp-ai" | "ayvalik-cas" | "new-year-draw" | "settings";
 
 export interface RouteMeta {
   path: string;
@@ -19,6 +19,7 @@ export interface RouteMeta {
 }
 
 export const APP_ROUTES: Record<string, RouteMeta> = {
+  minecraft: { path: '/kapsmc', tab: 'minecraft', title: 'KapsMC Sunucu | KapsApp', description: 'KapsMC sunucu durumu, bağlantı bilgileri ve çevrimiçi oyuncular.', canonical: 'https://kapsapp.online/kapsmc', requiresAuth: true, noindex: true },
   ibM27: {
     path: "/ib-m27-sinavlari",
     tab: "ib-m27",
@@ -292,6 +293,7 @@ export function getPathFromTab(
   }
 
   switch (tab) {
+    case "minecraft": return "/kapsmc";
     case "ib-m27": return "/ib-m27-sinavlari";
     case "travel": return "/gezi-planlama";
     case "german": return "/dersler/kaps-german";

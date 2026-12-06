@@ -3124,7 +3124,11 @@ async function startServer() {
 
   // Admin, Daily Quote and Screen Time Controllers
   registerAdminController(app, client, requireEmirganAdmin, io);
-  registerMinecraft(app, requireEmirganAdmin);
+  registerMinecraft(app, requireEmirganAdmin, undefined, async (req,res,next)=>{
+    try {const user=await authenticateToken(req);if(!user)return void res.status(401).json({error:'Oturum gerekli.'});
+      if(Number(user.is_banned)===1||Number(user.isBanned)===1||user.status==='banned')return void res.status(403).json({error:'Erişim kapalı.'});next();
+    }catch{res.status(503).json({error:'Oturum doğrulanamadı.'});}
+  });
   registerAgendaController(app, client);
   registerAyvalikCasRoutes(app, client, io);
   registerNewYearDrawRoutes(app, client, io);
