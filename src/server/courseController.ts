@@ -1,3 +1,4 @@
+import { MediaStorage, persistUploadedFile } from './mediaStorage';
 import { Express, Request, Response } from "express";
 import fs from "fs";
 import type { registerStagedUploads } from "./stagedUploads";
@@ -147,7 +148,8 @@ export function registerCourseRoutes(
   upload: any,
   io: any,
   deleteUploadedFile: (filePath: string) => Promise<void>,
-  receiveSingleUpload: ReturnType<typeof registerStagedUploads>
+  receiveSingleUpload: ReturnType<typeof registerStagedUploads>,
+  mediaStorage: MediaStorage
 ) {
   // Ensure 'topics', 'doc_type', and 'download_count' columns exist in subject_files
   client.execute("ALTER TABLE subject_files ADD COLUMN topics TEXT").catch(() => {});
@@ -277,7 +279,7 @@ export function registerCourseRoutes(
 
         if (fileRes.rows.length === 0) {
           fileRes = await client.execute({
-            sql: "SELECT * FROM uploaded_files WHERE id = ? OR filename = ?",
+            sql: "SELECT id, filename, original_name, mimetype, size, created_at FROM uploaded_files WHERE id = ? OR filename = ?",
             args: [isNum ? numId : rawId, String(rawId)]
           });
         }
@@ -416,24 +418,13 @@ export function registerCourseRoutes(
           res.setHeader("Content-Type", fileObj.mimetype);
         }
 
-        if (fs.existsSync(filePath)) {
-          const stream = fs.createReadStream(filePath);
-          return stream.pipe(res);
-        }
-
-        // Fallback: restore from database if cached
-        const backupRes = await client.execute({
-          sql: "SELECT data, mimetype FROM uploaded_files WHERE filename = ?",
-          args: [filename]
-        });
-
-        if (backupRes.rows.length > 0 && backupRes.rows[0].data) {
-          const buffer = Buffer.from(backupRes.rows[0].data as string, "base64");
-          try {
-            fs.writeFileSync(filePath, buffer);
-          } catch (e) {}
-          res.setHeader("Content-Length", buffer.length);
-          return res.send(buffer);
+        const available = await fs.promises.stat(filePath).then(s => s.isFile()).catch(() => false) || await mediaStorage.restore(filename);
+        if (available) {
+          return res.sendFile(filePath, error => {
+            if (!error || req.destroyed || res.destroyed) return;
+            if (res.headersSent) res.destroy(error);
+            else res.status(Number((error as any).status) || 500).end();
+          });
         }
 
         return res.status(404).json({ error: "Dosya fiziksel depolamada bulunamadı." });
@@ -638,15 +629,7 @@ export function registerCourseRoutes(
         const filePath = req.file.path;
         const url = `/uploads/${filename}`;
 
-        try {
-          if (size <= 25 * 1024 * 1024 && fs.existsSync(filePath)) {
-            const base64 = fs.readFileSync(filePath).toString("base64");
-            await client.execute({
-              sql: "INSERT OR REPLACE INTO uploaded_files (filename, original_name, mimetype, size, data, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-              args: [filename, originalName, mimetype, size, base64, new Date().toISOString()]
-            });
-          }
-        } catch (err) {}
+        await persistUploadedFile(client, mediaStorage, req.file).catch(error => console.error('Course media backup error:', error));
 
         // Multi-topic resolution
         const allTopics = req.body.allTopics === true || req.body.allTopics === "true";

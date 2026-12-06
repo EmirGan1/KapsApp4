@@ -1,3 +1,4 @@
+import ViewportVideo from "./ViewportVideo";
 import React, { useState, useRef, useEffect } from "react";
 import { ChevronLeft, ChevronRight, FileText, Download, Film, Image as ImageIcon, Eye, Layers, Volume2, VolumeX } from "lucide-react";
 import { Post } from "../types";
@@ -179,7 +180,7 @@ export default function MultiMediaPostViewer({ post, onOpenModal }: MultiMediaPo
         >
           {/* Ambient Backdrop */}
           {currentItem.type === "video" ? (
-            <video
+            <ViewportVideo
               src={currentItem.url}
               muted
               playsInline
@@ -198,7 +199,7 @@ export default function MultiMediaPostViewer({ post, onOpenModal }: MultiMediaPo
           {/* Foreground Media */}
           {currentItem.type === "video" ? (
             <div className="relative z-10 w-full h-full min-h-0 min-w-0 flex items-center justify-center p-1">
-              <video
+              <ViewportVideo
                 src={currentItem.url}
                 autoPlay
                 muted
@@ -255,7 +256,7 @@ export default function MultiMediaPostViewer({ post, onOpenModal }: MultiMediaPo
               ) : item.type === "video" ? (
                 <>
                   {/* Video Ambient Backdrop */}
-                  <video
+                  <ViewportVideo
                     src={item.url}
                     muted
                     playsInline
@@ -263,7 +264,7 @@ export default function MultiMediaPostViewer({ post, onOpenModal }: MultiMediaPo
                   />
                   {/* Foreground Video */}
                   <div className="relative z-10 w-full h-full min-h-0 min-w-0 flex items-center justify-center p-1">
-                    <video
+                    <ViewportVideo
                       src={item.url}
                       autoPlay={idx === currentIndex}
                       muted
@@ -375,7 +376,7 @@ export default function MultiMediaPostViewer({ post, onOpenModal }: MultiMediaPo
             >
               {it.type === "video" ? (
                 <div className="w-full h-full bg-neutral-900 flex items-center justify-center relative">
-                  <video src={it.url} muted className="w-full h-full object-cover pointer-events-none" />
+                  <ViewportVideo src={it.url} muted className="w-full h-full object-cover pointer-events-none" />
                   <Film size={14} className="absolute text-white drop-shadow-md" />
                 </div>
               ) : it.type === "file" ? (
