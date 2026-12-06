@@ -1,3 +1,6 @@
+import multer from 'multer';
+import { randomUUID } from 'node:crypto';
+import { registerStagedUploads } from '../stagedUploads';
 import type { Express, RequestHandler } from "express";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -13,6 +16,7 @@ export function registerMinecraft(
   app: Express,
   authenticate: RequestHandler,
   service = new MinecraftService(),
+  readAuthenticate: RequestHandler = authenticate,
 ) {
   const base = "/api/admin/minecraft";
   let job: {
@@ -95,6 +99,49 @@ export function registerMinecraft(
           });
       }
     };
+  let publicCache: { at: number; data: any } | null = null;
+  let publicPending: Promise<any> | null = null;
+  app.get('/api/minecraft/status', readAuthenticate, wrap(async (_req,res) => {
+    if(!publicCache || Date.now()-publicCache.at>5000) {
+      if(!publicPending) publicPending=(async()=>{
+        const [status,props,icon]=await Promise.all([service.status(),service.props().catch(()=>null),service.serverIcon().catch(()=>null)]);
+        const data={name:'KapsMC',address:status.address,state:status.state,players:status.online,maxPlayers:status.maxPlayers,
+          description:(props?.motd||'KapsMC topluluk sunucusu').replace(/§[0-9a-fk-or]/gi,''),
+          whitelist:props?props['white-list']==='true':null,edition:'Java Edition',
+          icon:icon?'data:image/png;base64,'+icon.toString('base64'):null,time:status.time};
+        publicCache={at:Date.now(),data};return data;
+      })().finally(()=>{publicPending=null;});
+      await publicPending;
+    }
+    res.setHeader('Cache-Control','no-store');res.json(publicCache!.data);
+  }));
+  app.get(base+'/icon', wrap(async (_req,res)=>{const image=await service.serverIcon();res.json({dataUrl:image?'data:image/png;base64,'+image.toString('base64'):null});}));
+  const iconUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:512*1024,files:1,fieldSize:1024}}).single('file');
+  app.post(base+'/icon', (req,res,next)=>iconUpload(req,res,error=>error?res.status(400).json({error:'Görsel 512 KB altında bir PNG olmalı.'}):next()),wrap(async(req,res)=>{
+    if(!req.file)throw new McError('Görsel seçin.');
+    await service.audit(actor(req),'icon','Sunucu listesi görseli');
+    const result=await service.saveServerIcon(req.file.buffer);publicCache=null;res.json(result);
+  }));
+  const incoming=path.join(service.storage,'imports');
+  const worldUpload=multer({storage:multer.diskStorage({
+    destination:(_req,_file,cb)=>{void fs.mkdir(incoming,{recursive:true,mode:0o700}).then(()=>cb(null,incoming),error=>cb(error,incoming));},
+    filename:(_req,_file,cb)=>cb(null,randomUUID()+'.zip'),
+  }),limits:{fileSize:300*1024*1024,files:1,fieldSize:8192}}).single('file');
+  const receiveWorld=registerStagedUploads(app,incoming,async(req:any)=>({id:req.adminUser?.id??actor(req)}),base+'/staged-world');
+  app.post(base+'/worlds/import',wrap(async(req,res)=>{
+    await receiveWorld(req,res,req.adminUser?.id??actor(req),worldUpload,async error=>{
+      if(error)return res.status(400).json({error:'Dünya yüklenemedi. En fazla 300 MB ZIP seçin.'});
+      const archive=req.file?.path;
+      if(!archive)return res.status(400).json({error:'Dünya ZIP dosyası seçin.'});
+      try {
+        if(req.body.confirm!=='DÜNYAYI DEĞİŞTİR')throw new McError('Dünya değiştirme onayını yazın.');
+        const result=await queue(actor(req),'Dünya değişimi',async()=>{
+          try{return await service.importWorld(archive);}finally{await fs.rm(archive,{force:true});publicCache=null;}
+        });
+        res.status(202).json(result);
+      } catch(error:any) {await fs.rm(archive,{force:true});res.status(error instanceof McError?error.status:500).json({error:error instanceof McError?error.message:'Dünya yüklemesi başlatılamadı.'});}
+    });
+  }));
   const mutate = async (
     req: any,
     action: string,

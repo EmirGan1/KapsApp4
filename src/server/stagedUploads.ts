@@ -16,7 +16,7 @@ type Session = {
 
 const ttl = 20 * 60 * 1000;
 
-export function registerStagedUploads(app: Express, uploadsDir: string, authenticate: (req: Request) => Promise<{ id: unknown } | null>) {
+export function registerStagedUploads(app: Express, uploadsDir: string, authenticate: (req: Request) => Promise<{ id: unknown } | null>, base = "/api/upload/staged") {
   const stagingDir = path.join(path.dirname(uploadsDir), ".upload-staging");
   const sessions = new Map<string, Session>();
   const location = (id: string) => path.join(stagingDir, id);
@@ -53,7 +53,7 @@ export function registerStagedUploads(app: Express, uploadsDir: string, authenti
     return session?.owner === owner && session.expires > Date.now() ? session : undefined;
   };
 
-  app.post("/api/upload/staged", authorize, async (req, res) => {
+  app.post(base, authorize, async (req, res) => {
     const { size, filename, mimetype } = req.body ?? {};
     if (!Number.isSafeInteger(size) || size <= 0 || typeof filename !== "string" || !filename.trim() ||
         Buffer.byteLength(filename) > 255 || /[\x00-\x1f\x7f]/.test(filename) ||
@@ -79,7 +79,7 @@ export function registerStagedUploads(app: Express, uploadsDir: string, authenti
     }
   });
 
-  app.put("/api/upload/staged/:id", authorize, express.raw({ type: "application/octet-stream", limit: UPLOAD_CHUNK_BYTES, inflate: false }), async (req, res) => {
+  app.put(base + "/:id", authorize, express.raw({ type: "application/octet-stream", limit: UPLOAD_CHUNK_BYTES, inflate: false }), async (req, res) => {
     const id = String(req.params.id);
     const session = find(id, res.locals.stagedUploadOwner);
     if (!session) return res.status(404).json({ error: "Yükleme oturumu bulunamadı." });
@@ -103,7 +103,7 @@ export function registerStagedUploads(app: Express, uploadsDir: string, authenti
     }
   });
 
-  app.delete("/api/upload/staged/:id", authorize, async (req, res) => {
+  app.delete(base + "/:id", authorize, async (req, res) => {
     const id = String(req.params.id);
     const session = find(id, res.locals.stagedUploadOwner);
     if (!session) return res.status(204).end();
@@ -135,6 +135,7 @@ export function registerStagedUploads(app: Express, uploadsDir: string, authenti
     const filename = randomUUID() + (/^\.[a-z0-9]{1,12}$/.test(extension) ? extension : ".bin");
     const destination = path.join(uploadsDir, filename);
     try {
+      await fs.mkdir(uploadsDir, { recursive: true, mode: 0o700 });
       await fs.rename(location(id), destination);
     } catch {
       session.busy = false;

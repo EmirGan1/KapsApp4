@@ -1,3 +1,5 @@
+import { validateServerIcon } from './icon';
+import { prepareWorldArchive } from './worldArchive';
 import fs from "node:fs/promises";
 import path from "node:path";
 import { execFile } from "node:child_process";
@@ -480,6 +482,79 @@ export class MinecraftService {
       current: p["level-name"] || "world",
     };
   }
+
+  async serverIcon() {
+    try { const file = await this.safe('server-icon.png'); const stat = await fs.stat(file); if (stat.size > 512*1024) throw new McError('Görsel çok büyük.'); return await fs.readFile(file); }
+    catch (error: any) { if(error.code === 'ENOENT') return null; throw error; }
+  }
+  async saveServerIcon(data: Buffer) {
+    await validateServerIcon(data);
+    return this.exclusive('Sunucu görseli kaydediliyor', async () => {
+      await this.safe('server.properties');
+      const previous = await this.serverIcon();
+      if(previous) {await fs.mkdir(path.join(this.storage,'icons'),{recursive:true,mode:0o700});await fs.writeFile(path.join(this.storage,'icons',Date.now()+'-'+randomUUID()+'.png'),previous,{mode:0o600});}
+      const file=path.join(this.root,'server-icon.png'),temp=file+'.'+randomUUID()+'.tmp';
+      try { await fs.writeFile(temp,data,{flag:'wx',mode:0o644});await fs.rename(temp,file); }
+      finally {await fs.rm(temp,{force:true});}
+      return {message:'Sunucu görseli kaydedildi. Minecraft sunucu listesine uygulanması için sunucuyu yeniden başlatın.'};
+    });
+  }
+  async stopForWorldImport() {
+    const state=await this.system();
+    if(state.LoadState!=='loaded') throw new McError('Minecraft servisi kullanılamıyor.',503);
+    if(state.ActiveState==='active') {
+      await this.command('save-all flush').catch(()=>{});
+      await exec('systemctl',['--no-ask-password','--no-block','stop',this.unit],{timeout:10000});
+      const deadline=Date.now()+120000;
+      while(Date.now()<deadline){const s=await this.system();if(['inactive','failed'].includes(s.ActiveState))return;await new Promise(r=>setTimeout(r,500));}
+      throw new McError('Sunucu kapanmadı. Dünya dosyaları değiştirilmedi.',409);
+    }
+    await this.stopped();
+  }
+  async importWorld(archive: string) {
+    return this.exclusive('Dünya değiştiriliyor',async()=>{
+      const props=await this.props(),name=props['level-name']||'world';
+      if(!/^[a-zA-Z0-9][a-zA-Z0-9 _.-]{0,79}$/.test(name)||name.includes('..'))throw new McError('Aktif dünya adı tek bir güvenli klasör adı olmalı.');
+      const root=await fs.realpath(this.root),stage=path.join(root,'.panel-world-stage-'+randomUUID()),previous=path.join(root,'.panel-world-previous-'+randomUUID());
+      const rootStat=await fs.stat(root);
+      const active=await this.safe(name).catch((error:any)=>{if(error.code==='ENOENT')return null;throw error;});
+      const owner=active?await fs.stat(active):rootStat;
+      await fs.mkdir(stage,{mode:0o700});
+      try {
+        this.busy='Dünya ZIP dosyası doğrulanıyor';
+        const info=await prepareWorldArchive(archive,stage,owner.uid,owner.gid,owner.mode);
+        this.busy='Minecraft güvenli biçimde kapatılıyor';
+        await this.stopForWorldImport(); await this.stopped();
+        this.busy='Mevcut sunucunun tam yedeği alınıyor';
+        const backup=await this.makeBackup();
+        this.busy='Yeni dünya yerleştiriliyor';
+        await fs.mkdir(previous,{mode:0o700});
+        const moved:{from:string;to:string}[]=[],installed:{from:string;to:string}[]=[];
+        try {
+          await this.stopped();
+          for(const suffix of ['', '_nether','_the_end']) {
+            const folder=name+suffix;
+            const old=await this.safe(folder).catch((error:any)=>{if(error.code==='ENOENT')return null;throw error;});
+            if(old){const to=path.join(previous,folder);await fs.rename(old,to);moved.push({from:old,to});}
+          }
+          for(const [kind,suffix] of [['overworld',''],['nether','_nether'],['end','_the_end']]) {
+            if(!info.dimensions.includes(kind))continue;
+            const from=path.join(stage,kind),to=path.join(root,name+suffix);await fs.rename(from,to);installed.push({from,to});
+          }
+        } catch(error) {
+          // Keep recovery copies if rollback itself cannot complete; never delete originals.
+          for(const item of installed.reverse())await fs.rename(item.to,item.from);
+          for(const item of moved.reverse())await fs.rename(item.to,item.from);
+          throw error;
+        }
+        return {message:`Dünya değiştirildi. Güvenlik yedeği: ${backup.name}. Sunucu güvenli biçimde kapalı bırakıldı; uyumlu sürümü doğrulayıp Başlat'a basın.`,backup:backup.name,files:info.files};
+      } finally {
+        // Only extraction leftovers are disposable; the previous worlds and full backup are kept.
+        await fs.rm(stage,{recursive:true,force:true});
+      }
+    });
+  }
+
   async plugins() {
     let dir: string;
     try {
@@ -561,7 +636,7 @@ export class MinecraftService {
       throw new McError("Sunucu kök klasörü sembolik bağlantı olamaz.");
     const root = await fs.realpath(this.root);
     const free = await fs.statfs(this.storage);
-    const { stdout } = await exec("du", ["-sk", "--", root], {
+    const { stdout } = await exec("du", ["-sk", "--exclude=.panel-world-*", "--", root], {
       timeout: 30000,
     });
     const required = Number(stdout.split(/\s/)[0]) * 1024;
@@ -580,6 +655,7 @@ export class MinecraftService {
           "--exclude=./logs",
           "--exclude=./cache",
           "--exclude=./.git",
+          "--exclude=./.panel-world-*",
           ".",
         ],
         { timeout: 10 * 60 * 1000, maxBuffer: 1024 * 1024 },

@@ -1,3 +1,5 @@
+import { minecraftIcon } from "../utils/minecraftIcon";
+import { uploadFile } from "../utils/uploadFile";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
@@ -117,6 +119,11 @@ export default function MinecraftPanel() {
   const [logs, setLogs] = useState("");
   const [logFilter, setLogFilter] = useState("");
   const [follow, setFollow] = useState(true);
+  const [worldFile,setWorldFile]=useState<File|null>(null);
+  const [worldProgress,setWorldProgress]=useState<number|null>(null);
+  const [icon,setIcon]=useState<{file:File;preview:string}|null>(null);
+  const [savedIcon,setSavedIcon]=useState<string|null>(null);
+  useEffect(()=>{if(tab==='settings')void mcRequest('/icon').then(data=>setSavedIcon(data.dataUrl)).catch(()=>{});},[tab]);
   const [worldCommand, setWorldCommand] = useState("time set day");
   const [playerName, setPlayerName] = useState("");
   const [playerAction, setPlayerAction] = useState("whitelistAdd");
@@ -935,6 +942,12 @@ export default function MinecraftPanel() {
                 <Save size={16} /> Kaydet
               </button>
             </div>
+            <div className="mc-card" style={{marginBottom:16}}>
+              <h4>Minecraft sunucu listesi görseli</h4><p className="mc-muted">Görsel ortadan kare kırpılarak 64×64 PNG hazırlanır. Minecraft listesinde görünmesi için kaydettikten sonra sunucuyu yeniden başlat.</p>
+              {(icon?.preview||savedIcon)&&<img src={icon?.preview||savedIcon!} width={64} height={64} alt="Sunucu listesi görsel önizlemesi" style={{borderRadius:12,margin:'12px 0',imageRendering:'pixelated'}}/>}
+              <label className="mc-muted">Görsel seç<input style={{maxWidth:"100%",display:"block",margin:"10px 0"}} type="file" aria-label="Sunucu görseli seç" accept="image/*" disabled={working} onChange={e=>{const file=e.target.files?.[0];if(file)void minecraftIcon(file).then(setIcon).catch(error=>setPanelError(error.message));e.target.value='';}}/></label>
+              <button type="button" className="mc-button mc-primary" disabled={!icon||working} onClick={()=>void action(async()=>{const form=new FormData();form.append('file',icon!.file);const response=await fetch(getApiUrl(api+'/icon'),{method:'POST',headers:getAuthHeaders(),body:form});const result=await response.json();if(!response.ok)throw new Error(result.error);setSavedIcon(icon!.preview);setIcon(null);return result;})}>Görseli kaydet</button>
+            </div>
             {stoppedTip}
             <div className="mc-settings-grid">
               {Object.entries(data.schema).map(([key, rule]: [string, any]) => (
@@ -1122,6 +1135,15 @@ export default function MinecraftPanel() {
                 </p>
               </div>
             </div>
+            <div className="mc-card" style={{marginBottom:16}}>
+              <h4>Dünyayı ZIP dosyasıyla değiştir</h4>
+              <p className="mc-muted">Sunucuyla uyumlu Java Edition dünyası seç. ZIP kökünde veya tek dünya klasöründe level.dat bulunmalı. En fazla 300 MB. Sunucu durdurulur, tam güvenlik yedeği alınır ve yeni dünya yerleştirilir. İşlem sonunda sunucu kapalı kalır.</p>
+              <p className="mc-muted">Oyuncuların bağlantısı kesilir. Yeni ZIP’te olmayan Nether/End eski dünyadan taşınmaz; yeni dünyaya göre oluşturulur. Bedrock dünyaları doğrudan desteklenmez.</p>
+              <input style={{maxWidth:"100%"}} type="file" aria-label="Dünya ZIP dosyası" accept=".zip,application/zip" disabled={working} onChange={e=>{setWorldFile(e.target.files?.[0]||null);e.target.value='';}}/>
+              {worldFile&&<p className="mc-muted">{worldFile.name} · {(worldFile.size/1024/1024).toFixed(1)} MB</p>}
+              <button type="button" className="mc-button mc-primary" disabled={!worldFile||working} onClick={()=>ask('Dünyayı değiştir','Sunucu durdurulacak, mevcut dünyalar yedeklenecek ve seçtiğin dünya uygulanacak. Oyuncuların bağlantısı kesilecek. Sonrasında Başlat düğmesini kullanmalısın.',async()=>{if(!worldFile)return;const form=new FormData();form.append('file',worldFile);form.append('confirm','DÜNYAYI DEĞİŞTİR');await action(async()=>{setWorldProgress(0);try{return await uploadFile(api+'/worlds/import',form,getAuthHeaders(),setWorldProgress,api+'/staged-world');}finally{setWorldProgress(null);setWorldFile(null);}},true);},true,'DÜNYAYI DEĞİŞTİR')}>Yedekle ve dünyayı değiştir</button>
+              {worldProgress!==null&&<p role="status">Dünya ZIP yükleniyor: %{worldProgress}</p>}
+            </div>
             <div className="mc-plugin-grid">
               {data.worlds.map((world: any) => (
                 <div className="mc-card" key={world.name}>
@@ -1225,9 +1247,9 @@ export default function MinecraftPanel() {
             )}
             <div className="mc-info">
               <Shield size={16} />
-              Dünya değişikliği ve sıfırlama öncesi tam yedek al. Yeni dünya
-              yükleme işlemini sunucu kapalıyken VDS üzerinden yap; level-name
-              ayarını yüklü dünya ile eşleştir.
+              Dünya ZIP aktarımı önce tam güvenlik yedeği oluşturur. Aktarım
+              sonunda sunucu kapalı kalır; Başlat düğmesiyle açabilirsin.
+              Sunucuyla aynı veya uyumlu Minecraft sürümünde bir dünya kullan.
             </div>
           </>
         )}
