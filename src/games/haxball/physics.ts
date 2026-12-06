@@ -16,7 +16,7 @@ import {
 } from "./types";
 
 export const FIXED_DT = 1 / 60;
-const GOAL_CELEBRATION_SEC = 4.6;
+const GOAL_CELEBRATION_SEC = 4.9; // 850ms announcement + 750ms readable wipe + 3s replay + network margin
 const PAUSE_RESUME_COUNTDOWN_SEC = 3.0;
 const EMPTY_INPUT: HaxInputState = { up: false, down: false, left: false, right: false, kick: false };
 
@@ -75,6 +75,7 @@ export class HaxBallSimulation {
     this.ball.radius = this.stadium.ballRadius;
     for (const p of this.players.values()) {
       p.radius = this.stadium.playerRadius;
+      if (p.isBot) p.botRole = next.botRoles?.[p.id] || "general";
     }
     if (stadiumChanged && this.phase !== "lobby") {
       this.resetPositionsForKickoff(this.kickoffTeam);
@@ -98,6 +99,7 @@ export class HaxBallSimulation {
       avatar: (player.avatar || "").slice(0, 2),
       team: player.team,
       isBot: Boolean(player.isBot),
+      botRole: player.isBot ? this.settings.botRoles?.[player.id] || "general" : undefined,
       isHost: Boolean(player.isHost),
       isAdmin: Boolean(player.isAdmin),
       x: 0,
@@ -160,18 +162,14 @@ export class HaxBallSimulation {
   }
 
   public syncBots(): void {
-    // Remove existing bots first, then rebuild balanced bot roster based on settings.botCount
-    for (const [id, p] of Array.from(this.players.entries())) {
-      if (p.isBot) {
-        this.players.delete(id);
-        this.inputs.delete(id);
-      }
-    }
+    // Preserve stable bot identities, positions and statistics when editing the roster.
     const targetBots = Math.max(0, Math.min(6, this.settings.botCount));
-    if (targetBots <= 0) return;
+    const wanted = new Set(Array.from({ length: targetBots }, (_, i) => `bot_${i + 1}`));
+    for (const [id, p] of this.players) if (p.isBot && !wanted.has(id)) this.removePlayer(id);
 
     const botNames = ["KapsBot", "PeleBot", "Maestro", "Duvar", "Sniper", "Kaptan"];
     for (let i = 0; i < targetBots; i++) {
+      if (this.players.has(`bot_${i + 1}`)) continue;
       let redCount = 0;
       let blueCount = 0;
       for (const p of this.players.values()) {
@@ -277,8 +275,8 @@ export class HaxBallSimulation {
     const baseX = side * Math.min(this.stadium.fieldWidth * 0.45, Math.max(125, this.stadium.centerCircleRadius + 48));
     const spreadY = Math.min(this.stadium.fieldHeight * 0.65, 58 * (count - 1));
     const y = count === 1 ? 0 : -spreadY / 2 + (spreadY / (count - 1)) * idx;
-    p.x = baseX;
-    p.y = y;
+    p.x = p.isBot && p.botRole === 'keeper' ? side * (this.stadium.fieldWidth - (this.stadium.behindGoalPlayable ? 60 : 26)) : baseX;
+    p.y = p.isBot && p.botRole === 'keeper' ? 0 : y;
     p.vx = 0;
     p.vy = 0;
   }
@@ -303,6 +301,13 @@ export class HaxBallSimulation {
       list.forEach((p, i) => {
         p.x = baseX - side * (i % 2 === 1 && count > 2 ? 42 : 0);
         p.y = startY + i * step;
+        if (p.isBot && p.botRole === 'keeper') {
+          const keepers = list.filter(pl => pl.isBot && pl.botRole === 'keeper');
+          p.x = side * (this.stadium.fieldWidth - (this.stadium.behindGoalPlayable ? 60 : 26));
+          p.y = (keepers.indexOf(p) - (keepers.length - 1) / 2) * Math.min(p.radius * 2 + 2, this.stadium.goalHalfHeight / Math.max(1, keepers.length));
+        } else if (p.isBot && p.botRole === 'defender') {
+          p.x = side * this.stadium.fieldWidth * .65;
+        }
         p.vx = 0;
         p.vy = 0;
         p.kickHeld = false;
@@ -468,6 +473,7 @@ export class HaxBallSimulation {
           this.settings.botDifficulty,
           this.tick,
           blockedByKickoff,
+          p.team === "red" ? blueTeam : redTeam,
         );
         if (!inp.kick) p.kickConsumed = false;
       } else {
@@ -818,6 +824,7 @@ export class HaxBallSimulation {
         avatar: p.avatar,
         team: p.team,
         isBot: p.isBot,
+        botRole: p.botRole,
         isHost: p.isHost,
         isAdmin: p.isAdmin,
         x: Number(p.x.toFixed(2)),

@@ -496,6 +496,11 @@ export function sanitizeSettings(
     ballBounciness: Number(clampNum(patch.ballBounciness, 0.3, 0.95, current.ballBounciness).toFixed(2)),
     botCount: Math.round(clampNum(patch.botCount, 0, 6, current.botCount)),
     botDifficulty,
+    botRoles: Object.fromEntries(Array.from({ length: 6 }, (_, i) => {
+      const id = `bot_${i + 1}`;
+      const value = patch.botRoles && typeof patch.botRoles === 'object' ? patch.botRoles[id] : undefined;
+      return [id, value === 'general' || value === 'keeper' || value === 'defender' || value === 'attacker' ? value : current.botRoles?.[id] || 'general'];
+    })),
     redKit: sanitizeKit(patch.redKit, current.redKit),
     blueKit: sanitizeKit(patch.blueKit, current.blueKit),
   };

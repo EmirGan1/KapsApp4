@@ -84,3 +84,23 @@ test('each goal emits exactly one short replay within the celebration window', (
     for (let i = 1; i < 80; i++) { snapshot.tick++; snapshot.elapsedSec += .05; recorder.record(snapshot, goal * 5000 + i * 50); }
   }
 });
+
+test('all goals remain available after a long match, playlist includes each goal and restart clears archive', async () => {
+  const { allGoalsReplay } = await import('../src/games/haxball/replay');
+  const recorder = new HaxballReplay(), s = make();
+  for (let i = 0; i < 1000; i++) {
+    s.tick = i; s.elapsedSec = i / 20; s.phase = 'playing'; s.ball.x = i;
+    s.scoreRed = i >= 600 ? 2 : i >= 100 ? 1 : 0;
+    if (i === 100 || i === 600) s.phase = 'goal_scored';
+    recorder.record(s, i * 50);
+  }
+  const goals = recorder.getGoals(); assert.equal(goals.length, 2);
+  const all = allGoalsReplay(goals)!; assert.equal(all.duration, 6000);
+  assert.ok(replaySnapshot(all, 0)!.ball.x < 100);
+  assert.ok(replaySnapshot(all, 3000)!.ball.x > 500);
+  assert.equal(replaySnapshot(all, 6000), null);
+  goals.pop(); assert.equal(recorder.getGoals().length, 2);
+  s.tick++; s.phase = 'match_over'; recorder.record(s, 50000);
+  s.tick = 0; s.elapsedSec = 0; s.phase = 'kickoff'; recorder.record(s, 51000);
+  assert.equal(recorder.getGoals().length, 0); assert.equal(allGoalsReplay([]), null);
+});

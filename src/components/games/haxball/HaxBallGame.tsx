@@ -21,7 +21,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import HaxballMatchReport from "./HaxballMatchReport";
-import { HaxballReplay, replaySnapshot, type ReplayClip } from "../../../games/haxball/replay";
+import { HaxballReplay, replaySnapshot, allGoalsReplay, type ReplayClip } from "../../../games/haxball/replay";
 import { joystickState } from "../../../games/haxball/joystick";
 import { HaxBallAudio } from "../../../games/haxball/audio";
 import { FIXED_DT, HaxBallSimulation } from "../../../games/haxball/physics";
@@ -109,6 +109,7 @@ export default function HaxBallGame({
   const [replayStage, setReplayStage] = useState<'goal' | 'wipe' | 'play'>('play');
   const [replay, setReplay] = useState<ReplayClip | null>(null);
   const lastGoalPlayback = useRef(-Infinity);
+  const [goalReplays, setGoalReplays] = useState<ReplayClip[]>([]);
   const [lastReplay, setLastReplay] = useState<ReplayClip | null>(null);
   useEffect(() => {
     if (mode === 'hub' || hudSnapshot?.phase !== 'match_over') setLastReplay(null);
@@ -116,7 +117,7 @@ export default function HaxBallGame({
   }, [mode, hudSnapshot?.phase]);
   const stopReplay = useCallback(() => { replayRef.current = null; setReplay(null); setReplayStage('play'); }, []);
   useEffect(() => {
-    if (mode === 'hub') { recorderRef.current.reset(); stopReplay(); }
+    if (mode === 'hub') { recorderRef.current.reset(); setGoalReplays([]); stopReplay(); }
   }, [mode, stopReplay]);
 
   const display = useMemo(() => createHaxballDisplay(), []);
@@ -811,7 +812,8 @@ export default function HaxBallGame({
     const loop = (now: number) => {
       const rawDt = (now - lastTime) / 1000;
       lastTime = now;
-      const dt = Math.min(0.05, Math.max(0.001, rawDt));
+      // Catch up at up to 100ms/frame: 10–20 FPS phones keep the same 60Hz physics speed.
+      const dt = Math.min(0.1, Math.max(0.001, rawDt));
 
       const input = replayRef.current ? { up: false, down: false, left: false, right: false, kick: false } : readCombinedInput();
 
@@ -820,7 +822,7 @@ export default function HaxBallGame({
         accumulator += dt;
         let steps = 0;
         const events: HaxSimEvent[] = [];
-        while (accumulator >= FIXED_DT && steps < 4) {
+        while (accumulator >= FIXED_DT && steps < 8) {
           const evs = soloSimRef.current.step();
           if (evs.length) events.push(...evs);
           accumulator -= FIXED_DT;
@@ -881,11 +883,12 @@ export default function HaxBallGame({
         if (replayRef.current && live.phase !== 'match_over' && live.phase !== 'goal_scored') stopReplay();
         const clip = recorderRef.current.record(live, now);
         const goalClip = recorderRef.current.takeGoalReplay();
-        if (clip) setLastReplay(clip);
+        if (clip) { setLastReplay(clip); setGoalReplays(recorderRef.current.getGoals()); }
+        if (goalClip) setGoalReplays(recorderRef.current.getGoals());
         const autoplay = goalClip || (now - lastGoalPlayback.current > 6000 ? clip : null);
         if (autoplay && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
           if (goalClip) lastGoalPlayback.current = now;
-          const introMs = goalClip ? 1200 : 350;
+          const introMs = goalClip ? 1600 : 750;
           const stage = goalClip ? 'goal' : 'wipe';
           setReplayStage(stage);
           replayRef.current = { clip: autoplay, startedAt: now, renderer: new HaxBallRenderer(), introMs, stage };
@@ -900,7 +903,7 @@ export default function HaxBallGame({
       const elapsed = playback ? now - playback.startedAt : 0;
       const introMs = playback?.introMs || 0;
       if (playback) {
-        const stage = elapsed >= introMs ? 'play' : introMs > 350 && elapsed < 850 ? 'goal' : 'wipe';
+        const stage = elapsed >= introMs ? 'play' : introMs > 750 && elapsed < 850 ? 'goal' : 'wipe';
         if (playback.stage !== stage) { playback.stage = stage; setReplayStage(stage); }
       }
       const replayFrame = playback && elapsed >= introMs ? replaySnapshot(playback.clip, elapsed - introMs) : null;
@@ -1238,7 +1241,7 @@ export default function HaxBallGame({
         </div>
       )}
 
-      {replay && replayStage === 'wipe' && <div data-testid="haxball-replay-transition" className="fixed inset-0 z-50 pointer-events-none overflow-hidden"><div className="h-full w-full flex items-center justify-center bg-gradient-to-r from-slate-950 via-emerald-900 to-slate-950" style={{ animation: 'hax-replay-wipe 350ms ease-in-out both' }}><span className="text-4xl sm:text-6xl font-black tracking-[.18em] text-white">TEKRAR</span></div><style>{`@keyframes hax-replay-wipe { 0% {transform:translateX(-105%) skewX(-8deg)} 45%,55% {transform:translateX(0) skewX(-8deg)} 100% {transform:translateX(105%) skewX(-8deg)} }`}</style></div>}
+      {replay && replayStage === 'wipe' && <div data-testid="haxball-replay-transition" className="fixed inset-0 z-50 pointer-events-none overflow-hidden"><div className="h-full w-full flex items-center justify-center bg-gradient-to-r from-slate-950 via-emerald-900 to-slate-950" style={{ animation: 'hax-replay-wipe 750ms ease-in-out both' }}><span className="text-4xl sm:text-6xl font-black tracking-[.18em] text-white">TEKRAR</span></div><style>{`@keyframes hax-replay-wipe { 0% {transform:translateX(-105%) skewX(0deg)} 22%,78% {transform:translateX(0) skewX(0deg)} 100% {transform:translateX(105%) skewX(0deg)} }`}</style></div>}
       {replay && replayStage === 'play' && <div data-testid="haxball-instant-replay" className="fixed inset-0 z-40 pointer-events-none flex flex-col justify-between p-4 sm:p-6" aria-label="Kısa pozisyon tekrarı">
         <div className="flex justify-between items-start gap-3">
           <div className="rounded-lg border-2 border-emerald-300 bg-slate-950/95 px-4 py-3 text-white shadow-xl" role="status">
@@ -1305,6 +1308,19 @@ export default function HaxBallGame({
                 <RotateCcw size={16} /> Son tekrarı izle
               </button>
               <p className="text-[11px] text-slate-300">{lastReplay ? `${lastReplay.label} · ${Math.ceil(lastReplay.duration / 1000)} saniye. Tekrarı kaçırdıysan buradan yeniden izle.` : 'Bu maç için yeterli tekrar kaydı yok. Maçı bu ekranda açık tutarak oyna; kayıt sonraki maçta oluşur.'}</p>
+            </div>
+
+            <div className="rounded-xl border border-sky-400/30 bg-sky-400/5 p-3 space-y-2" aria-label="Maçın gol tekrarları">
+              <button type="button" disabled={!goalReplays.length} onClick={() => {
+                const clip = allGoalsReplay(goalReplays); if (!clip) return;
+                replayRef.current = { clip, startedAt: performance.now(), renderer: new HaxBallRenderer() };
+                setReplayStage('play'); setShowRoomMenuOverlay(false); setReplay(clip);
+              }} className="min-h-11 rounded-lg bg-sky-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">Tüm golleri izle ({goalReplays.length})</button>
+              <p className="text-xs text-slate-300">Bu ekranda takip ettiğin goller · Her gol 3 saniye. İstersen aşağıdan tek tek izle.</p>
+              <div className="flex flex-wrap gap-2">{goalReplays.map((clip, i) => <button key={i} type="button" onClick={() => {
+                replayRef.current = { clip, startedAt: performance.now(), renderer: new HaxBallRenderer() };
+                setReplayStage('play'); setShowRoomMenuOverlay(false); setReplay(clip);
+              }} className="min-h-10 rounded-lg border border-sky-300/30 bg-slate-900 px-3 py-2 text-xs text-white">{i + 1}. gol · {clip.label}</button>)}</div>
             </div>
 
             <HaxballMatchReport snapshot={hudSnapshot} />
@@ -1488,6 +1504,9 @@ export default function HaxBallGame({
 
                             {isHostOrAdmin && (
                               <div className="flex items-center gap-1 shrink-0">
+                                {p.isBot && <select aria-label={`${p.username} pozisyonu`} value={activeSettings.botRoles?.[p.id] || 'general'} onChange={e => updateActiveRoomSettings({ botRoles: { ...activeSettings.botRoles, [p.id]: e.target.value as 'general' | 'keeper' | 'defender' | 'attacker' } })} className="min-h-9 max-w-24 rounded border border-slate-600 bg-slate-900 px-1 text-xs text-white">
+                                  <option value="general">Genel</option><option value="keeper">Kaleci</option><option value="defender">Defans</option><option value="attacker">Atak</option>
+                                </select>}
                                 {col.id !== "red" && (
                                   <button
                                     type="button"

@@ -189,9 +189,20 @@ export default function HaxBallCustomizePanel({
               className="w-full accent-emerald-500 cursor-pointer"
             />
             <p className="text-[11px] text-slate-400">
-              Botlar takımları otomatik dengeler; 2+ kişilik takımlarda kaleci + forvet rolü alır.
+              Botlar takımları otomatik dengeler. Her botun pozisyonunu seç; Genel rolü kalecilik yapmaz.
             </p>
           </div>
+
+          {settings.botCount > 0 && <div className="space-y-2" aria-label="Bot pozisyonları">
+            {Array.from({ length: settings.botCount }, (_, i) => {
+              const id = `bot_${i + 1}`;
+              return <label key={id} className="flex items-center justify-between gap-3 text-xs text-slate-300">Bot {i + 1}
+                <select aria-label={`Bot ${i + 1} pozisyonu`} disabled={disabled} value={settings.botRoles?.[id] || 'general'} onChange={e => onChange({ botRoles: { ...settings.botRoles, [id]: e.target.value as 'general' | 'keeper' | 'defender' | 'attacker' } })} className="min-h-10 rounded-lg border border-slate-600 bg-slate-900 px-3 text-white disabled:opacity-50">
+                  <option value="general">Genel</option><option value="keeper">Kaleci</option><option value="defender">Defans</option><option value="attacker">Atak</option>
+                </select>
+              </label>;
+            })}
+          </div>}
 
           <div className="space-y-2">
             <span className="block text-xs font-semibold text-slate-300">Bot Zorluğu</span>

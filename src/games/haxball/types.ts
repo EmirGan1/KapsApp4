@@ -21,6 +21,8 @@ export type BallStyleId = "classic" | "golden" | "futsal" | "ice_puck" | "fire";
 
 export type PhysicsPresetId = "classic" | "fast" | "low_gravity" | "power_shot";
 
+export type BotRole = "general" | "keeper" | "defender" | "attacker";
+
 export type BotDifficulty = "easy" | "normal" | "pro";
 
 export type MatchPhase = "lobby" | "kickoff" | "playing" | "goal_scored" | "match_over";
@@ -45,6 +47,7 @@ export interface HaxMatchSettings {
   ballBounciness: number; // 0.3..0.95
   botCount: number; // 0..6
   botDifficulty: BotDifficulty;
+  botRoles?: Record<string, BotRole>; // stable bot_1..bot_6 assignments
   redKit: TeamKit;
   blueKit: TeamKit;
 }
@@ -114,6 +117,7 @@ export interface HaxPlayerEntity {
   avatar: string; // 1-2 char jersey badge or emoji
   team: TeamId;
   isBot: boolean;
+  botRole?: BotRole;
   isHost: boolean;
   isAdmin: boolean;
   x: number;
@@ -190,6 +194,7 @@ export interface HaxMatchSnapshot {
     avatar: string;
     team: TeamId;
     isBot: boolean;
+    botRole?: BotRole;
     isHost: boolean;
     isAdmin: boolean;
     x: number;
