@@ -10,11 +10,13 @@ import {
   extractTextFromUploadedFile,
   parsePersonalNotesDeterministic,
   computeCefrSummary,
+  estimatePersonalCefr,
   sanitizeUntrustedText,
 } from "../src/server/german/personalParser";
 import {
   GoogleDocsAccessError,
   parseGoogleDocId,
+  extractTextFromGoogleDocJson,
   setPersonalGoogleFetcherForTests,
 } from "../src/server/german/personalGoogleSync";
 import {
@@ -761,4 +763,41 @@ test("Personal 6: All 10 exercise modes generate valid questions, near-duplicate
     setGermanAITransportForTests(null);
     await env.close();
   }
+});
+
+
+test("Structured personal notes exclude headings and separate translations", () => {
+  const parsed = parsePersonalNotesDeterministic([
+    "# KAPS GERMAN – Persönliche Lernnotizen",
+    "Seviye: A1–B1",
+    "# 1. WORTSCHATZ – KELİME BİLGİSİ",
+    "1.10. Adverbien – Zarflar",
+    "jetzt : şimdi | now",
+    "der Schuh (Pl.: die Schuhe) : ayakkabı | shoe",
+    "# 2. REDEMITTEL – KONUŞMA KALIPLARI",
+    "Ich habe keine Ahnung. : Hiçbir fikrim yok. | I have no idea.",
+    "# 3. GRAMMATIK – GRAMER NOTLARI",
+    "Regel: Seit edatı Dativ gerektirir.",
+    "# 6. FEHLERKORREKTUR – HATA DÜZELTME ALIŞTIRMALARI",
+    "Falsch: Ich habe ein Bruder.",
+    "# 8. ZUSATZWORTSCHATZ – ALIŞTIRMALARDAN EK KELİMELER",
+    "jetzt : şimdi | now",
+    "sofort : hemen | immediately",
+  ].join("\n"));
+  assert.equal(parsed.items.length, 4);
+  const shoe = parsed.items.find(i => i.de === "der Schuh");
+  assert.equal(shoe?.tr, "ayakkabı");
+  assert.equal(shoe?.plural, "die Schuhe");
+  assert.equal(shoe?.notes, "English: shoe");
+  assert.equal(parsed.items.find(i => i.de === "jetzt")?.tr, "şimdi");
+  assert.notEqual(estimatePersonalCefr({de: "Ich bin heute zu Hause."}).level, "B2");
+});
+
+test("Google Docs heading styles survive extraction", () => {
+  const extracted = extractTextFromGoogleDocJson({body:{content:[
+    {paragraph:{paragraphStyle:{namedStyleType:"HEADING_2"},elements:[{textRun:{content:"Adverbien – Zarflar\n"}}]}},
+    {paragraph:{elements:[{textRun:{content:"jetzt : şimdi\n"}}]}},
+  ]}});
+  assert.equal(extracted.text, "# Adverbien – Zarflar\njetzt : şimdi");
+  assert.equal(parsePersonalNotesDeterministic(extracted.text).items.length, 1);
 });

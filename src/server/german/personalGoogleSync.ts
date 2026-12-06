@@ -314,7 +314,10 @@ export function extractTextFromGoogleDocJson(doc: any): { title: string; revisio
           .map((e: any) => e.textRun?.content ?? "")
           .join("")
           .trim();
-        if (txt) lines.push(txt);
+        if (txt) {
+          const style = String(block.paragraph.paragraphStyle?.namedStyleType ?? "");
+          lines.push(/^(?:HEADING_[1-6]|TITLE|SUBTITLE)$/.test(style) ? `# ${txt}` : txt);
+        }
       } else if (block.table) {
         for (const row of block.table.tableRows ?? []) {
           const cells = (row.tableCells ?? [])
@@ -343,7 +346,7 @@ export function extractTextFromGoogleDocJson(doc: any): { title: string; revisio
   function walkTabs(tabs: any[]) {
     for (const tab of tabs ?? []) {
       const tabTitle = String(tab.tabProperties?.title ?? "").trim();
-      if (tabTitle) lines.push(tabTitle);
+      if (tabTitle) lines.push(`# ${tabTitle}`);
       walkContent(tab.documentTab?.body?.content);
       walkTabs(tab.childTabs);
     }
@@ -612,8 +615,7 @@ export async function syncPersonalGoogleDocSource(
 
       const isUnchanged =
         !input.force &&
-        ((doc.revisionId && prevRev && doc.revisionId === prevRev) ||
-          (contentHash && prevHash && contentHash === prevHash));
+        (contentHash && prevHash && contentHash === prevHash);
 
       if (isUnchanged) {
         const countRes = await db.execute({
