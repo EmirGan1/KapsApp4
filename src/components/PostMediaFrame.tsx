@@ -1,3 +1,4 @@
+import ViewportVideo from "./ViewportVideo";
 import React, { useState } from "react";
 import { Maximize2, Film, AlertCircle } from "lucide-react";
 
@@ -43,7 +44,7 @@ export default function PostMediaFrame({
     >
       {/* 1. Modern Blur Backdrop: Creates an aesthetic ambient glow that fills pillarbox/letterbox gaps without stretching */}
       {isVideo ? (
-        <video
+        <ViewportVideo
           src={src}
           muted
           playsInline
@@ -65,7 +66,7 @@ export default function PostMediaFrame({
       {/* 2. Main Foreground Media: NEVER cropped (object-contain), strictly fits within the frame with exact aspect ratio */}
       {isVideo ? (
         <div className="relative z-10 w-full h-full min-h-0 min-w-0 flex items-center justify-center p-1">
-          <video
+          <ViewportVideo
             src={src}
             autoPlay
             muted

@@ -1,3 +1,4 @@
+import ViewportVideo from "./ViewportVideo";
 import { useDeletionArray, deleteContent, recordDeletion, liveRows, wasDeleted } from "../utils/contentDeletion";
 import UserProfileLink, { MentionText } from "./UserProfileLink";
 import { MentionInput, MentionHighlight } from "./Mentions";
@@ -1313,7 +1314,7 @@ export default function Chats({
                         )}
                         {msg.type === 'video' && (
                           <div className="relative group overflow-hidden rounded-xl max-w-xs md:max-w-sm bg-black" onClick={() => openMediaModal(msg)}>
-                            <video src={msg.content} autoPlay muted loop playsInline className="w-full rounded-xl pointer-events-none" />
+                            <ViewportVideo src={msg.content} autoPlay muted loop playsInline className="w-full rounded-xl pointer-events-none" />
                             <div 
                               className="absolute top-2 right-2 bg-black/70 hover:bg-black text-white p-1.5 rounded-full opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity z-10 flex items-center gap-1 cursor-pointer"
                               title="Büyüt ve Bilgileri Gör"

@@ -1,3 +1,5 @@
+import { MediaStorage, persistUploadedFile } from './src/server/mediaStorage';
+import { createMediaStream, isMediaPath } from './src/server/mediaStream';
 import { registerMinecraft } from "./src/server/minecraft/controller";
 import { MessageRamCache } from "./src/server/messageRamCache";
 import { createContentDeletion } from "./src/server/contentDeletion";
@@ -170,15 +172,17 @@ const deleteUploadedFile = async (filenameOrUrl: string) => {
     }
 
     await client.execute({
-      sql: "DELETE FROM uploaded_files WHERE filename = ? OR filename = ? OR url LIKE ?",
-      args: [filename, cleanUrl, `%${filename}%`]
+      sql: "DELETE FROM uploaded_files WHERE filename = ? OR filename = ?",
+      args: [filename, cleanUrl]
     }).catch(() => {});
+    await mediaStorage.delete(filename).catch(error => console.error('Media backup deletion error:', error));
   } catch (err) {
     console.error("Error deleting file:", err);
   }
 };
 
 const { client, config: dbConfig } = createAppDatabaseClient();
+const mediaStorage = new MediaStorage(dbConfig, uploadsDir);
 console.log(`[DB] Using ${formatDatabaseTargetForLog(dbConfig)}`);
 
 const devicePush = createDevicePush(client);
@@ -1010,6 +1014,7 @@ async function startServer() {
 
   // Global Conditional Headers Sanitizer: Strips If-Match / If-None-Match headers on API/Upload requests to guarantee no 412 Precondition Failed
   app.use((req, res, next) => {
+    if (isMediaPath(req.path) && (req.method === 'GET' || req.method === 'HEAD')) return next();
     delete req.headers["if-match"];
     delete req.headers["if-none-match"];
     delete req.headers["if-modified-since"];
@@ -1029,7 +1034,7 @@ async function startServer() {
     level: 6,
     threshold: 1024,
     filter: (req, res) => {
-      if (req.headers["x-no-compression"] || req.path.startsWith("/api/upload")) {
+      if (req.headers["x-no-compression"] || req.path.startsWith("/api/upload") || isMediaPath(req.path)) {
         return false;
       }
       return compression.filter(req, res);
@@ -1285,85 +1290,7 @@ async function startServer() {
     return mimeMap[ext] || fallbackMime || 'application/octet-stream';
   };
 
-  // Video & Media Stream Handler with HTTP 206 (Partial Content / Accept-Ranges) Support
-  const handleMediaStream = async (req: express.Request, res: express.Response) => {
-    const filename = path.basename(req.params.filename);
-    const filePath = path.join(uploadsDir, filename);
-
-    // If file is not yet on disk, attempt restoration from Turso cloud database
-    if (!fs.existsSync(filePath)) {
-      try {
-        const fileRes = await client.execute({
-          sql: "SELECT original_name, mimetype, data FROM uploaded_files WHERE filename = ?",
-          args: [filename]
-        });
-        if (fileRes.rows.length > 0) {
-          const row = fileRes.rows[0];
-          const buffer = Buffer.from(row.data as string, "base64");
-          try {
-            fs.writeFileSync(filePath, buffer);
-          } catch (e) {
-            console.error("Cache write error:", e);
-            if (row.mimetype) res.setHeader("Content-Type", row.mimetype as string);
-            return res.send(buffer);
-          }
-        } else {
-          return res.status(404).send("File not found");
-        }
-      } catch (err) {
-        console.error("Error restoring file from cloud DB:", err);
-        return res.status(500).send("Internal Server Error");
-      }
-    }
-
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).send("File not found");
-    }
-
-    try {
-      const stat = fs.statSync(filePath);
-      const fileSize = stat.size;
-      const contentType = getMediaType(filename);
-      const range = req.headers.range;
-
-      res.setHeader("Cache-Control", "public, max-age=604800, etag");
-
-      if (range) {
-        // HTTP 206 Partial Content (Range Request for smooth video playback & seeking)
-        const parts = range.replace(/bytes=/, "").split("-");
-        const start = parseInt(parts[0], 10);
-        const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-
-        if (isNaN(start) || start >= fileSize || end >= fileSize || start > end) {
-          res.status(416).set("Content-Range", `bytes */${fileSize}`).end();
-          return;
-        }
-
-        const chunksize = (end - start) + 1;
-        const fileStream = fs.createReadStream(filePath, { start, end });
-
-        res.writeHead(206, {
-          "Content-Range": `bytes ${start}-${end}/${fileSize}`,
-          "Accept-Ranges": "bytes",
-          "Content-Length": chunksize,
-          "Content-Type": contentType,
-        });
-
-        fileStream.pipe(res);
-      } else {
-        // Full content stream with Accept-Ranges declared
-        res.writeHead(200, {
-          "Accept-Ranges": "bytes",
-          "Content-Length": fileSize,
-          "Content-Type": contentType,
-        });
-        fs.createReadStream(filePath).pipe(res);
-      }
-    } catch (err) {
-      console.error("Error streaming media file:", err);
-      return res.status(500).send("Error streaming file");
-    }
-  };
+  const handleMediaStream = createMediaStream(uploadsDir, filename => mediaStorage.restore(filename), getMediaType);
 
   // Health & Ping Endpoints
   app.get(["/api/health", "/api/ping"], (req, res) => {
@@ -1888,18 +1815,8 @@ async function startServer() {
 
         console.log(`[Server Upload Debug] Dosya yüklendi: ${originalName}, Boyut (Bytes): ${size}, MB: ${(size / (1024 * 1024)).toFixed(2)} MB, Tür: ${mimetype}`);
 
-        // Persistent backup to Turso cloud database (so Render container restarts don't wipe files)
-        if (size <= 25 * 1024 * 1024) {
-          try {
-            const base64 = fs.readFileSync(filePath).toString("base64");
-            await client.execute({
-              sql: "INSERT OR REPLACE INTO uploaded_files (filename, original_name, mimetype, size, data, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-              args: [filename, originalName, mimetype, size, base64, new Date().toISOString()]
-            });
-          } catch (err) {
-            console.error("Cloud file backup error:", err);
-          }
-        }
+        // Metadata only on the HTTP thread; bounded backups run in a worker.
+        await persistUploadedFile(client, mediaStorage, req.file).catch(err => console.error("Media backup error:", err));
 
         const isVideo = mimetype.startsWith("video/") || /\.(mp4|webm|mov|mkv|avi|m4v|3gp)$/i.test(originalName) || /\.(mp4|webm|mov|mkv|avi|m4v|3gp)$/i.test(filename);
         const isImage = mimetype.startsWith("image/") || /\.(jpg|jpeg|png|gif|webp|svg|heic|heif)$/i.test(originalName);
@@ -1948,17 +1865,7 @@ async function startServer() {
 
             console.log(`[Server Upload Debug - Multi] Dosya: ${originalName}, Boyut: ${size} Bytes (${(size / (1024 * 1024)).toFixed(2)} MB)`);
 
-            if (size <= 25 * 1024 * 1024) {
-              try {
-                const base64 = fs.readFileSync(filePath).toString("base64");
-                await client.execute({
-                  sql: "INSERT OR REPLACE INTO uploaded_files (filename, original_name, mimetype, size, data, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                  args: [filename, originalName, mimetype, size, base64, new Date().toISOString()]
-                });
-              } catch (err) {
-                console.error("Cloud file backup error (multi):", err);
-              }
-            }
+            await persistUploadedFile(client, mediaStorage, file).catch(err => console.error("Media backup error (multi):", err));
 
             const isVideo = mimetype.startsWith("video/") || /\.(mp4|webm|mov|mkv|avi|m4v|3gp)$/i.test(originalName) || /\.(mp4|webm|mov|mkv|avi|m4v|3gp)$/i.test(filename);
             const isImage = mimetype.startsWith("image/") || /\.(jpg|jpeg|png|gif|webp|svg|heic|heif)$/i.test(originalName);
@@ -1984,7 +1891,7 @@ async function startServer() {
   });
 
   // Course / Subject Files Endpoints (PDF, DOCX, PPTX, XLSX, ZIP, etc.)
-  registerCourseRoutes(app, client, upload, io, deleteUploadedFile, receiveSingleUpload);
+  registerCourseRoutes(app, client, upload, io, deleteUploadedFile, receiveSingleUpload, mediaStorage);
   registerSubjectResourceRoutes(app, client);
   registerPostRoutes(app, client, io);
   registerSocialNavigation(app, client, io, authenticateToken);
@@ -2267,7 +2174,7 @@ async function startServer() {
       const isEmirgan = usernameStr === "emirgan" || authUser.is_admin === 1 || (authUser as any).role === "admin";
 
       let fileRes = await client.execute({
-        sql: "SELECT * FROM uploaded_files WHERE id = ? OR filename = ?",
+        sql: "SELECT id, filename, original_name, mimetype, size, created_at FROM uploaded_files WHERE id = ? OR filename = ?",
         args: [fileId, String(rawId)]
       });
 
@@ -12303,6 +12210,7 @@ async function startServer() {
       }
     } catch {}
 
+    await mediaStorage.close();
     await closeDatabaseGracefully(client, dbConfig);
     clearTimeout(forceTimer);
     process.exit(0);
