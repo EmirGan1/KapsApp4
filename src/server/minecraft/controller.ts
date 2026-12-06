@@ -107,7 +107,7 @@ export function registerMinecraft(
         const [status,props,icon]=await Promise.all([service.status(),service.props().catch(()=>null),service.serverIcon().catch(()=>null)]);
         const data={name:'KapsMC',address:status.address,state:status.state,players:status.online,maxPlayers:status.maxPlayers,
           description:(props?.motd||'KapsMC topluluk sunucusu').replace(/§[0-9a-fk-or]/gi,''),
-          whitelist:props?props['white-list']==='true':null,edition:'Java Edition',
+          whitelist:props?props['white-list']==='true':null,edition:'Java + Bedrock Edition',bedrockAddress:'kapsapp.online',
           icon:icon?'data:image/png;base64,'+icon.toString('base64'):null,time:status.time};
         publicCache={at:Date.now(),data};return data;
       })().finally(()=>{publicPending=null;});
