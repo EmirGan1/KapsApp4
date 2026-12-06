@@ -556,7 +556,7 @@ export default function MinecraftPanel() {
             <span>Kontrol sende.</span>
           </h3>
           <p>Oyuncular, dünyalar ve sunucunun tüm ritmi tek bir yerde.</p>
-          <p className="mc-muted">Java: kapsapp.online:25565 · Bedrock: kapsapp.online:19132</p>
+          <p className="mc-muted">Java: kapsapp.online:25565 · Bedrock: 82.153.241.189:19132</p>
           <div className="mc-address">
             <Gamepad2 size={16} />
             <code>{status?.address || "Sunucu adresi ayarlanmamış"}</code>
