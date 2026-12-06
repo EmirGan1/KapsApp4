@@ -226,7 +226,7 @@ export class MinecraftService {
         : null;
     return {
       name: "KapsCraft",
-      address: process.env.MC_PUBLIC_ADDRESS || "",
+      address: process.env.MC_PUBLIC_ADDRESS || "kapsapp.online",
       service: this.unit,
       state: sys?.LoadState === "loaded" ? sys.ActiveState : "unavailable",
       substate: sys?.SubState,

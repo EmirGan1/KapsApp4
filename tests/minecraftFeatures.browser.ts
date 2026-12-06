@@ -12,7 +12,7 @@ try {
  await page.route('**/api/**',async route=>{
   const req=route.request(),url=new URL(req.url()),suffix=url.pathname.split('/minecraft')[1],method=req.method();calls.push(method+' '+url.pathname);
   const json=(data:any,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
-  if(url.pathname==='/api/minecraft/status')return json({state:'active',players:['Emirgan','Dido'],maxPlayers:10,address:'mc.example.test:25565',description:'KapsMC topluluk sunucusu',edition:'Java Edition',whitelist:true,time:new Date().toISOString()});
+  if(url.pathname==='/api/minecraft/status')return json({state:'active',players:['Emirgan','Dido'],maxPlayers:10,address:'mc.example.test:25565',description:'KapsMC topluluk sunucusu',edition:'Java + Bedrock Edition',bedrockAddress:'kapsapp.online',whitelist:true,time:new Date().toISOString()});
   if(suffix==='/status')return json({state:'inactive',name:'KapsCraft',online:null,maxPlayers:10,checks:{service:true,directory:true},rcon:{configured:true},time:new Date().toISOString()});
   if(suffix==='/worlds')return json({worlds:[],current:'world',levelType:'minecraft:normal'});
   if(suffix==='/settings')return json({schema:settingsSchema,values:{},revision:'test'});
@@ -28,7 +28,7 @@ try {
   return json({});
  });
  const base=`http://127.0.0.1:${(vite.httpServer!.address() as any).port}`;
- await page.goto(base+'/mc-member');await page.getByText('Emirgan',{exact:true}).waitFor();await page.getByText('Dido',{exact:true}).waitFor();await page.getByText('mc.example.test:25565',{exact:true}).waitFor();
+ await page.goto(base+'/mc-member');await page.getByText('Emirgan',{exact:true}).waitFor();await page.getByText('Dido',{exact:true}).waitFor();await page.getByText('mc.example.test:25565',{exact:true}).waitFor();await page.getByText('kapsapp.online',{exact:true}).waitFor();await page.getByText('Port: 19132',{exact:true}).waitFor();await page.getByRole('button',{name:'Java Edition adresini kopyala'}).waitFor();await page.getByRole('button',{name:'Bedrock Edition adresini kopyala'}).waitFor();
  assert.equal(calls.filter(c=>c!=='GET /api/minecraft/status').length,0);assert.equal(await page.getByRole('button',{name:/Başlat|Durdur|Kaydet/}).count(),0);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  await page.goto(base+'/mc-owner');const nav=page.getByRole('navigation',{name:'Minecraft yönetim bölümleri'});await nav.getByRole('button',{name:'Ayarlar',exact:true}).click();
  await page.getByLabel('Sunucu görseli seç').setInputFiles({name:'art.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="64"><rect width="128" height="64" fill="green"/></svg>')});
