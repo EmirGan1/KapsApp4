@@ -9,9 +9,11 @@ export class HaxballReplay {
   private frames: ReplayFrame[] = [];
   private highlight: ReplayFrame[] = [];
   private goalAt = -Infinity;
+  private goals: ReplayClip[] = [];
+  getGoals(): ReplayClip[] { return [...this.goals]; }
   private pendingGoal: ReplayClip | null = null;
   private previous: { phase: string; tick: number; elapsedSec: number; score: number } | null = null;
-  reset() { this.frames = []; this.highlight = []; this.goalAt = -Infinity; this.previous = null; this.pendingGoal = null; }
+  reset() { this.frames = []; this.highlight = []; this.goalAt = -Infinity; this.previous = null; this.pendingGoal = null; this.goals = []; }
   takeGoalReplay(): ReplayClip | null { const clip = this.pendingGoal; this.pendingGoal = null; return clip; }
   record(s: HaxMatchSnapshot, now: number): ReplayClip | null {
     const old = this.previous;
@@ -22,7 +24,7 @@ export class HaxballReplay {
     const scored = previous && s.scoreRed + s.scoreBlue > previous.score;
     const ending = s.phase === 'match_over' && previous?.phase !== 'match_over';
     const last = this.frames.at(-1);
-    if (!s.paused && (!last || now - last.at >= 50 || scored || ending)) {
+    if ((!s.paused || scored || ending) && (!last || now - last.at >= 50 || scored || ending)) {
       const frame = { at: now, snapshot: copy(s) };
       this.frames.push(frame);
       this.frames = this.frames.filter(f => now - f.at <= WINDOW).slice(-80);
@@ -32,7 +34,11 @@ export class HaxballReplay {
         const leadIn = this.frames.filter(f => now - f.at <= 3000);
         if (leadIn.length >= 2) {
           const start = leadIn[0].at, duration = leadIn.at(-1)!.at - start;
-          if (duration >= 200) this.pendingGoal = { frames: leadIn.map(f => ({ at: (f.at - start) * 3000 / duration, snapshot: f.snapshot })), duration: 3000, label: 'GOL TEKRARI' };
+          if (duration >= 200) {
+            this.pendingGoal = { frames: leadIn.map(f => ({ at: (f.at - start) * 3000 / duration, snapshot: f.snapshot })), duration: 3000, label: 'GOL TEKRARI' };
+            const banner = s.goalBanner;
+            this.goals.push({ ...this.pendingGoal, label: `${s.scoreRed}–${s.scoreBlue} · ${banner?.scorerName || (banner?.scoringTeam === 'blue' ? 'Mavi' : 'Kırmızı')}` });
+          }
         }
       } else if (now - this.goalAt <= 600) this.highlight.push(frame);
     }
@@ -58,4 +64,17 @@ export function replaySnapshot(clip: ReplayClip, elapsed: number): HaxMatchSnaps
   return { ...a.snapshot, ball: { ...a.snapshot.ball, x: lerp(a.snapshot.ball.x, b.snapshot.ball.x), y: lerp(a.snapshot.ball.y, b.snapshot.ball.y) }, players: a.snapshot.players.map(p => {
     const next = nextPlayers.get(p.id); return next ? { ...p, x: lerp(p.x, next.x), y: lerp(p.y, next.y) } : { ...p };
   }) };
+}
+
+/** Concatenate every recorded goal with hard cuts, preserving each 3-second clip. */
+export function allGoalsReplay(goals: ReplayClip[]): ReplayClip | null {
+  if (!goals.length) return null;
+  let offset = 0;
+  const frames: ReplayFrame[] = [];
+  for (const clip of goals) {
+    if (frames.length) frames[frames.length - 1] = { ...frames[frames.length - 1], at: offset - .001 };
+    frames.push(...clip.frames.map(f => ({ at: offset + f.at, snapshot: f.snapshot })));
+    offset += clip.duration;
+  }
+  return { frames, duration: offset, label: `TÜM GOLLER · ${goals.length} gol` };
 }

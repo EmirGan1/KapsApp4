@@ -230,6 +230,14 @@ test("HaxBallServerManager: password rooms, host/emirgan authorization, team loc
   const illegalMove = mgr.moveTeamDirect("sock_p2", "PlayerTwo", "sock_host", "spectator");
   assert.equal(illegalMove.success, false);
 
+  const illegalRoles = mgr.updateSettingsDirect("sock_p2", "PlayerTwo", { botRoles: {bot_1: "keeper"} });
+  assert.equal(illegalRoles.success, false);
+  const roles = mgr.updateSettingsDirect("sock_host", "HostUser", { botCount: 2, botRoles: {bot_1: "keeper", bot_2: "attacker"} });
+  assert.equal(roles.success, true);
+  assert.equal(roles.room?.snapshot.players.find(p => p.id === 'bot_1')?.botRole, 'keeper');
+  const changedRoles = mgr.updateSettingsDirect("sock_host", "HostUser", { botRoles: {bot_1: "defender"} });
+  assert.equal(changedRoles.room?.snapshot.players.find(p => p.id === 'bot_1')?.botRole, 'defender');
+
   // Host locks teams -> non-host cannot even move self
   const lockRes = mgr.updateSettingsDirect("sock_host", "HostUser", { teamsLocked: true });
   assert.equal(lockRes.success, true);

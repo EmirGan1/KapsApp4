@@ -58,6 +58,14 @@ try {
     await page.getByRole('region', { name: 'Maç raporu' }).waitFor();
     await page.getByText('🏆 MVP', { exact: true }).waitFor();
     assert.equal(await page.getByTestId('haxball-instant-replay').count(), 0);
+    const goalCount = width === 768 ? 1 : 3;
+    await page.getByRole('button', { name: `Tüm golleri izle (${goalCount})`, exact: true }).click();
+    await page.getByTestId('haxball-instant-replay').waitFor();
+    await page.getByText(`TÜM GOLLER · ${goalCount} gol`, { exact: false }).waitFor();
+    await page.getByRole('button', { name: 'Tekrarı geç →', exact: true }).click();
+    await page.getByRole('button', { name: /^1\. gol/ }).click();
+    await page.getByTestId('haxball-instant-replay').waitFor();
+    await page.getByRole('button', { name: 'Tekrarı geç →', exact: true }).click();
     // A new match can play a new replay; no stale highlight and no repeat loop.
     await page.evaluate(() => document.dispatchEvent(new Event('fixture-restart')));
     await page.waitForTimeout(800);
@@ -71,7 +79,7 @@ try {
     await page.getByRole('heading', { name: 'Kırmızı Takım Kazandı!' }).waitFor({ timeout: 4500 });
     assert.equal(await page.getByTestId('haxball-instant-replay').count(), 0);
     assert.deepEqual(errors, []);
-    console.log(`PASS ${width}px: multiplayer result autoplay, reachable skip, automatic completion, result modal, rematch reset, no runtime errors`);
+    console.log(`PASS ${width}px: all-goal playlist and individual goal playback, multiplayer result autoplay, reachable skip, automatic completion, result modal, rematch reset, no runtime errors`);
     await page.close();
   }
 } finally { await browser.close(); await vite.close(); }
