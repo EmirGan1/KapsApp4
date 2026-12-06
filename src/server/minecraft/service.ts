@@ -636,7 +636,7 @@ export class MinecraftService {
       throw new McError("Sunucu kök klasörü sembolik bağlantı olamaz.");
     const root = await fs.realpath(this.root);
     const free = await fs.statfs(this.storage);
-    const { stdout } = await exec("du", ["-sk", "--", root], {
+    const { stdout } = await exec("du", ["-sk", "--exclude=.panel-world-*", "--", root], {
       timeout: 30000,
     });
     const required = Number(stdout.split(/\s/)[0]) * 1024;
