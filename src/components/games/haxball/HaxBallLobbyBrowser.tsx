@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { ArrowLeft, Lock, Play, Plus, RefreshCw, Search, Users } from "lucide-react";
 import { PITCH_THEMES, STADIUMS } from "../../../games/haxball/stadiums";
 import { HaxClientPrefs, HaxMatchSettings, HaxRoomSummary } from "../../../games/haxball/types";
-import HaxBallCustomizePanel, { KitDiscPreview } from "./HaxBallCustomizePanel";
+import HaxBallCustomizePanel, { BOT_DIFFICULTY_LABELS, KitDiscPreview } from "./HaxBallCustomizePanel";
 
 interface HaxBallLobbyBrowserProps {
   username: string;
@@ -51,11 +51,13 @@ export default function HaxBallLobbyBrowser({
   const filteredRooms = rooms.filter((r) => {
     const q = search.trim().toLowerCase();
     if (!q) return true;
+    const diffLabel = r.botDifficulty ? (BOT_DIFFICULTY_LABELS[r.botDifficulty] || r.botDifficulty).toLowerCase() : "";
     return (
       r.name.toLowerCase().includes(q) ||
       r.roomCode.toLowerCase().includes(q) ||
       r.hostUsername.toLowerCase().includes(q) ||
-      (STADIUMS[r.stadium]?.name || "").toLowerCase().includes(q)
+      (STADIUMS[r.stadium]?.name || "").toLowerCase().includes(q) ||
+      (r.botCount > 0 && diffLabel.includes(q))
     );
   });
 
@@ -241,12 +243,26 @@ export default function HaxBallLobbyBrowser({
                             <span className="text-sm font-bold text-white truncate">{room.name}</span>
                             {room.hasPassword && <Lock size={12} className="text-amber-400 shrink-0" aria-label="Şifreli oda" />}
                           </div>
-                          <div className="flex items-center gap-2 text-xs text-slate-400">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400">
                             <span className="font-mono text-slate-300">{room.roomCode}</span>
                             <span aria-hidden="true">·</span>
                             <span>{stadium.name}</span>
                             <span aria-hidden="true">·</span>
                             <span>Kurucu: {room.hostUsername}</span>
+                            {room.botCount > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span
+                                  className={
+                                    room.botDifficulty === "kapstreme"
+                                      ? "font-semibold text-amber-300"
+                                      : "text-slate-300"
+                                  }
+                                >
+                                  {room.botCount} Bot ({BOT_DIFFICULTY_LABELS[room.botDifficulty || "normal"]})
+                                </span>
+                              </>
+                            )}
                             <span aria-hidden="true">·</span>
                             <span>
                               {room.phase === "lobby"

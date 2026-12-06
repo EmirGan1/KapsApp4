@@ -1,5 +1,6 @@
 import { getGoalLineX } from './stadiums';
-import type { BotDifficulty, HaxBallEntity, HaxInputState, HaxPlayerEntity, HaxStadium } from './types';
+import { computeKapstremeInput } from './kapstreme';
+import type { BotDifficulty, HaxBallEntity, HaxBotMatchContext, HaxInputState, HaxPlayerEntity, HaxStadium } from './types';
 
 // All levels use exactly the same movement and kick physics as humans.
 // Strength comes from anticipation, precision, decision cadence and tactical range.
@@ -7,6 +8,7 @@ export const DIFFICULTY_TUNING = {
   easy: { deadzone: 16, leadFrames: 3, kickAlignCos: .35, cadence: 6, duty: 12, rushRange: .26, raceMargin: 55, angleDepth: .08, pressureRange: .12 },
   normal: { deadzone: 9, leadFrames: 7, kickAlignCos: .55, cadence: 3, duty: 16, rushRange: .48, raceMargin: 28, angleDepth: .18, pressureRange: .28 },
   pro: { deadzone: 4, leadFrames: 12, kickAlignCos: .72, cadence: 1, duty: 18, rushRange: .7, raceMargin: 12, angleDepth: .3, pressureRange: .45 },
+  kapstreme: { deadzone: 1, leadFrames: 64, kickAlignCos: .85, cadence: 1, duty: 18, rushRange: .85, raceMargin: 6, angleDepth: .35, pressureRange: .55 },
 } satisfies Record<BotDifficulty, object>;
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
@@ -14,7 +16,21 @@ export function computeBotInput(
   bot: HaxPlayerEntity, teammates: HaxPlayerEntity[], ball: HaxBallEntity,
   stadium: HaxStadium, difficulty: BotDifficulty, tick: number, kickoffBlocked: boolean,
   opponents: HaxPlayerEntity[] = [], kickPowerMultiplier = 1,
+  matchContext?: HaxBotMatchContext,
 ): HaxInputState {
+  if (difficulty === 'kapstreme') {
+    return computeKapstremeInput(
+      bot,
+      teammates,
+      ball,
+      stadium,
+      tick,
+      kickoffBlocked,
+      opponents,
+      kickPowerMultiplier,
+      matchContext,
+    );
+  }
   const input = { up: false, down: false, left: false, right: false, kick: false };
   if (bot.team !== 'red' && bot.team !== 'blue') return input;
   const tune = DIFFICULTY_TUNING[difficulty] || DIFFICULTY_TUNING.normal;

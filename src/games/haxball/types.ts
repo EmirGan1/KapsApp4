@@ -23,7 +23,7 @@ export type PhysicsPresetId = "classic" | "fast" | "low_gravity" | "power_shot";
 
 export type BotRole = "general" | "keeper" | "defender" | "attacker";
 
-export type BotDifficulty = "easy" | "normal" | "pro";
+export type BotDifficulty = "easy" | "normal" | "pro" | "kapstreme";
 
 export type MatchPhase = "lobby" | "kickoff" | "playing" | "goal_scored" | "match_over";
 
@@ -118,6 +118,7 @@ export interface HaxPlayerEntity {
   team: TeamId;
   isBot: boolean;
   botRole?: BotRole;
+  botDifficulty?: BotDifficulty;
   isHost: boolean;
   isAdmin: boolean;
   x: number;
@@ -244,6 +245,19 @@ export interface HaxRoomSummary {
   scoreRed: number;
   scoreBlue: number;
   botCount: number;
+  botDifficulty?: BotDifficulty;
+}
+
+export interface HaxBotMatchContext {
+  scoreRed: number;
+  scoreBlue: number;
+  elapsedSec: number;
+  timeLimit: number;
+  scoreLimit: number;
+  overtime: boolean;
+  phase: MatchPhase;
+  playerSpeedMultiplier: number;
+  ballBounciness: number;
 }
 
 export interface HaxRoomState {

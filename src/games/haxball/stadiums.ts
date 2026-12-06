@@ -473,7 +473,10 @@ export function sanitizeSettings(
       ? (patch.physicsPreset as PhysicsPresetId)
       : current.physicsPreset;
   const botDifficulty =
-    patch.botDifficulty === "easy" || patch.botDifficulty === "normal" || patch.botDifficulty === "pro"
+    patch.botDifficulty === "easy" ||
+    patch.botDifficulty === "normal" ||
+    patch.botDifficulty === "pro" ||
+    patch.botDifficulty === "kapstreme"
       ? patch.botDifficulty
       : current.botDifficulty;
 

@@ -108,6 +108,7 @@ export class HaxBallServerManager {
         scoreRed: room.sim.scoreRed,
         scoreBlue: room.sim.scoreBlue,
         botCount: room.sim.settings.botCount,
+        botDifficulty: room.sim.settings.botDifficulty,
       });
     }
     return list.sort((a, b) => b.playerCount - a.playerCount);

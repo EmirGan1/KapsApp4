@@ -38,7 +38,7 @@ import {
   HaxSimEvent,
   TeamId,
 } from "../../../games/haxball/types";
-import HaxBallCustomizePanel, { KitDiscPreview } from "./HaxBallCustomizePanel";
+import HaxBallCustomizePanel, { BOT_DIFFICULTY_LABELS, KitDiscPreview } from "./HaxBallCustomizePanel";
 import { createHaxballDisplay } from "../../../utils/haxballDisplay";
 import HaxBallLobbyBrowser from "./HaxBallLobbyBrowser";
 
@@ -51,6 +51,19 @@ interface HaxBallGameProps {
 }
 
 const PREFS_STORAGE_KEY = "kaps_haxball_prefs_v1";
+const SETTINGS_STORAGE_KEY = "kaps_haxball_settings_v1";
+
+function loadInitialSettings(): HaxMatchSettings {
+  const defaults = createDefaultSettings();
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return sanitizeSettings(parsed, defaults);
+  } catch {
+    return defaults;
+  }
+}
 
 function loadInitialPrefs(username: string): HaxClientPrefs {
   const fallback: HaxClientPrefs = {
@@ -89,7 +102,7 @@ export default function HaxBallGame({
   onBack,
 }: HaxBallGameProps) {
   const [prefs, setPrefs] = useState<HaxClientPrefs>(() => loadInitialPrefs(username));
-  const [draftSettings, setDraftSettings] = useState<HaxMatchSettings>(() => createDefaultSettings());
+  const [draftSettings, setDraftSettings] = useState<HaxMatchSettings>(() => loadInitialSettings());
   const [rooms, setRooms] = useState<HaxRoomSummary[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -178,6 +191,14 @@ export default function HaxBallGame({
       // ignore storage errors
     }
   }, [prefs]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(draftSettings));
+    } catch {
+      // ignore storage errors
+    }
+  }, [draftSettings]);
 
   useEffect(() => {
     modeRef.current = mode;
@@ -1377,6 +1398,14 @@ export default function HaxBallGame({
                   {stadiumSpec.name} ·{" "}
                   {activeSettings.scoreLimit === 0 ? "Sınırsız skor" : `${activeSettings.scoreLimit} golde biter`} ·{" "}
                   {activeSettings.timeLimit === 0 ? "Sınırsız süre" : `${Math.round(activeSettings.timeLimit / 60)} dk`}
+                  {activeSettings.botCount > 0 && (
+                    <>
+                      {" "}·{" "}
+                      <span className={activeSettings.botDifficulty === "kapstreme" ? "text-amber-300 font-semibold" : "text-slate-300"}>
+                        {activeSettings.botCount} Bot ({BOT_DIFFICULTY_LABELS[activeSettings.botDifficulty]})
+                      </span>
+                    </>
+                  )}
                 </p>
               </div>
 

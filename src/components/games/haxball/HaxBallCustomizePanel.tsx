@@ -38,6 +38,21 @@ const BALL_STYLES: Array<{ id: BallStyleId; label: string; swatch: string }> = [
   { id: "ice_puck", label: "Hokey Paki", swatch: "#0F172A" },
 ];
 
+export const BOT_DIFFICULTY_LABELS: Record<BotDifficulty, string> = {
+  easy: "Kolay",
+  normal: "Normal",
+  pro: "Pro",
+  kapstreme: "Kapstreme",
+};
+
+export const BOT_DIFFICULTY_DESCRIPTIONS: Record<BotDifficulty, string> = {
+  easy: "Yeni başlayanlar için rahat tempo ve temel pozisyon alma.",
+  normal: "Dengeli saha görüşü, düzenli paslar ve standart şut zamanlaması.",
+  pro: "Hızlı refleksler, rol tabanlı savunma ve yüksek şut baskısı.",
+  kapstreme:
+    "The ultimate KapsBall AI. Advanced prediction, adaptive tactics, exceptional precision, and coordinated team intelligence.",
+};
+
 export function KitDiscPreview({
   kit,
   avatar = "10",
@@ -204,31 +219,56 @@ export default function HaxBallCustomizePanel({
             })}
           </div>}
 
-          <div className="space-y-2">
-            <span className="block text-xs font-semibold text-slate-300">Bot Zorluğu</span>
-            <div className="grid grid-cols-3 gap-1.5">
+          <div className="space-y-2 sm:col-span-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="block text-xs font-semibold text-slate-300">Bot Zorluğu</span>
+              {settings.botDifficulty === "kapstreme" && (
+                <span className="text-[11px] font-bold tracking-wide text-amber-300">
+                  En Üst Seviye Yapay Zeka
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="group" aria-label="Bot Zorluğu">
               {(
                 [
                   { id: "easy", label: "Kolay" },
                   { id: "normal", label: "Normal" },
                   { id: "pro", label: "Pro" },
+                  { id: "kapstreme", label: "Kapstreme" },
                 ] as Array<{ id: BotDifficulty; label: string }>
-              ).map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onChange({ botDifficulty: d.id })}
-                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
-                    settings.botDifficulty === d.id
-                      ? "bg-emerald-600 border-emerald-500 text-white"
-                      : "bg-[#131d28] border-slate-700 text-slate-300 hover:border-slate-500"
-                  }`}
-                >
-                  {d.label}
-                </button>
-              ))}
+              ).map((d) => {
+                const isSelected = settings.botDifficulty === d.id;
+                const isKapstreme = d.id === "kapstreme";
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    disabled={disabled}
+                    aria-pressed={isSelected}
+                    data-difficulty={d.id}
+                    onClick={() => onChange({ botDifficulty: d.id })}
+                    className={`px-2.5 py-2 rounded-md text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                      isSelected
+                        ? isKapstreme
+                          ? "bg-amber-500/20 border-amber-400 text-amber-200 font-bold"
+                          : "bg-emerald-600 border-emerald-500 text-white"
+                        : isKapstreme
+                          ? "bg-[#1a1812] border-amber-500/40 text-amber-300/90 hover:border-amber-400 hover:text-amber-200"
+                          : "bg-[#131d28] border-slate-700 text-slate-300 hover:border-slate-500"
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                );
+              })}
             </div>
+            <p
+              className={`text-[11px] leading-relaxed ${
+                settings.botDifficulty === "kapstreme" ? "text-amber-200/90" : "text-slate-400"
+              }`}
+            >
+              {BOT_DIFFICULTY_DESCRIPTIONS[settings.botDifficulty]}
+            </p>
           </div>
         </div>
       )}

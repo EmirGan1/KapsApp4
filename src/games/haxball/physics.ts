@@ -89,6 +89,8 @@ export class HaxBallSimulation {
     avatar?: string;
     team: TeamId;
     isBot?: boolean;
+    botRole?: "general" | "keeper" | "defender" | "attacker";
+    botDifficulty?: "easy" | "normal" | "pro" | "kapstreme";
     isHost?: boolean;
     isAdmin?: boolean;
   }): HaxPlayerEntity {
@@ -99,7 +101,8 @@ export class HaxBallSimulation {
       avatar: (player.avatar || "").slice(0, 2),
       team: player.team,
       isBot: Boolean(player.isBot),
-      botRole: player.isBot ? this.settings.botRoles?.[player.id] || "general" : undefined,
+      botRole: player.isBot ? player.botRole || this.settings.botRoles?.[player.id] || "general" : undefined,
+      botDifficulty: player.isBot ? player.botDifficulty : undefined,
       isHost: Boolean(player.isHost),
       isAdmin: Boolean(player.isAdmin),
       x: 0,
@@ -468,11 +471,22 @@ export class HaxBallSimulation {
           mates,
           this.ball,
           this.stadium,
-          this.settings.botDifficulty,
+          p.botDifficulty || this.settings.botDifficulty,
           this.tick,
           blockedByKickoff,
           p.team === "red" ? blueTeam : redTeam,
           this.settings.kickPowerMultiplier,
+          {
+            scoreRed: this.scoreRed,
+            scoreBlue: this.scoreBlue,
+            elapsedSec: this.elapsedSec,
+            timeLimit: this.settings.timeLimit,
+            scoreLimit: this.settings.scoreLimit,
+            overtime: this.overtime,
+            phase: this.phase,
+            playerSpeedMultiplier: this.settings.playerSpeedMultiplier,
+            ballBounciness: this.settings.ballBounciness,
+          },
         );
         if (!inp.kick) p.kickConsumed = false;
       } else {
