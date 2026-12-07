@@ -101,6 +101,7 @@ import { KapstorialManager } from "./src/server/kapstorialServer.ts";
 import { KapsStrikeServerManager } from "./src/server/kapsstrikeServer.ts";
 import { KapsCraftServerManager } from "./src/server/kapscraftServer.ts";
 import { HaxBallServerManager } from "./src/server/haxballServer.ts";
+import { KapChessServerManager } from "./src/server/kapchess/serverManager.ts";
 
 dotenv.config();
 
@@ -2564,8 +2565,25 @@ async function startServer() {
   const kapsstrikeManager = new KapsStrikeServerManager(io, client);
   const kapscraftManager = new KapsCraftServerManager(io, client);
   const haxballManager = new HaxBallServerManager(io);
+  const kapChessManager = new KapChessServerManager({
+    client,
+    io,
+    authenticateToken: async (req) => {
+      const u = await authenticateToken(req);
+      if (!u) return null;
+      return {
+        id: Number(u.id),
+        username: String(u.username ?? ''),
+        avatar: u.avatar ? String(u.avatar) : null,
+        is_admin: Number(u.is_admin ?? 0),
+      };
+    },
+    onlineUsers,
+  });
   await dungeonManager.initialize().catch(() => console.error("Dungeon progression storage is unavailable; game remains playable."));
   await kapscraftManager.initialize().catch(() => console.error("KapsCraft world storage is unavailable; running in-memory."));
+  await kapChessManager.init().catch((err) => console.error("KapChess initialization error:", err));
+  kapChessManager.registerRoutes(app);
   let closeAnyTableAndNotify: (tableId: string) => boolean;
   let refundBlackjackTableBets: (tableId: string, reason: string) => Promise<boolean>;
 
@@ -8181,6 +8199,7 @@ async function startServer() {
     kapsstrikeManager.register(socket, user);
     kapscraftManager.register(socket, user);
     haxballManager.register(socket, user);
+    kapChessManager.attachSocket(socket);
 
     socket.on("kapstorial:send_invite", (data: { targetUserId: number; roomCode: string; mapName?: string; bet?: number }) => {
       const targetSockId = onlineUsers.get(Number(data.targetUserId));

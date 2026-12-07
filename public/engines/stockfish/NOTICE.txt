@@ -1,0 +1,12 @@
+KapChess Engine Attribution & License Notice
+============================================
+
+KapChess integrates Stockfish 19 (via stockfish.js v19.0.1, `stockfish-19-lite-single.js` + `stockfish-19-lite-single.wasm`) running in an isolated browser Web Worker via the Universal Chess Interface (UCI) protocol.
+
+- Engine: Stockfish 19 NNUE (Lite Single-Threaded WASM build)
+- License: GNU General Public License v3.0 (GPL-3.0). See `Copying.txt` in this directory for the full license text.
+- Upstream Stockfish C++ Source: https://github.com/official-stockfish/Stockfish
+- Upstream stockfish.js WASM Source: https://github.com/nmrugg/stockfish.js
+- Package Version: stockfish@19.0.1 (npm)
+
+Notice: Stockfish is free software released under the GPL-3.0. In accordance with the GPL-3.0, this directory preserves the original license text (`Copying.txt`) and provides links to the complete corresponding source code. Non-standard chess variants that standard Stockfish 19 does not support are handled by KapChess's own deterministic TypeScript variant engine rather than Stockfish.

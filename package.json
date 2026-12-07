@@ -87,6 +87,7 @@
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.1",
     "bcryptjs": "^3.0.3",
+    "chess.js": "^1.4.0",
     "compression": "^1.8.2",
     "cors": "^2.8.6",
     "dompurify": "^3.4.15",
@@ -113,6 +114,7 @@
     "sql.js": "^1.14.2",
     "sqlite": "^5.1.1",
     "sqlite3": "^6.0.1",
+    "stockfish": "^19.0.1",
     "three": "^0.187.0",
     "vite": "^8.3.0",
     "web-push": "^3.6.7"

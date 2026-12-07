@@ -1,0 +1,1263 @@
+# KapChess — Complete Professional Chess Platform for KapsApp
+
+## 1. Mission and Primary Objective
+
+Design, develop, test, and integrate a complete, production-ready chess platform named **KapChess** into the existing Games section of KapsApp.
+
+The objective is to achieve the highest practically possible functional parity with Chess.com, including its gameplay experience, competitive systems, chess engines, educational tools, analysis capabilities, social features, customization options, and mobile experience.
+
+KapChess must not be a simple chessboard or a basic multiplayer chess game. It must become a comprehensive, modern chess ecosystem capable of serving beginners, casual players, competitive players, and advanced chess enthusiasts.
+
+Use Chess.com as the primary functional and user-experience benchmark while maintaining an original KapChess identity.
+
+All functionality must be genuinely implemented, connected, persistent, secure, and usable. Do not create decorative buttons, simulated statistics, non-functional menus, placeholder features, or misleading interfaces.
+
+## 2. Mandatory Research and Repository Investigation
+
+Before implementation, thoroughly investigate the existing KapsApp repository and architecture.
+
+Identify and understand:
+
+- Frontend and backend architecture.
+- Existing Games section.
+- Authentication and authorization.
+- User database and unique user identifiers.
+- User profiles and avatars.
+- Friend system.
+- Online presence system.
+- Direct messaging.
+- Notifications and push notifications.
+- WebSocket or existing real-time infrastructure.
+- Administrative permissions.
+- Database structure and migration system.
+- Existing design system.
+- Mobile and PWA behaviour.
+- Server resource limitations.
+- Existing testing and deployment workflows.
+
+Do not create a separate authentication system or duplicate existing KapsApp infrastructure.
+
+Additionally, conduct an up-to-date feature audit of Chess.com using the following official references:
+
+- https://www.chess.com/article/view/chesscom-features
+- https://www.chess.com/article/view/all-the-training-resources-on-chess-com
+- https://www.chess.com/blog/Product/whats-new-on-chess-com
+- https://support.chess.com/
+- https://www.chess.com/play/online
+- https://www.chess.com/play/computer
+- https://www.chess.com/analysis
+- https://www.chess.com/puzzles
+- https://www.chess.com/lessons
+- https://www.chess.com/openings
+- https://www.chess.com/leaderboard
+- https://www.chess.com/tournaments
+- https://www.chess.com/variants
+
+Create a detailed feature-parity matrix covering every publicly documented feature.
+
+For each feature, record:
+
+- Reference functionality.
+- KapChess equivalent.
+- Implementation requirements.
+- Dependencies.
+- Implementation status.
+- Validation status.
+- Any unavoidable limitations.
+
+Include newly introduced Chess.com features that are not explicitly listed in this prompt.
+
+Do not copy proprietary source code, protected artwork, premium educational content, trademarks, private APIs, or restricted databases.
+
+Implement equivalent functionality independently.
+
+## 3. KapsApp Integration
+
+Add KapChess to the existing Games section.
+
+**Application name:** KapChess
+
+**Suggested description:** Play, compete, learn, and master chess.
+
+KapChess must automatically recognize authenticated KapsApp users.
+
+Reuse existing:
+
+- User IDs.
+- Usernames.
+- Profile pictures.
+- Account permissions.
+- Friendships.
+- Online status.
+- Notification infrastructure.
+- Messaging infrastructure.
+- Administrator roles.
+- Account restrictions and moderation policies.
+
+Users must not need to register again or create another account.
+
+Chess-specific statistics must be associated with their existing KapsApp account.
+
+Initialize chess profiles safely when users access KapChess for the first time.
+
+Never overwrite or damage existing user records.
+
+Do not combine KapChess rankings with unrelated KapsApp games.
+
+## 4. Chess Rules Engine
+
+Implement a reliable, deterministic, server-authoritative chess rules engine.
+
+Use a mature, actively maintained chess rules library compatible with the existing technology stack.
+
+For JavaScript or TypeScript environments, evaluate chess.js as the standard-chess rules foundation.
+
+Official reference:
+
+https://github.com/jhlywa/chess.js
+
+Implement and verify:
+
+- Legal piece movement.
+- Captures.
+- Check.
+- Checkmate.
+- Stalemate.
+- Kingside and queenside castling.
+- En passant.
+- Pawn promotion to every legal piece.
+- Legal-move generation.
+- Illegal-move rejection.
+- Repetition detection.
+- Fifty-move and seventy-five-move rules.
+- Draw claims.
+- Automatic draw conditions.
+- Dead positions.
+- Insufficient mating material.
+- Timeout adjudication.
+- Resignation.
+- Draw offers and acceptance.
+- Game abortion.
+- Abandonment.
+- Rematches.
+- Move history.
+- Standard Algebraic Notation.
+- Universal Chess Interface move notation.
+- FEN import and export.
+- PGN import and export.
+
+Follow official FIDE rules where appropriate and explicitly document online-specific rule differences.
+
+Reference:
+
+https://handbook.fide.com/chapter/e012023
+
+Do not assume that a third-party library handles every edge case correctly. Implement additional adjudication logic where necessary.
+
+All competitive game states must be validated by the server.
+
+Never trust client-submitted board states, clocks, ratings, results, or legality claims.
+
+Maintain a modular rules architecture that supports additional chess variants independently.
+
+## 5. Professional Chess Engine Integration
+
+Integrate the latest verified stable version of Stockfish available at implementation time.
+
+Official references:
+
+- https://stockfishchess.org/
+- https://github.com/official-stockfish/Stockfish
+
+Use Stockfish with NNUE evaluation where supported.
+
+Respect GPL licensing requirements, including appropriate notices and corresponding-source availability when distributing engine binaries or WebAssembly builds.
+
+Implement:
+
+- UCI communication.
+- Configurable analysis depth.
+- Node-limited analysis.
+- Time-limited analysis.
+- MultiPV analysis.
+- Centipawn evaluations.
+- Mate detection.
+- Principal variations.
+- Position evaluation.
+- Search progress.
+- Engine cancellation.
+- Skill-level configuration.
+- Strength-limited AI opponents.
+- Configurable engine threads.
+- Configurable hash memory.
+- Opening-book integration.
+- Optional endgame tablebases using properly licensed resources.
+
+Use browser-side WebAssembly and Web Workers where practical.
+
+Use isolated, resource-limited server workers when server-side analysis is necessary.
+
+Never execute computationally expensive engine searches inside the main application event loop.
+
+Automatically terminate engine searches when users leave relevant pages or cancel analysis.
+
+Verify actual engine compatibility instead of assuming that every Stockfish build exposes identical settings.
+
+## 6. Online Multiplayer
+
+Implement a complete real-time multiplayer system.
+
+Support:
+
+- Rated matchmaking.
+- Casual matchmaking.
+- Friend challenges.
+- Direct challenges by username.
+- Private matches.
+- Shareable invitation links.
+- Custom games.
+- Open challenges.
+- Match cancellation.
+- Rematch requests.
+- Color preferences.
+- Random color allocation.
+- Opponent rating filters.
+- Variant selection.
+- Spectator permissions.
+- Simultaneous games where appropriate.
+
+Implement a real matchmaking queue with rating-based opponent selection.
+
+Gradually expand rating ranges when waiting times increase.
+
+Prevent duplicate queue entries, self-matching, unauthorized challenges, duplicate game creation, and matchmaking race conditions.
+
+Allow users to cancel matchmaking instantly.
+
+Show real queue status and actual matchmaking progress.
+
+Never generate fake online players or pretend that human opponents are available.
+
+If no opponent is available, offer an optional computer opponent clearly identified as AI.
+
+## 7. Time Controls and Chess Clocks
+
+Support all major time-control categories:
+
+### Bullet
+
+- 1+0
+- 1+1
+- 2+1
+
+### Blitz
+
+- 3+0
+- 3+2
+- 5+0
+- 5+3
+
+### Rapid
+
+- 10+0
+- 10+5
+- 15+10
+- 20+0
+- 30+0
+
+### Classical and Extended Games
+
+- 45+0
+- 60+0
+- Configurable longer games.
+
+### Daily Chess
+
+- 1 day per move.
+- 2 days per move.
+- 3 days per move.
+- 7 days per move.
+- 14 days per move.
+- Custom supported correspondence controls.
+
+Also implement custom initial time and increment settings.
+
+Define and document consistent time-category classification rules.
+
+Chess clocks must be server-authoritative.
+
+Implement:
+
+- Accurate remaining time.
+- Fischer increment.
+- Monotonic server-side timing.
+- Absolute deadlines.
+- Reliable timeout detection.
+- Low-time warnings.
+- Sound alerts.
+- Bounded network-latency compensation.
+- Reconnection synchronization.
+- Background-tab recovery.
+- Mobile screen-lock recovery.
+- Accurate clock restoration after page reload.
+
+The client may display interpolated clock values, but the server must determine official timing and results.
+
+Prevent manipulation through device time changes, browser throttling, connection interruptions, duplicated packets, or delayed requests.
+
+Do not persist clock values to the database every animation frame.
+
+## 8. Professional Chessboard Experience
+
+Develop a premium chessboard interface comparable to leading online chess platforms.
+
+Implement:
+
+- Smooth drag-and-drop movement.
+- Click-to-move.
+- Mobile touch controls.
+- Legal-move indicators.
+- Selected-piece highlighting.
+- Previous-move highlighting.
+- Check highlighting.
+- Captured-piece display.
+- Material advantage.
+- Board coordinates.
+- Board rotation.
+- Automatic board orientation.
+- Manual board flipping.
+- Premove support.
+- Configurable premove behaviour.
+- Automatic queen promotion.
+- Manual promotion selection.
+- Animated pieces.
+- Configurable animation speed.
+- Right-click arrows.
+- Touch-compatible analysis annotations.
+- Colored square annotations.
+- Keyboard navigation.
+- Accessible move announcements.
+- Fullscreen mode.
+- Focus mode.
+- Resizable desktop layout.
+- Multiple board themes.
+- Multiple piece styles.
+- Configurable sound effects.
+- Optional 3D board rendering with a performant 2D fallback.
+
+Provide clear visual feedback without excessive animations or delays.
+
+The chessboard must remain responsive during active games, analysis, and network reconnection.
+
+## 9. User Interface and Design
+
+Use Chess.com as the primary interaction-design reference while creating an original KapChess visual identity.
+
+The platform should feel polished, cohesive, modern, intuitive, and professionally designed.
+
+Create an integrated navigation structure containing:
+
+- Home.
+- Play.
+- Computer.
+- Puzzles.
+- Learn.
+- Analysis.
+- Game Review.
+- Openings.
+- Endgames.
+- Leaderboards.
+- Tournaments.
+- Leagues.
+- Clubs.
+- Watch.
+- Friends.
+- Game Archive.
+- Statistics.
+- Settings.
+
+### Desktop Gameplay Layout
+
+Include:
+
+- Compact navigation sidebar.
+- Large central chessboard.
+- Opponent identity and clock above the board.
+- Current player identity and clock below the board.
+- Move history panel.
+- Game controls.
+- Optional game chat.
+- Captured pieces.
+- Match status.
+- Analysis controls after the game.
+
+### Mobile Gameplay Layout
+
+Prioritize maximum usable board size.
+
+Include:
+
+- Compact player information.
+- Touch-friendly game controls.
+- Collapsible move history.
+- Bottom navigation where appropriate.
+- Accessible promotion menus.
+- Responsive modal dialogs.
+- Proper safe-area handling.
+- Portrait and landscape support.
+- No accidental horizontal scrolling.
+- Reliable screen-lock and app-resume behaviour.
+
+Provide light and dark modes consistent with KapsApp.
+
+Create original KapChess artwork, icons, bot avatars, achievements, and visual assets.
+
+Do not directly reuse copyrighted Chess.com assets or impersonate Chess.com.
+
+## 10. KapChess Home Dashboard
+
+Create a personalized home dashboard displaying:
+
+- Quick Play.
+- Recent time controls.
+- Play Computer.
+- Daily Puzzle.
+- Continue Training.
+- Current ratings.
+- Rating progress.
+- Recent matches.
+- Active daily games.
+- Online friends.
+- Incoming challenges.
+- Upcoming tournaments.
+- Current league position.
+- Recent achievements.
+- Personalized training recommendations.
+- Relevant platform announcements.
+
+Every statistic must originate from real application data.
+
+Display meaningful empty states for new users.
+
+## 11. Competitive Rating System
+
+Implement a mathematically correct and thoroughly tested Glicko or Glicko-2 rating system.
+
+Prefer Glicko-2 if it integrates appropriately with the existing architecture.
+
+Store independent ratings for:
+
+- Bullet.
+- Blitz.
+- Rapid.
+- Classical.
+- Daily Chess.
+- Chess960.
+- Other competitive variants.
+- Rated puzzles.
+- Additional competitive modes where appropriate.
+
+Store:
+
+- Current rating.
+- Rating deviation.
+- Volatility if required by the selected algorithm.
+- Highest rating.
+- Lowest rating.
+- Provisional status.
+- Total games.
+- Wins.
+- Draws.
+- Losses.
+- Last rated activity.
+- Historical rating changes.
+
+Implement provisional ratings for new players.
+
+Support an optional onboarding skill assessment or initial skill selection.
+
+Use documented initial-rating defaults.
+
+Apply rating changes atomically and exactly once per completed rated game.
+
+Handle:
+
+- Inactivity.
+- Draws.
+- New players.
+- Aborted games.
+- Disconnections.
+- Invalidated games.
+- Confirmed cheating.
+- Rating refunds.
+- Repeated-opponent abuse.
+- Concurrent match completion.
+
+Computer games, private training games, and casual games must not affect human competitive ratings.
+
+Prevent users from manipulating ratings through client requests or replayed events.
+
+## 12. Global and Friends Leaderboards
+
+Implement comprehensive real-time or efficiently refreshed rankings.
+
+Provide:
+
+- Global KapChess rankings.
+- Friends-only rankings.
+- Bullet rankings.
+- Blitz rankings.
+- Rapid rankings.
+- Classical rankings.
+- Daily Chess rankings.
+- Puzzle rankings.
+- Variant rankings.
+- Tournament rankings.
+- League rankings.
+- Weekly rankings.
+- Monthly rankings.
+- All-time rankings.
+- Personal records.
+- Win streaks.
+
+Show:
+
+- Rank.
+- Username.
+- Avatar.
+- Rating.
+- Rating change.
+- Games played.
+- Win rate.
+- Recent activity.
+- Movement in ranking.
+
+Implement pagination, search, filters, and user-profile navigation.
+
+Define eligibility requirements to prevent provisional or inactive accounts from distorting competitive rankings.
+
+Optimize leaderboard queries using indexes, caching, or materialized summaries where appropriate.
+
+Never publish fictional rankings or statistics.
+
+## 13. Computer Opponents and AI Personalities
+
+Implement an extensive computer-opponent system.
+
+Support approximate difficulty levels ranging from complete beginner to maximum engine strength.
+
+Provide:
+
+- Beginner bots.
+- Casual bots.
+- Intermediate bots.
+- Advanced bots.
+- Expert bots.
+- Master-level bots.
+- Maximum-strength Stockfish.
+- Adaptive opponents.
+- Custom difficulty opponents.
+
+Create original bot personalities with unique:
+
+- Names.
+- Avatars.
+- Estimated strength.
+- Playing styles.
+- Opening preferences.
+- Tactical tendencies.
+- Defensive tendencies.
+- Strategic preferences.
+- Dialogue and personality.
+
+Examples of playing styles:
+
+- Aggressive attacker.
+- Tactical specialist.
+- Positional player.
+- Defensive specialist.
+- Gambit player.
+- Endgame specialist.
+- Balanced player.
+
+Develop a flagship maximum-strength opponent named **Kapstreme**.
+
+Kapstreme must use the strongest practical engine configuration permitted by the user's device and configured resource limits.
+
+Implement lower-strength bots using calibrated move selection, appropriate engine constraints, and controlled mistakes.
+
+Do not simply add random illegal moves or unrealistic blunders.
+
+Benchmark bot strength through automated engine matches and reference opponents.
+
+Clearly identify displayed bot ratings as approximate calibrated strength estimates.
+
+Add:
+
+- Timed and untimed games.
+- Color selection.
+- Custom starting positions.
+- Assistance modes.
+- Hints.
+- Optional takebacks.
+- Evaluation visibility.
+- Post-game analysis.
+- Bot-specific achievements.
+- Completion records.
+
+Use original bot characters rather than copying Chess.com characters or claiming affiliation with real chess players.
+
+## 14. Complete Game Review System
+
+Develop a professional automated post-game review system.
+
+Allow users to analyze every completed game.
+
+Game Review must include:
+
+- Overall game summary.
+- White and Black accuracy scores.
+- Evaluation graph.
+- Move-by-move evaluation.
+- Best-move suggestions.
+- Alternative variations.
+- Opening identification.
+- Critical moments.
+- Missed opportunities.
+- Tactical mistakes.
+- Positional mistakes.
+- Turning points.
+- Performance by game phase.
+- Estimated game performance, clearly distinguished from actual rating.
+
+Classify moves into meaningful categories such as:
+
+- Brilliant.
+- Great.
+- Best.
+- Excellent.
+- Good.
+- Book.
+- Inaccuracy.
+- Mistake.
+- Miss.
+- Blunder.
+
+Develop original, documented classification algorithms using engine evaluation changes, win-probability changes, tactical context, and position characteristics.
+
+Do not claim to reproduce Chess.com's proprietary classification or accuracy formulas exactly.
+
+Create an original KapChess Accuracy metric that is consistent, mathematically documented, and reproducible.
+
+Distinguish between engine centipawn evaluation, mate scores, expected outcome, and accuracy.
+
+Avoid misclassifying forced moves or already-lost positions.
+
+Provide a chess coach that explains:
+
+- Why a move was strong or weak.
+- What tactical opportunity was available.
+- What threat was overlooked.
+- Why an alternative move is preferable.
+- How the player can improve.
+
+Generate explanations using verified engine variations, deterministic chess concepts, and carefully validated templates.
+
+Do not require paid language-model APIs for standard review functionality.
+
+Any optional language-model integration must be grounded in verified chess-engine output and must never invent legal moves or tactical conclusions.
+
+Allow users to retry mistakes interactively and continue playing from any reviewed position.
+
+## 15. Advanced Analysis Board
+
+Create a standalone professional analysis workspace.
+
+Support:
+
+- Free board exploration.
+- Stockfish evaluation.
+- Configurable engine depth.
+- Multiple candidate lines.
+- Evaluation bar.
+- Evaluation graph.
+- Move tree.
+- Alternative variations.
+- Nested variations.
+- Move annotations.
+- Comments.
+- Numerical Annotation Glyphs.
+- Arrow and square annotations.
+- Position setup.
+- Board editor.
+- FEN import and export.
+- PGN import and export.
+- Multiple-game PGN files.
+- Opening Explorer integration.
+- Board orientation.
+- Search cancellation.
+- Saving analysis.
+- Sharing analysis.
+- Playing against the engine from any valid position.
+
+Analysis must be responsive and cancellable.
+
+Prevent access to integrated engine assistance from active rated-game interfaces.
+
+## 16. Chess Puzzles
+
+Implement a complete tactical training system using properly licensed puzzle datasets.
+
+Evaluate the Lichess open database as a potential source:
+
+https://database.lichess.org/
+
+Verify dataset licenses before downloading, processing, storing, or redistributing content.
+
+Do not scrape Chess.com's protected puzzle database.
+
+Support:
+
+- Rated puzzles.
+- Unrated puzzles.
+- Difficulty selection.
+- Automatic difficulty adjustment.
+- Puzzle themes.
+- Custom training sessions.
+- Puzzle bookmarks.
+- Previously failed puzzles.
+- Puzzle history.
+- Personalized recommendations.
+- Puzzle explanations.
+- Alternative-line analysis.
+- Puzzle performance statistics.
+- Puzzle streaks.
+
+Include themes such as:
+
+- Mate in one.
+- Mate in two.
+- Mate in three or more.
+- Forks.
+- Pins.
+- Skewers.
+- Discovered attacks.
+- Double attacks.
+- Hanging pieces.
+- Deflections.
+- Sacrifices.
+- Trapped pieces.
+- Back-rank tactics.
+- Defensive moves.
+- Endgame tactics.
+- Promotion.
+- Zugzwang.
+
+Verify puzzle positions and solutions.
+
+Handle multiple valid solutions correctly when applicable.
+
+Use a dedicated puzzle rating system.
+
+Prevent rating farming and repeated submission exploits.
+
+Avoid loading the entire puzzle database into memory.
+
+Use efficient indexed selection and incremental dataset imports.
+
+## 17. Puzzle Rush, Battle, and Daily Puzzle
+
+Implement equivalents of Chess.com's competitive puzzle modes.
+
+### KapChess Puzzle Rush
+
+Support:
+
+- Three-minute mode.
+- Five-minute mode.
+- Survival mode.
+- Increasing difficulty.
+- Limited mistakes.
+- Personal high scores.
+- Friends rankings.
+- Global rankings.
+- Historical performance.
+
+### KapChess Puzzle Battle
+
+Implement real-time puzzle competitions between users.
+
+Support:
+
+- Fair matchmaking.
+- Equivalent puzzle difficulty.
+- Synchronized timers.
+- Live score updates.
+- Challenge invitations.
+- Competitive results.
+- Dedicated rankings.
+- Anti-cheat validation.
+
+### Daily Puzzle
+
+Provide:
+
+- A new puzzle every day.
+- Configurable timezone-based daily refresh.
+- Difficulty scheduling.
+- Completion tracking.
+- Streaks.
+- Limited attempts or optional lives.
+- Hints.
+- Solution explanations.
+- Previous daily puzzles.
+- Shareable completion results.
+
+Ensure that daily puzzle generation and assignment remain consistent and persistent.
+
+## 18. Complete Chess Learning Academy
+
+Create a structured educational section named KapChess Academy.
+
+Provide learning paths from beginner to advanced.
+
+### Beginner Curriculum
+
+- Board setup.
+- Piece movement.
+- Captures.
+- Check.
+- Checkmate.
+- Castling.
+- En passant.
+- Promotion.
+- Basic opening principles.
+- Fundamental tactical patterns.
+
+### Intermediate Curriculum
+
+- Tactical combinations.
+- Piece coordination.
+- Opening development.
+- King safety.
+- Pawn structures.
+- Positional weaknesses.
+- Strategic planning.
+- Calculation.
+- Fundamental endgames.
+
+### Advanced Curriculum
+
+- Advanced positional concepts.
+- Complex tactics.
+- Opening preparation.
+- Strategic sacrifices.
+- Advanced pawn structures.
+- Prophylaxis.
+- Calculation and visualization.
+- Advanced endgames.
+- Practical competitive decision-making.
+
+Implement:
+
+- Interactive lessons.
+- Original written explanations.
+- Demonstration boards.
+- Guided moves.
+- Exercises.
+- Immediate feedback.
+- Lesson completion.
+- Course progress.
+- Skill assessments.
+- Personalized recommendations.
+- Spaced repetition.
+- Achievement rewards.
+
+Use original educational content or appropriately licensed materials.
+
+Do not copy Chess.com's premium lessons, videos, or proprietary course content.
+
+## 19. Opening Explorer
+
+Create a complete opening research and training section.
+
+Include:
+
+- Opening names.
+- ECO codes.
+- Main variations.
+- Alternative variations.
+- Move popularity.
+- White win percentage.
+- Black win percentage.
+- Draw percentage.
+- Game counts.
+- Engine evaluation.
+- Opening descriptions.
+- Typical strategic ideas.
+- Common traps.
+- Example games.
+- Personal opening statistics.
+
+Support multiple data sources:
+
+- KapChess games.
+- Properly licensed master-game databases.
+- Publicly available opening datasets with verified usage rights.
+- User-imported PGN collections.
+
+Allow filtering by rating, date, time control, color, and dataset.
+
+Implement an opening repertoire trainer.
+
+Users should be able to:
+
+- Create personal repertoires.
+- Save preferred variations.
+- Practice opening sequences.
+- Receive correction feedback.
+- Identify weak opening lines.
+- Review opening mistakes from previous games.
+- Train using spaced repetition.
+
+Never fabricate game counts or opening statistics.
+
+## 20. Endgame Training
+
+Implement comprehensive interactive endgame training.
+
+Include:
+
+- King and pawn versus king.
+- Queen versus king.
+- Rook versus king.
+- Two bishops versus king.
+- Bishop and knight versus king.
+- Opposition.
+- Key squares.
+- Pawn races.
+- Rook endgames.
+- Queen endgames.
+- Minor-piece endgames.
+- Practical defensive endgames.
+- Advanced theoretical positions.
+
+Provide explanations, guided practice, engine opponents, success tracking, and performance statistics.
+
+Use properly licensed tablebases where appropriate.
+
+Support remote or on-demand tablebase queries rather than downloading extremely large datasets to production infrastructure.
+
+Clearly distinguish perfect tablebase results from normal engine estimates.
+
+## 21. Tournaments and Competitive Events
+
+Implement a complete tournament management system.
+
+Support:
+
+- Arena tournaments.
+- Swiss tournaments.
+- Round-robin tournaments.
+- Knockout tournaments.
+- Daily Chess tournaments.
+- Private tournaments.
+- Public tournaments.
+- Club tournaments.
+- Rating-restricted tournaments.
+- Variant tournaments.
+- Scheduled tournaments.
+- Custom administrator-hosted events.
+
+Include:
+
+- Registration.
+- Start and end times.
+- Eligibility rules.
+- Pairing algorithms.
+- Automatic match creation.
+- Real-time standings.
+- Scoring.
+- Tie-break systems.
+- Withdrawal.
+- Reconnection.
+- Late joining where appropriate.
+- Tournament archives.
+- Tournament winners.
+- Awards.
+- Spectator access.
+- Organizer tools.
+
+Verify pairings and scoring algorithms thoroughly.
+
+Prevent duplicate pairings, invalid round transitions, and tournament deadlocks.
+
+Implement persistent scheduling that survives application restarts.
+
+## 22. Player Leagues
+
+Develop a weekly competitive progression system inspired by major chess platforms.
+
+Create original league identities, for example:
+
+- Bronze.
+- Silver.
+- Gold.
+- Platinum.
+- Diamond.
+- Master.
+- Grandmaster.
+- Legend.
+- Kapstreme.
+
+Implement:
+
+- Weekly divisions.
+- Competitive points.
+- Promotion.
+- Configurable relegation.
+- Weekly resets.
+- League leaderboards.
+- Progress tracking.
+- Historical league achievements.
+- Seasonal rewards.
+- Friends comparisons.
+
+League progression must remain independent of competitive chess rating.
+
+Prevent points farming through repeatedly arranged games or suspicious results.
+
+## 23. Clubs, Teams, and Social Features
+
+Create a complete chess community system integrated with existing KapsApp social infrastructure.
+
+Allow users to:
+
+- Create chess clubs.
+- Join public clubs.
+- Request access to private clubs.
+- Invite friends.
+- Manage club membership.
+- Assign club roles.
+- Participate in club tournaments.
+- Play club-versus-club matches.
+- Participate in correspondence team matches.
+- Participate in vote chess.
+- View club rankings.
+- Publish club announcements.
+- Participate in moderated club discussions.
+
+Reuse existing KapsApp messaging and moderation systems where appropriate.
+
+Implement permissions for:
+
+- Club owners.
+- Club administrators.
+- Moderators.
+- Tournament organizers.
+- Members.
+
+Integrate friend challenges, online presence, notifications, and direct profile navigation.
+
+Honor existing blocked-user and privacy settings.
+
+## 24. Chess Variants
+
+Implement a modular variant system supporting major Chess.com-style game modes.
+
+Include:
+
+- Standard Chess.
+- Chess960.
+- Crazyhouse.
+- Bughouse.
+- Four-Player Chess.
+- Four-Player Teams.
+- Four-Player Free-for-All.
+- King of the Hill.
+- Three-Check.
+- Atomic Chess.
+- Antichess.
+- Horde.
+- Racing Kings.
+- Fog of War.
+- Double Chess.
+- Custom variants where technically feasible.
+
+Audit the current Chess.com variant catalogue and include additional documented modes within the implementation scope.
+
+Each variant must have:
+
+- Independently validated rules.
+- Correct board representation.
+- Appropriate move generation.
+- Correct victory and draw conditions.
+- Dedicated matchmaking.
+- Compatible rating categories where appropriate.
+- Correct move notation and serialization.
+- Mobile-compatible interfaces.
+- Variant-specific testing.
+
+Never use the standard Stockfish engine for unsupported variants as if it understands their rules.
+
+Evaluate appropriately licensed variant-capable engines, such as Fairy-Stockfish, where compatible.
+
+For Fog of War, enforce information visibility on the server. Never transmit concealed positions to unauthorized clients.
+
+For Bughouse, implement synchronized boards, captured-piece transfers, team permissions, and race-condition protection.
+
+## 25. Local and Offline Chess
+
+Implement:
+
+- Two players on the same device.
+- Pass-and-play.
+- Untimed local games.
+- Timed local games.
+- Offline computer games where supported.
+- Offline analysis where supported.
+- Offline puzzle collections.
+- Saved local game recovery.
+
+Local games must remain separate from competitive ratings.
+
+Use safe offline persistence and synchronize only appropriate data when connectivity returns.
+
+Never attempt to continue an online rated game using an unverified offline game state.
+
+## 26. Spectator Mode and Live Events
+
+Implement a complete Watch section.
+
+Allow users to:
+
+- Watch public ongoing games.
+- Watch friends playing.
+- Browse high-rated games.
+- Watch tournament matches.
+- Follow live standings.
+- View move histories.
+- Follow featured events.
+- Replay completed games.
+
+Implement configurable spectator delays to reduce competitive abuse.
+
+Protect private matches and hidden-information variants.
+
+Spectator analysis must not leak to active participants.
+
+Where appropriate, support event organizers displaying schedules, games, standings, and authorized external broadcasts.
+
+Do not redistribute copyrighted broadcasts without permission.
+
+## 27. User Profiles and Performance Insights
+
+Create a detailed KapChess profile for each existing KapsApp user.
+
+Include:
+
+- Username.
+- Profile picture.
+- Chess biography.
+- Join date.
+- Online status, subject to privacy settings.
+- Current ratings.
+- Peak ratings.
+- Rating history.
+- Recent games.
+- Total wins, losses, and draws.
+- Win percentages.
+- Performance by color.
+- Performance by time control.
+- Most played openings.
+- Strongest openings.
+- Weakest openings.
+- Puzzle rating.
+- Puzzle statistics.
+- League progress.
+- Tournament results.
+- Achievements.
+- Longest winning streak.
+- Average opponent rating.
+
+Create a dedicated Insights dashboard with interactive graphs.
+
+Provide:
+
+- Daily, weekly, monthly, and annual activity.
+- Rating changes.
+- Opening performance.
+- Tactical strengths and weaknesses.
+- Accuracy trends.
+- Mistake patterns.
+- Endgame performance.
+- Performance by time of day.
+- Time-management patterns.
+- White-versus-Black comparisons.
+- Personalized training recommendations.
+
+Only show statistically meaningful insights when sufficient data exists.
+
+Clearly distinguish estimates from measured results.
+
+Honor all applicable privacy settings.
+
+## 28. Game Archive and Replay System
+
+Persist completed games securely.
+
+Allow users to:
+
+- Browse their game history.
+- Search by opponent.
+- Filter by result.
+- Filter by date.
+- Filter by rating.
+- Filter by opening.
+- Filter by time control.
+- Filter by variant.
+- Replay games.
+- Analyze games.
+- Download PGN files.
+- Export FEN positions.
+- Share authorized games.
+- Bookmark games.
+- Create personal game collections.
+
+Implement efficient pagination and database indexing.
+
+Store sufficient information to reconstruct every game accurately.
+
+Support game replay using move-by-move navigation and optional autoplay.
+
+Never expose private games without authorization.
+
+## 29. Achievements and Gamification
+
+Create a comprehensive original achievement system.
+
+Include achievements for:
+
+- First game.
+- First victory.
+- First checkmate.
+- First rated game.
+- Rating milestones.
+- Winning streaks.
+- Puzzle milestones.
+- Puzzle Rush records.
+- Daily Puzzle streaks.
+- Lesson completion.
+- Opening mastery.
+- Endgame mastery.
+- Tournament participation.
+- Tournament victories.
+- League promotions.
+- Victories against computer opponents.
+- Defeating Kapstreme.
+- Long-term participation.
+
+Implement:
+
+- Achievement artwork.
+- Unlock animations.

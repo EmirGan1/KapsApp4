@@ -25,6 +25,7 @@ const GeceNobetiGame = lazy(() => import('./games/gece-nobeti/GeceNobetiGame'));
 const KapsStrikeGame = lazy(() => import('./games/kapsstrike/KapsStrikeGame'));
 const KapsCraftGame = lazy(() => import('./games/kapscraft/KapsCraftGame'));
 const HaxBallGame = lazy(() => import('./games/haxball/HaxBallGame'));
+const KapChessApp = lazy(() => import('./games/kapchess/KapChessApp'));
 import DungeonGame from './games/dungeon/DungeonGame';
 import KapstorialGame from './games/kapstorial/KapstorialGame';
 import CardTableLobbyModal, { CardTableInfo, CreateTableOptions } from './CardTableLobbyModal';
@@ -61,7 +62,7 @@ interface LeaderboardUser {
 }
 
 type GameCategory = 'all' | 'cards' | 'arcade' | 'strategy' | 'active_lobbies';
-type SelectedGameType = 'hub' | 'okey' | 'okey101' | 'uno' | 'drawguess' | 'blackjack' | 'batak' | 'poker' | 'battleroyale' | 'party' | 'billiards' | 'kapstorial' | 'dungeon' | 'kapsstrike' | 'kapscraft' | 'haxball' | 'gece-nobeti';
+type SelectedGameType = 'hub' | 'okey' | 'okey101' | 'uno' | 'drawguess' | 'blackjack' | 'batak' | 'poker' | 'battleroyale' | 'party' | 'billiards' | 'kapstorial' | 'dungeon' | 'kapsstrike' | 'kapscraft' | 'haxball' | 'kapchess' | 'gece-nobeti';
 
 export default function Games(props: GamesProps) {
   const location = useLocation();
@@ -82,7 +83,7 @@ export default function Games(props: GamesProps) {
 
   return <>
     <GamesContent {...props} selectedGame={selectedGame} setSelectedGame={setSelectedGame} />
-    {selectedGame !== 'hub' && selectedGame !== 'haxball' && <div className="absolute bottom-16 left-3 z-40 max-w-[calc(100%-1.5rem)] rounded-xl bg-white p-1 text-slate-900 shadow dark:bg-slate-950 dark:text-white">
+    {selectedGame !== 'hub' && selectedGame !== 'haxball' && selectedGame !== 'kapchess' && <div className="absolute bottom-16 left-3 z-40 max-w-[calc(100%-1.5rem)] rounded-xl bg-white p-1 text-slate-900 shadow dark:bg-slate-950 dark:text-white">
       <InvitePlayer key={selectedGame} socket={props.socket} activity={selectedGame} userId={props.currentUserId} />
     </div>}
   </>;
@@ -129,6 +130,11 @@ function GamesContent({
         if (room) {
           setSelectedGameTableId(room);
         }
+      } else if (oyun === 'kapchess') {
+        setSelectedGame('kapchess');
+        if (room) {
+          setSelectedGameTableId(room);
+        }
       }
     };
     checkParams();
@@ -146,6 +152,11 @@ function GamesContent({
         }
       } else if (e.detail?.game === 'haxball') {
         setSelectedGame('haxball');
+        if (e.detail?.roomId) {
+          setSelectedGameTableId(String(e.detail.roomId));
+        }
+      } else if (e.detail?.game === 'kapchess') {
+        setSelectedGame('kapchess');
         if (e.detail?.roomId) {
           setSelectedGameTableId(String(e.detail.roomId));
         }
@@ -537,6 +548,22 @@ function GamesContent({
     );
   }
 
+  if (selectedGame === 'kapchess') {
+    return (
+      <Suspense fallback={<div role="status" className="p-8 text-center font-bold text-emerald-500">KapChess yükleniyor...</div>}>
+        <KapChessApp
+          socket={socket}
+          currentUser={{ id: currentUserId, username, avatar }}
+          initialRoomCode={selectedGameTableId}
+          onExit={() => {
+            setSelectedGame('hub');
+            setSelectedGameTableId(null);
+          }}
+        />
+      </Suspense>
+    );
+  }
+
   if (selectedGame === 'gece-nobeti') return <Suspense fallback={<div role="status" className="p-8">Gece Nöbeti yükleniyor…</div>}><GeceNobetiGame onBack={() => setSelectedGame('hub')}/></Suspense>;
 
   if (selectedGame === 'dungeon') return <DungeonGame socket={socket} currentUserId={currentUserId} onBack={() => setSelectedGame('hub')} />;
@@ -561,6 +588,48 @@ function GamesContent({
 
   // Games definition list
   const allGames = [
+    {
+      id: 'kapchess',
+      title: 'KapChess',
+      subtitle: 'Play, compete, learn, and master chess. • Stockfish 19 NNUE, 11 Varyant, Glicko-2, Bulmacalar & Akademi',
+      category: ['strategy'],
+      badge: 'YENİ',
+      badgeColor: 'bg-emerald-500 text-slate-950 font-black',
+      gradient: 'from-emerald-700 via-teal-800 to-slate-900',
+      icon: '♞',
+      capacity: 'Canlı 1v1, Günlük, Turnuva & 14 Bot',
+      activeRooms: activeTables.filter(t => (t.gameType as any) === 'kapchess').length,
+      features: [
+        'Stockfish 19 WASM NNUE Motoru, 14 Orijinal Bot (Kapstreme 3200+ dahil) & MultiPV Analiz',
+        'Bullet, Blitz, Rapid, Classical, Günlük Satranç & 11 Oynanabilir Varyant (Chess960, Atomic, Fog of War, Crazyhouse...)',
+        'Doğrulanmış Glicko-2 Derecelendirme, Bulmaca / Puzzle Rush / PvP Puzzle Battle, Akademi, Açılışlar & Oyun İnceleme',
+        'Swiss / Arena / Round-Robin / Knockout Turnuvalar, Haftalık Ligler, Kulüpler & Vote Chess'
+      ],
+      preview: (
+        <div className="flex items-center justify-between py-2.5 px-3.5 w-full gap-3 rounded-xl bg-slate-950 border border-emerald-500/30">
+          <div className="flex items-center gap-3">
+            <div className="grid grid-cols-2 w-8 h-8 rounded overflow-hidden border border-emerald-400/40 shrink-0">
+              <div className="bg-[#ebecd0] flex items-center justify-center text-[11px] leading-none text-slate-900">♔</div>
+              <div className="bg-[#739552] flex items-center justify-center text-[11px] leading-none text-white">♞</div>
+              <div className="bg-[#739552] flex items-center justify-center text-[11px] leading-none text-white">♟</div>
+              <div className="bg-[#ebecd0] flex items-center justify-center text-[11px] leading-none text-slate-900">♕</div>
+            </div>
+            <div className="text-left">
+              <div className="text-base font-black tracking-tight text-white leading-tight">
+                KAP<span className="text-emerald-400">CHESS</span>
+              </div>
+              <div className="text-[11px] text-emerald-200/80">Stockfish 19 NNUE · 11 Varyant · Glicko-2</div>
+            </div>
+          </div>
+          <span className="text-xs font-mono text-emerald-300 shrink-0 tabular-nums">Kapstreme 3200+</span>
+        </div>
+      ),
+      actionPrimary: 'KapChess Aç',
+      onClick: () => {
+        setSelectedGameTableId(null);
+        setSelectedGame('kapchess');
+      }
+    },
     {
       id: 'haxball',
       title: 'KapsBall (HaxBall)',
