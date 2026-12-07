@@ -38,7 +38,7 @@ import {
 import { StockfishWorkerEngine } from '../../../games/kapchess/engine';
 import { kapChessAudio } from '../../../games/kapchess/audio';
 import { getDailyPuzzle } from '../../../games/kapchess/puzzles';
-import { getApiUrl, getAuthHeaders } from '../../../utils/api';
+import { kapChessApiFetch } from '../../../games/kapchess/api';
 import { KapChessEmblemSvg } from './ChessPieceSvg';
 import { PlayOnlineView, type OpenChallengeItem } from './views/PlayOnlineView';
 import { ComputerView } from './views/ComputerView';
@@ -89,8 +89,12 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
   const [section, setSection] = useState<KapChessSection>('home');
   const [bootstrap, setBootstrap] = useState<BootstrapResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const bootstrapRequest = useRef(0);
   const [settings, setSettings] = useState<KapChessSettings>(DEFAULT_KAPCHESS_SETTINGS);
   const [activeGame, setActiveGame] = useState<KapChessGameState | null>(null);
+  const activeGameRef = useRef(activeGame);
+  activeGameRef.current = activeGame;
   const [isQueued, setIsQueued] = useState<boolean>(false);
   const [queueCount, setQueueCount] = useState<number>(0);
 
@@ -126,45 +130,59 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3600);
   }, []);
 
-  const apiFetch = useCallback(async (path: string, init?: RequestInit) => {
-    const res = await fetch(getApiUrl(path), {
-      ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-        ...(init?.headers ?? {}),
-      },
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.error || `Request failed (${res.status})`);
-    }
-    return res.json();
-  }, []);
+  const apiFetch = kapChessApiFetch;
 
   const refreshBootstrap = useCallback(async () => {
+    const request = ++bootstrapRequest.current;
     try {
       const data: BootstrapResponse = await apiFetch('/api/kapchess/bootstrap');
+      if (request !== bootstrapRequest.current) return;
+      if (!data?.ratings?.rapid || !data.ratings.blitz || !data.ratings.bullet || !data.ratings.puzzles || !data.settings || !data.league || !data.puzzleStats || !Array.isArray(data.activeLiveGames)) {
+        throw new Error('KapChess returned an invalid startup response. Please retry.');
+      }
       setBootstrap(data);
+      setBootstrapError(null);
       setSettings(data.settings);
       setQueueCount(data.queueCount);
-      if (!activeGame && data.activeLiveGames.length > 0) {
+      if (!activeGameRef.current && data.activeLiveGames.length > 0) {
         const g = data.activeLiveGames[0];
+        activeGameRef.current = g;
         setActiveGame(g);
-        socket?.emit('kapchess:join_game', { gameId: g.id });
+        if (socket?.connected) socket.emit('kapchess:join_game', { gameId: g.id });
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to connect to KapChess.');
+      if (request === bootstrapRequest.current) {
+        setBootstrapError(err instanceof Error ? err.message : 'Failed to connect to KapChess.');
+      }
     } finally {
-      setLoading(false);
+      if (request === bootstrapRequest.current) setLoading(false);
     }
-  }, [apiFetch, socket, showToast]);
+  }, [socket]);
 
-  useEffect(() => {
-    refreshBootstrap();
+  const refreshLibrary = useCallback(() => {
     apiFetch('/api/kapchess/repertoires').then((d) => setRepertoires(d.repertoires ?? [])).catch(() => {});
     apiFetch('/api/kapchess/studies').then((d) => setStudies(d.studies ?? [])).catch(() => {});
   }, []);
+
+  const retryBootstrap = useCallback(() => {
+    setLoading(true);
+    refreshBootstrap();
+    refreshLibrary();
+  }, [refreshBootstrap, refreshLibrary]);
+
+  useEffect(() => {
+    retryBootstrap();
+    const onConnect = () => {
+      refreshBootstrap();
+      refreshLibrary();
+      if (activeGameRef.current?.status === 'active') socket?.emit('kapchess:join_game', { gameId: activeGameRef.current.id });
+    };
+    socket?.on('connect', onConnect);
+    return () => {
+      ++bootstrapRequest.current;
+      socket?.off('connect', onConnect);
+    };
+  }, [socket, retryBootstrap, refreshBootstrap, refreshLibrary]);
 
   // Handle deep-link invite (?oyun=kapchess&room=ch_... or kc_...)
   useEffect(() => {
@@ -274,9 +292,9 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
   const dailyPuzzle = getDailyPuzzle();
 
   return (
-    <div className="min-h-[82vh] w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
+    <div className="flex-1 min-h-0 h-full w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
       {/* Top Bar */}
-      <header className="px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+      <header className="shrink-0 px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -362,7 +380,7 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
         </aside>
 
         {/* Scrollable Workspace */}
-        <main className="flex-1 min-w-0 p-4 md:p-5 overflow-y-auto">
+        <main className="flex-1 min-h-0 min-w-0 p-4 md:p-5 overflow-y-auto overscroll-contain">
           {/* Mobile Horizontal Section Bar */}
           <div className="flex md:hidden gap-1.5 overflow-x-auto pb-3 mb-3 border-b border-slate-200 dark:border-slate-800">
             {navItems.map((item) => {
@@ -383,8 +401,19 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
             })}
           </div>
 
-          {loading ? (
-            <div className="py-16 text-center text-sm text-slate-500">Loading KapChess...</div>
+          {bootstrapError && (
+            <div role="alert" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 p-4 text-sm text-amber-900 dark:text-amber-100">
+              <p className="font-bold">KapChess could not load account data.</p>
+              <p className="mt-1 break-words">{bootstrapError}</p>
+              <p className="mt-1">{bootstrap ? 'Previously loaded data is shown. Retry to update it.' : 'Account features need a connection. The local analysis board is still available.'}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" disabled={loading} onClick={retryBootstrap} className="rounded-lg bg-emerald-700 text-white px-3 py-2 font-bold disabled:opacity-50">Retry connection</button>
+                <button type="button" onClick={() => setSection('analysis')} className="rounded-lg border border-amber-500 px-3 py-2 font-semibold">Open analysis board</button>
+              </div>
+            </div>
+          )}
+          {loading && !bootstrap && section !== 'analysis' && section !== 'review' ? (
+            <div role="status" className="py-16 text-center text-sm text-slate-500">Loading KapChess...</div>
           ) : (
             <>
               {/* ---------------- HOME DASHBOARD ---------------- */}
