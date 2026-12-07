@@ -1,0 +1,59 @@
+name: Isolated deployment validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [fix/frontend-loading-safety]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit
+      - name: Report dependency advisories (read-only)
+        shell: bash
+        run: |
+          code=0
+          npm audit --json > /tmp/kapsapp-audit.json || code=$?
+          node --input-type=commonjs <<'NODE'
+          const a = require('/tmp/kapsapp-audit.json');
+          if (a.error || !a.metadata) throw new Error(JSON.stringify(a.error || a));
+          console.log(JSON.stringify({ totals: a.metadata.vulnerabilities, findings: a.vulnerabilities }, null, 2));
+          NODE
+          echo "npm audit exit code: $code"
+      - name: Guard database files
+        run: npm run check:db-guard
+      - name: Test Minecraft with isolated fixtures
+        run: npm run test:minecraft
+      - name: Build production bundle
+        run: npm run build
+      - name: Measure initial entry scripts
+        shell: bash
+        run: |
+          node --input-type=commonjs <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const zlib = require('node:zlib');
+          const html = fs.readFileSync('dist/index.html', 'utf8');
+          const entries = [...html.matchAll(/(?:src|href)=["'](\/assets\/[^"']+\.js)["']/g)].map(x => x[1]);
+          let bytes = 0, gzip = 0;
+          for (const entry of new Set(entries)) {
+            const data = fs.readFileSync(path.join('dist', entry));
+            const compressed = zlib.gzipSync(data).length;
+            bytes += data.length; gzip += compressed;
+            console.log(entry, data.length, compressed);
+          }
+          if (!entries.length) throw new Error('No entry scripts found');
+          console.log(JSON.stringify({ initialScriptBytes: bytes, initialScriptGzipBytes: gzip }));
+          NODE

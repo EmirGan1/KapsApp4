@@ -1,7 +1,6 @@
 import MinecraftStatus from "./components/MinecraftStatus";
 import { recordDeletion, recordClear } from "./utils/contentDeletion";
 import { removeFromGlobalCache, clearGlobalCache } from "./utils/globalChatCache";
-import PostDetail from "./components/PostDetail";
 import { notificationPostPath, postIdFromPath } from "./shared/socialNavigation";
 import { resolveProfile } from "./components/UserProfileLink";
 import { MentionTargetPreview, notifyMentionsChanged, mentionPersisted } from "./components/Mentions";
@@ -62,7 +61,6 @@ import { ParsedIncomingCallPayload } from "./utils/incomingCallPayload";
 import Auth from "./components/Auth";
 import ResetPasswordView from "./components/ResetPasswordView";
 import Dashboard from "./components/Dashboard";
-import Feed from "./components/Feed";
 import Chats from "./components/Chats";
 import Friends from "./components/Friends";
 import Profile from "./components/Profile";
@@ -71,21 +69,15 @@ import Notifications from "./components/Notifications";
 import Games from "./components/Games";
 import VoiceChat from "./components/VoiceChat";
 import LiveMap from "./components/LiveMap";
-import WeatherDashboard from "./components/WeatherDashboard";
-import SnowForecastPanel from "./components/SnowForecastPanel";
-import AyvalikCasPanel from "./components/AyvalikCasPanel";
 import NewYearDrawPanel from "./components/NewYearDrawPanel";
 import Settings from "./components/Settings";
 import CommandPalette from "./components/CommandPalette";
 import Announcements, { AnnouncementItem } from "./components/Announcements";
-import KapsculatorHub from "./components/KapsculatorHub";
 import IbM27ExamsPanel from "./components/IbM27ExamsPanel";
 import AnnouncementModal from "./components/AnnouncementModal";
 import ToastContainer, { ToastItem } from "./components/ToastContainer";
 import DeviceBanScreen from "./components/DeviceBanScreen";
-import Agenda from "./components/Agenda";
 import AdminPanel from "./components/AdminPanel";
-import SubjectsDirectory from "./components/SubjectsDirectory";
 import BottomNav from "./components/BottomNav";
 import MobileConnectivityBanner from "./components/MobileConnectivityBanner";
 import { CallProvider } from "./context/CallContext";
@@ -110,8 +102,22 @@ import {
 } from "./utils/preferences";
 
 import { SUBJECTS } from "./utils/subjectResources";
-import SubjectResources from "./components/SubjectResources";
 import AiChecker, { clearLegacyAiCheckerData } from "./components/AiChecker";
+
+// Load route-only tools on demand; keep always-mounted games, voice and map intact.
+const KapsculatorHub = lazy(() => import("./components/KapsculatorHub"));
+const Agenda = lazy(() => import("./components/Agenda"));
+const WeatherDashboard = lazy(() => import("./components/WeatherDashboard"));
+const SnowForecastPanel = lazy(() => import("./components/SnowForecastPanel"));
+const AyvalikCasPanel = lazy(() => import("./components/AyvalikCasPanel"));
+const SubjectsDirectory = lazy(() => import("./components/SubjectsDirectory"));
+const SubjectResources = lazy(() => import("./components/SubjectResources"));
+const Feed = lazy(() => import("./components/Feed"));
+const PostDetail = lazy(() => import("./components/PostDetail"));
+
+function RouteLoading() {
+  return <p role="status" className="m-auto p-4 text-sm text-slate-500 dark:text-slate-400">Yükleniyor…</p>;
+}
 
 const TravelPlanner = lazy(() => import("./components/travel/TravelPlanner"));
 const KapsGerman = lazy(() => import("./components/german/KapsGerman"));
@@ -2040,7 +2046,7 @@ export default function App() {
           />
         )}
         {activeTab === 'ib-calculator' && (
-          <KapsculatorHub currentUserRoles={currentUserRoles} />
+          <Suspense fallback={<RouteLoading />}><KapsculatorHub currentUserRoles={currentUserRoles} /></Suspense>
         )}
         {(activeTab === 'kapsapp-ai' || hasOpenedKapsAi) && (
           <Suspense fallback={activeTab === 'kapsapp-ai' ? <p role="status" className="m-auto text-sm text-slate-500">Sohbet açılıyor…</p> : null}>
@@ -2051,12 +2057,12 @@ export default function App() {
           <AiChecker key={username.toLowerCase()} active={activeTab === 'ai-checker'} />
         )}
         {activeTab === 'agenda' && (
-          <Agenda 
+          <Suspense fallback={<RouteLoading />}><Agenda 
             socket={socket} 
             currentUserId={currentUserId} 
             currentUsername={username} 
             currentUserRoles={currentUserRoles}
-          />
+          /></Suspense>
         )}
         {activeTab === 'global' && <GlobalChat socket={socket} currentUserId={currentUserId} currentUsername={username} onlineUsers={onlineUsers} onUserClick={handleUserClick} />}
         {activeTab === 'chats' && (
@@ -2075,14 +2081,14 @@ export default function App() {
             onActiveChatChange={setIsChatOpen}
           />
         )}
-        {activeTab === 'feed' && (postIdFromPath(location.pathname) ? <PostDetail key={postIdFromPath(location.pathname)} postId={postIdFromPath(location.pathname)!} socket={socket} currentUserId={currentUserId} currentUsername={username} onUserClick={handleUserClick} /> : <Feed socket={socket} currentUserId={currentUserId} currentUsername={username} onUserClick={handleUserClick} />)}
+        {activeTab === 'feed' && (postIdFromPath(location.pathname) ? <Suspense fallback={<RouteLoading />}><PostDetail key={postIdFromPath(location.pathname)} postId={postIdFromPath(location.pathname)!} socket={socket} currentUserId={currentUserId} currentUsername={username} onUserClick={handleUserClick} /></Suspense> : <Suspense fallback={<RouteLoading />}><Feed socket={socket} currentUserId={currentUserId} currentUsername={username} onUserClick={handleUserClick} /></Suspense>)}
         {activeTab === 'folders' && (
-          <SubjectsDirectory 
+          <Suspense fallback={<RouteLoading />}><SubjectsDirectory 
             subjects={SUBJECTS}
             userRoles={currentUserRoles}
             onSelectSubject={handleSubjectClick} 
             socket={socket} 
-          />
+          /></Suspense>
         )}
         {activeTab === 'subject' && (
           !activeSubject || (!SUBJECTS.includes(activeSubject) && !SUBJECTS.some(s => s.toLowerCase() === (activeSubject || '').toLowerCase())) ? (
@@ -2107,21 +2113,21 @@ export default function App() {
               </div>
             </div>
           ) : resourceView === "sec" || resourceView === "ia" || resourceView === "ee" ? (
-            <SubjectResources
+            <Suspense fallback={<RouteLoading />}><SubjectResources
               key={JSON.stringify([activeSubject, resourceView, resourceFolder])}
               subject={activeSubject}
               collection={resourceView === "sec" ? undefined : resourceView}
               folder={resourceFolder}
-            />
+            /></Suspense>
           ) : (
-            <Feed 
+            <Suspense fallback={<RouteLoading />}><Feed 
               socket={socket} 
               currentUserId={currentUserId} 
               currentUsername={username} 
               onUserClick={handleUserClick} 
               activeSubject={activeSubject} 
               onBackToFolders={() => handleTabChange('folders')}
-            />
+            /></Suspense>
           )
         )}
         {activeTab === 'friends' && (
@@ -2161,19 +2167,19 @@ export default function App() {
         
         {/* Weather Dashboard Tab */}
         {activeTab === 'weather' && (
-          <WeatherDashboard 
+          <Suspense fallback={<RouteLoading />}><WeatherDashboard 
             darkMode={darkMode}
             onBackToMain={() => handleTabChange('dashboard')} 
             onOpenSnowForecast={() => handleTabChange('snow-forecast')}
-          />
+          /></Suspense>
         )}
 
         {/* Dedicated Snow Forecast Tab */}
         {activeTab === 'snow-forecast' && (
-          <SnowForecastPanel
+          <Suspense fallback={<RouteLoading />}><SnowForecastPanel
             darkMode={darkMode}
             onBackToWeather={() => handleTabChange('weather')}
-          />
+          /></Suspense>
         )}
 
         {/* Yılbaşı Çekilişi 2026 Tab */}
@@ -2228,7 +2234,7 @@ export default function App() {
 
         {/* Ayvalık CAS 2026 Panel Tab (Arşivlendi) */}
         {activeTab === 'ayvalik-cas' && (
-          <AyvalikCasPanel 
+          <Suspense fallback={<RouteLoading />}><AyvalikCasPanel 
             socket={socket}
             currentUserId={currentUserId}
             currentUsername={username}
@@ -2237,7 +2243,7 @@ export default function App() {
             currentUserRoles={currentUserRoles}
             isEmirgan={isEmirgan}
             onBackToMain={() => handleTabChange('dashboard')}
-          />
+          /></Suspense>
         )}
 
         {/* Ayarlar (Settings) Tab */}
