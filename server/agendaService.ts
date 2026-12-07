@@ -364,6 +364,159 @@ export const FMV_ISIK_OCTOBER_LUNCH_MENU = [
   }
 ];
 
+/** Aralık 2026 öğle yemeği menüsü. */
+export const FMV_ISIK_DECEMBER_LUNCH_MENU = [
+  {
+    "event_date": "2026-12-01",
+    "title": "Öğle Yemeği: Etli Kış Türlüsü",
+    "event_time": "12:10 - 13:10",
+    "description": "• Mantar Çorbası\n• Etli Kış Türlüsü\n• Etli Kuru Fasulye\n• Pirinç Pilavı\n• Makarna Büfesi (Napoliten Sos)\n• Salata Büfesi (Karışık Turşu)\n• Çilek Kompostosu\n• Cacık"
+  },
+  {
+    "event_date": "2026-12-02",
+    "title": "Öğle Yemeği: Hindi Dökme Şiş / Patates Kavurma",
+    "event_time": "12:00 - 12:45",
+    "description": "• Kesme Sebze Çorbası\n• Hindi Dökme Şiş / Patates Kavurma\n• Arpa Şehriye Pilavı\n• Makarna Büfesi (Arrabbiata Sos)\n• Salata Büfesi (Zeytinyağlı Beyaz Lahana Kavurma)\n• Kabak Tatlısı\n• Yoğurt"
+  },
+  {
+    "event_date": "2026-12-03",
+    "title": "Öğle Yemeği: Kıymalı Ispanak Kavurma",
+    "event_time": "12:10 - 13:10",
+    "description": "• Mercimek Çorbası\n• Kıymalı Ispanak Kavurma\n• Kıymalı Karnabahar\n• Su Böreği\n• Makarna Büfesi (Peynir Sos)\n• Salata Büfesi (Ton Balığı)\n• Elma\n• Yoğurt"
+  },
+  {
+    "event_date": "2026-12-04",
+    "title": "Öğle Yemeği: Hasanpaşa Köfte",
+    "event_time": "12:10 - 13:10",
+    "description": "• Brokoli Çorbası\n• Hasanpaşa Köfte\n• Hindi Kavurma / Püre\n• Pirinç Pilavı\n• Makarna Büfesi (Domates Sos)\n• Salata Büfesi (Zeytinyağlı Brokoli)\n• Mandalina\n• Ayran"
+  },
+  {
+    "event_date": "2026-12-07",
+    "title": "Öğle Yemeği: Etli Nohut",
+    "event_time": "12:10 - 13:10",
+    "description": "• Düğün Çorbası\n• Etli Nohut\n• Kıymalı Lahana Graten\n• Arpa Şehriyeli Pirinç Pilavı\n• Salata Büfesi (Kısır)\n• Makarna Büfesi (Peynir Sos)\n• Elma\n• Yoğurt"
+  },
+  {
+    "event_date": "2026-12-08",
+    "title": "Öğle Yemeği: İzmir Köfte",
+    "event_time": "12:10 - 13:10",
+    "description": "• Alaca Çorba\n• İzmir Köfte\n• Hindi Haşlama\n• Bulgur Pilavı\n• Salata Büfesi (Coleslaw)\n• Makarna Büfesi (Domates Sos)\n• Bisküvili Pasta\n• Ayran"
+  },
+  {
+    "event_date": "2026-12-09",
+    "title": "Öğle Yemeği: Püreli Tas Kebabı",
+    "event_time": "12:00 - 12:45",
+    "description": "• Sıcak Ayranaşı Çorbası\n• Püreli Tas Kebabı\n• Pirinç Pilavı\n• Salata Büfesi (Zeytinyağlı Bamya)\n• Makarna Büfesi (Napoliten Sos)\n• Mandalina\n• Cacık"
+  },
+  {
+    "event_date": "2026-12-10",
+    "title": "Öğle Yemeği: Biber Dolması / Yoğurt",
+    "event_time": "12:10 - 13:10",
+    "description": "• Şehriye Çorbası\n• Biber Dolması / Yoğurt\n• Kıymalı Pırasa Kavurma\n• Patatesli Gül Böreği\n• Salata Büfesi (Ton Balığı)\n• Makarna Büfesi (Sebzeli Sos)\n• Çilek Kompostosu\n• Yoğurt"
+  },
+  {
+    "event_date": "2026-12-11",
+    "title": "Öğle Yemeği: Kıymalı Kaşarlı Pide / Kajun Baharatlı Patates",
+    "event_time": "12:10 - 13:10",
+    "description": "• Mercimek Çorbası\n• Kıymalı Kaşarlı Pide / Kajun Baharatlı Patates\n• Brokoli Havuç Sote\n• Salata Büfesi (Zeytinyağlı Barbunya)\n• Makarna Büfesi (Arrabbiata Sos)\n• Portakal\n• Ayran"
+  },
+  {
+    "event_date": "2026-12-14",
+    "title": "Öğle Yemeği: Piliç Roti / Elma Dilim Patates",
+    "event_time": "12:10 - 13:10",
+    "description": "• Mercimek Çorbası\n• Piliç Roti / Elma Dilim Patates\n• İç Pilav\n• Makarna Büfesi (Napoliten Sos)\n• Salata Büfesi (Zeytinyağlı Taze Fasulye)\n• Ekmek Kadayıfı\n• Ayran"
+  },
+  {
+    "event_date": "2026-12-15",
+    "title": "Öğle Yemeği: Kıymalı Bezelye",
+    "event_time": "12:10 - 13:10",
+    "description": "• Yoğurt Çorbası\n• Kıymalı Bezelye\n• Karnabahar Graten\n• Arpa Şehriyeli Pirinç Pilavı\n• Makarna Büfesi (Pesto Sos)\n• Salata Büfesi (Ton Balığı)\n• Mandalina\n• Yoğurt"
+  },
+  {
+    "event_date": "2026-12-16",
+    "title": "Öğle Yemeği: Ekşili Köfte",
+    "event_time": "12:00 - 12:45",
+    "description": "• Şafak Çorbası\n• Ekşili Köfte\n• Çıtır Hindi / Elma Dilim Patates\n• Bulgur Pilavı\n• Makarna Büfesi (Arrabbiata Sos)\n• Salata Büfesi (Kırmızı Pancar Salatası)\n• Çikolatalı Muhallebi\n• Yoğurt"
+  },
+  {
+    "event_date": "2026-12-17",
+    "title": "Öğle Yemeği: Kıymalı Yeşil Mercimek",
+    "event_time": "12:10 - 13:10",
+    "description": "• Tarhana Çorbası\n• Kıymalı Yeşil Mercimek\n• Bolonez Soslu Beyaz Lahana Lazanya\n• Tel Şehriyeli Bulgur Pilavı\n• Makarna Büfesi (Domates Sos)\n• Salata Büfesi (Patates Salatası)\n• Elma Kompostosu\n• Cacık"
+  },
+  {
+    "event_date": "2026-12-18",
+    "title": "Öğle Yemeği: Salçalı Biftek / Patates Püresi",
+    "event_time": "12:10 - 13:10",
+    "description": "• Şafak Çorbası\n• Salçalı Biftek / Patates Püresi\n• Pirinç Pilavı\n• Makarna Büfesi (Napoliten Sos)\n• Salata Büfesi (Piyaz)\n• Portakal\n• Ayran"
+  },
+  {
+    "event_date": "2026-12-21",
+    "title": "Öğle Yemeği: Pilav Üzeri Hindi Tiftik",
+    "event_time": "12:10 - 13:10",
+    "description": "• Mercimek Çorbası\n• Pilav Üzeri Hindi Tiftik\n• Patates Kavurma\n• Makarna Büfesi (Sebze Sos)\n• Salata Büfesi (Zeytinyağlı Bakliyat Salatası)\n• Mandalina\n• Ayran"
+  },
+  {
+    "event_date": "2026-12-22",
+    "title": "Öğle Yemeği: Etli Nohut",
+    "event_time": "12:10 - 13:10",
+    "description": "• Düğün Çorbası\n• Etli Nohut\n• Patlıcan Musakka\n• Pirinç Pilavı\n• Makarna Büfesi (Peynir Sos)\n• Salata Büfesi (Havuç Tarator)\n• Portakal\n• Kuru Cacık"
+  },
+  {
+    "event_date": "2026-12-23",
+    "title": "Öğle Yemeği: Piliç Haşlama (Bonfile)",
+    "event_time": "12:00 - 12:45",
+    "description": "• Şafak Çorbası\n• Piliç Haşlama (Bonfile)\n• Izgara Köfte / Fırın Patates\n• Tel Şehriyeli Bulgur Pilavı\n• Makarna Büfesi (Arrabbiata Sos)\n• Salata Büfesi (Pembe Sultan)\n• Baklava\n• Yoğurt"
+  },
+  {
+    "event_date": "2026-12-24",
+    "title": "Öğle Yemeği: Kıymalı Ispanak Kavurma",
+    "event_time": "12:10 - 13:10",
+    "description": "• Lebeniye Çorbası\n• Kıymalı Ispanak Kavurma\n• Kıymalı Karnabahar\n• Peynirli Su Böreği\n• Makarna Büfesi (Pesto Sos)\n• Salata Büfesi (Ton Balığı)\n• Elma\n• Yoğurt"
+  },
+  {
+    "event_date": "2026-12-25",
+    "title": "Öğle Yemeği: Çıtır Hindi / Sebze Sote",
+    "event_time": "12:10 - 13:10",
+    "description": "• Ezogelin Çorbası\n• Çıtır Hindi / Sebze Sote\n• İsveç Köfte / Sebze Sote\n• Pirinç Pilavı\n• Makarna Büfesi (Napoliten Sos)\n• Salata Büfesi (Portakallı Kereviz)\n• Supangle\n• Ayran"
+  },
+  {
+    "event_date": "2026-12-28",
+    "title": "Öğle Yemeği: Kabak Dolması / Yoğurt",
+    "event_time": "12:10 - 13:10",
+    "description": "• Mantar Çorbası\n• Kabak Dolması / Yoğurt\n• Kıymalı Pazı Kavurma / Yoğurt\n• Patatesli Rulo Börek\n• Makarna Büfesi (Domates Sos)\n• Salata Büfesi (Ton Balığı)\n• Elma\n• Yoğurt"
+  },
+  {
+    "event_date": "2026-12-29",
+    "title": "Öğle Yemeği: Karışık Pizza",
+    "event_time": "12:10 - 13:10",
+    "description": "• Süzme Mercimek Çorbası\n• Karışık Pizza\n• Patates ve Soğan Halkası\n• Makarna Büfesi (Peynir Sos)\n• Salata Büfesi (Yoğurtlu Amerikan Salatası)\n• Meyve Salatası\n• Ayran"
+  },
+  {
+    "event_date": "2026-12-30",
+    "title": "Öğle Yemeği: Sosyete Mantısı / Yoğurt Sos",
+    "event_time": "12:00 - 12:45",
+    "description": "• Düğün Çorbası\n• Sosyete Mantısı / Yoğurt Sos\n• Karnıyarık\n• Sebze Kavurma\n• Makarna Büfesi (Napoliten Sos)\n• Salata Büfesi (Kısır)\n• Mandalina\n• Cacık"
+  },
+  {
+    "event_date": "2026-12-31",
+    "title": "Öğle Yemeği: Hindi Tandır / Patates Püresi",
+    "event_time": "12:10 - 13:10",
+    "description": "• Lebeniye Çorbası\n• Hindi Tandır / Patates Püresi\n• İç Pilav\n• Makarna Büfesi (Sebze Sos)\n• Salata Büfesi (Portakallı Kereviz)\n• Kabak Tatlısı (Tahin Sosu, İsteğe Bağlı Ceviz)\n• Yoğurt"
+  }
+];
+
+export async function seedDecemberLunchMenu(client: Client) {
+  // Atomic replacement scoped exclusively to December 2026 food events.
+  await client.batch([
+    { sql: "DELETE FROM agenda_events WHERE event_type = 'food' AND event_date LIKE '2026-12-%'", args: [] },
+    ...FMV_ISIK_DECEMBER_LUNCH_MENU.map(item => ({
+      sql: "INSERT INTO agenda_events (title, event_date, event_time, event_type, description, created_by) VALUES (?, ?, ?, 'food', ?, 'emirgan')",
+      args: [item.title, item.event_date, item.event_time, item.description]
+    }))
+  ], "write");
+}
+
 export async function initAgendaTable(client: Client) {
   await client.execute(`CREATE TABLE IF NOT EXISTS agenda_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -420,6 +573,7 @@ export async function seedOctoberLunchMenu(client: Client) {
         });
       }
     }
+    await seedDecemberLunchMenu(client);
     // 3. Seed FMV Ayazağa 12-IB Academic Support (Etüt) Events (Sept 2026 - Jan 2027)
     await seedAcademicSupportEvents(client);
     // 4. Seed IB DP 2027 May Candidates Pre-Mock 3 Examination Schedule (12 - 23 October 2026)
