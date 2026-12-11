@@ -1,3 +1,4 @@
+import { registerPresentationDemoControl } from "./src/server/presentationDemo/control";
 import { MediaStorage, persistUploadedFile } from './src/server/mediaStorage';
 import { createMediaStream, isMediaPath } from './src/server/mediaStream';
 import { registerMinecraft } from "./src/server/minecraft/controller";
@@ -2376,6 +2377,11 @@ async function startServer() {
       return null;
     }
   }
+
+  registerPresentationDemoControl(app, {
+    enabled: process.env.KAPSAPP_PRESENTATION_DEMO_ENABLED === "1",
+    authenticate: authenticateToken,
+  });
 
   // Free Virtual Chip Refill (500 Chips when broke)
   app.post("/api/chips/refill", async (req, res) => {

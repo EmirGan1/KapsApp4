@@ -1,3 +1,4 @@
+import { PresentationDemoBanner } from "./PresentationDemoControls";
 import { useState } from "react";
 import { ShieldCheck, FileText, CheckCircle2, MapPin, Sparkles, Eye, EyeOff, ChevronDown } from "lucide-react";
 import { safeFetchJson } from "../utils/api";
@@ -104,6 +105,7 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
   return (
     <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-start lg:justify-center px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-8 md:p-12 transition-colors gap-5 sm:gap-8 lg:gap-12 w-full overflow-y-auto">
       
+      <PresentationDemoBanner />
       {/* Dynamic SEO Header / Logo */}
       <header className="text-center max-w-2xl mt-1 sm:mt-4">
         <h1 className="text-2xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center justify-center gap-2.5 sm:gap-3">
