@@ -16,6 +16,7 @@ export type DatabaseConfigSource =
   | "SQLITE_DB_PATH"
   | "KAPSAPP_DATA_DIR"
   | "DATA_DIR"
+  | "presentation-demo"
   | "production-default"
   | "development-default";
 
@@ -100,6 +101,11 @@ export function resolveDatabaseConfig(options: ResolveDatabaseOptions = {}): Res
   const env = options.env ?? process.env;
   const cwd = path.resolve(options.cwd ?? process.cwd());
   const isProduction = env.NODE_ENV === "production";
+  // This guard precedes every production URL/path, including inherited credentials.
+  if (env.KAPSAPP_PRESENTATION_WORKER === "1") {
+    return { kind: "memory", url: "file::memory:", filePath: null,
+      source: "presentation-demo", isProduction };
+  }
   const authToken = readNonEmptyEnv(env, "TURSO_AUTH_TOKEN") ?? readNonEmptyEnv(env, "LIBSQL_AUTH_TOKEN") ?? undefined;
 
   const urlCandidates: Array<{ key: "TURSO_DATABASE_URL" | "LIBSQL_URL"; value: string | null }> = [

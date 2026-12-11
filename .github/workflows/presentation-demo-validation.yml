@@ -1,7 +1,7 @@
 name: Presentation demo safety validation
 on:
   push:
-    branches: ['feature/presentation-demo-isolated-20261211']
+    branches: ['feature/presentation-demo-isolated-20261211', 'fix/presentation-full-app-20261211']
   pull_request:
     branches: [main]
     paths:
@@ -9,6 +9,10 @@ on:
       - 'src/presentation-demo/**'
       - 'src/components/PresentationDemoControls.tsx'
       - 'tests/presentationDemo*.ts'
+      - 'src/utils/presentationDemoSession.ts'
+      - 'src/main.tsx'
+      - 'src/App.tsx'
+      - 'src/server/dbConfig.ts'
       - 'deploy/presentation-demo/**'
       - 'scripts/*presentation-demo*'
       - 'server.ts'

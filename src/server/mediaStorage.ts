@@ -137,9 +137,12 @@ export class MediaStorage {
     if (!filename || path.basename(filename) !== filename || filename.startsWith('.')) return Promise.reject(new Error('Invalid media filename'));
     return new Promise((resolve, reject) => { this.queue.push({ id: ++this.nextId, op, filename, resolve, reject }); this.pump(); });
   }
-  backup(filename: string) { return this.submit('backup', filename); }
-  delete(filename: string) { return this.submit('delete', filename); }
+  // An in-memory database is connection-local. Its media belongs to the
+  // ephemeral upload directory, not a second worker's unrelated RAM database.
+  backup(filename: string) { return this.config.kind === 'memory' ? Promise.resolve({}) : this.submit('backup', filename); }
+  delete(filename: string) { return this.config.kind === 'memory' ? Promise.resolve({}) : this.submit('delete', filename); }
   restore(filename: string): Promise<boolean> {
+    if (this.config.kind === "memory") return Promise.resolve(false);
     const pending = this.restores.get(filename); if (pending) return pending;
     const result = this.submit('restore', filename).then(value => Boolean(value.found)).finally(() => this.restores.delete(filename));
     this.restores.set(filename, result); return result;

@@ -11,7 +11,7 @@ RuntimeDirectory=kapsapp-presentation-demo
 RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=no
 UMask=0077
-ExecStart=/usr/bin/node --experimental-sqlite --max-old-space-size=160 /opt/kapsapp-presentation-demo/server.cjs
+ExecStart=/usr/bin/node --max-old-space-size=96 /opt/kapsapp-presentation-demo/server.cjs
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=10
@@ -38,10 +38,10 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 SystemCallArchitectures=native
 InaccessiblePaths=-/var/www -/var/lib/kapsapp -/var/backups -/opt/minecraft -/opt/kapsapp-desklib
-MemoryMax=256M
-CPUQuota=50%
-TasksMax=32
-LimitNOFILE=1024
+MemoryMax=768M
+CPUQuota=100%
+TasksMax=96
+LimitNOFILE=2048
 
 [Install]
 WantedBy=multi-user.target

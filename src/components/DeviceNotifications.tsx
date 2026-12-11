@@ -1,3 +1,4 @@
+import { isPresentationDemo } from '../utils/presentationDemoSession';
 import { useEffect, useState } from "react";
 import { getApiUrl } from "../utils/api";
 import { getStoredPreferences, savePreferences } from "../utils/preferences";
@@ -28,7 +29,7 @@ const installHelp = "Safari’de Paylaş → Ana Ekrana Ekle’yi seç. Ardında
 const blockedHelp = "Tarayıcıda bildirim izni engelli. Adres çubuğundaki site ayarlarından Bildirimler → İzin ver’i seç ve tekrar dene.";
 
 function supported() {
-  return window.isSecureContext && "Notification" in window && "serviceWorker" in navigator;
+  return !isPresentationDemo() && window.isSecureContext && "Notification" in window && "serviceWorker" in navigator;
 }
 
 let pushReadyToken: string | null = null;
@@ -75,6 +76,7 @@ export function syncDevicePush() {
 }
 
 export async function removeDevicePush(token = localStorage.getItem("lan_token")) {
+  if (isPresentationDemo()) return;
   pushReadyToken = null;
   if (pushSync) await pushSync.promise;
   pushReadyToken = null;

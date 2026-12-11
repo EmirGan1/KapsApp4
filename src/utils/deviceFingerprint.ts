@@ -1,3 +1,4 @@
+import { isPresentationDemo } from './presentationDemoSession';
 import FingerprintJS from '@fingerprintjs/fingerprintjs';
 
 /**
@@ -370,6 +371,10 @@ async function retrieveFromAnyTier(): Promise<string | null> {
  * Computes the primary SHA-256 Physical Hardware Fingerprint.
  */
 export async function getHardwareFingerprint(): Promise<string> {
+  if (isPresentationDemo()) {
+    cachedFingerprint ||= 'presentation_' + crypto.randomUUID();
+    return cachedFingerprint;
+  }
   if (cachedFingerprint && cachedFingerprint.length > 15) {
     return cachedFingerprint;
   }

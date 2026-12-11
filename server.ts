@@ -1,3 +1,4 @@
+import { registerDemoGateway } from "./src/server/presentationDemo/gateway";
 import { registerPresentationDemoControl } from "./src/server/presentationDemo/control";
 import { MediaStorage, persistUploadedFile } from './src/server/mediaStorage';
 import { createMediaStream, isMediaPath } from './src/server/mediaStream';
@@ -104,7 +105,8 @@ import { KapsCraftServerManager } from "./src/server/kapscraftServer.ts";
 import { HaxBallServerManager } from "./src/server/haxballServer.ts";
 import { KapChessServerManager } from "./src/server/kapchess/serverManager.ts";
 
-dotenv.config();
+const presentationWorker = process.env.KAPSAPP_PRESENTATION_WORKER === "1";
+if (!presentationWorker) dotenv.config();
 
 // Ensure uploads dir
 const uploadsDir = path.join(process.cwd(), "uploads");
@@ -987,10 +989,29 @@ async function startServer() {
       await closeDatabaseGracefully(client, dbConfig);
       process.exit(1);
     }
+    if (presentationWorker) throw dbErr;
     console.error("Database initialization error (proceeding with server boot):", dbErr);
   }
   
   const app = express();
+  if (!presentationWorker) registerDemoGateway(app);
+  else {
+    app.get('/api/presentation-demo/session', (_req, res) => res.json({
+      active: true, generation: process.env.KAPSAPP_PRESENTATION_GENERATION,
+      expiresAt: Number(process.env.KAPSAPP_PRESENTATION_EXPIRES),
+    }));
+    // Cloud accounts, production infrastructure and push delivery are never demo actions.
+    app.use((req, res, next) => {
+      if (/^\/api\/(?:admin|emirgan|presentation-demo|device-push|minecraft|mc|kapsmc|ai-checker|kapsapp-ai|kaps-german-google)(?:\/|$)/i.test(req.path))
+        return res.status(403).json({error: 'Bu bağlantı gerçek hizmetlere erişir; denemede kullanılamaz.'});
+      if (req.path === '/api/register' || req.path === '/api/auth/register') {
+        const origin = req.headers.origin;
+        if (origin && new URL(origin).host !== req.headers.host) return res.sendStatus(403);
+      }
+      next();
+    });
+    app.use(express.json({limit: '2mb'}));
+  }
   const resolvePort = (): number => {
     const argv = process.argv.slice(2);
     for (let i = 0; i < argv.length; i++) {
@@ -1505,7 +1526,7 @@ async function startServer() {
 
   // Start Agenda reminder Cron job
   try {
-    startAgendaCronJobs(client, io);
+    if (!presentationWorker) startAgendaCronJobs(client, io);
   } catch (cronErr) {
     console.error("Failed to start agenda cron jobs:", cronErr);
   }
@@ -1533,8 +1554,16 @@ async function startServer() {
         return res.status(400).json({ error: "Kullanıcı adı alınmış olabilir." });
       }
       
+      if (presentationWorker) {
+        if (typeof username !== 'string' || !/^[\p{L}\p{N}_ -]{3,24}$/u.test(username)
+          || ['emirgan','admin','root'].includes(username.trim().toLowerCase())
+          || typeof password !== 'string' || password.length < 6 || password.length > 128)
+          return res.status(400).json({error:'3–24 karakterlik kullanıcı adı ve en az 6 karakterlik şifre kullan.'});
+        const count = await client.execute('SELECT COUNT(*) AS n FROM users');
+        if (Number(count.rows[0].n) >= 100) return res.status(429).json({error:'Deneme kullanıcı sınırı doldu.'});
+      }
       const hash = await bcrypt.hash(password, 10);
-      const token = crypto.randomUUID();
+      const token = (presentationWorker ? "kapsdemo_" : "") + crypto.randomUUID();
       
       let initials = "?";
       const parts = username.trim().split(/\s+/);
@@ -1573,10 +1602,12 @@ async function startServer() {
       const deviceId = typeof rawDeviceId === "string" ? rawDeviceId.trim() : "";
       const locConsentValue = (locationConsent === true || locationConsent === 1) ? 1 : 0;
       
-      const defaultRoles = JSON.stringify(["titc", "eng_b_hl"]);
+      const defaultRoles = presentationWorker
+        ? JSON.stringify((await client.execute("SELECT key FROM roles")).rows.map(r => r.key))
+        : JSON.stringify(["titc", "eng_b_hl"]);
       const insertResult = await client.execute({
-        sql: "INSERT INTO users (username, password, color, token, last_seen, signup_ip, last_ip, device_fingerprint, last_device_id, locationConsent, isBanned, is_banned, status, roles) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, 0, 'pending', ?)",
-        args: [username, hash, randomColor, lastSeen, clientIp, clientIp, deviceId || null, deviceId || null, locConsentValue, defaultRoles]
+        sql: "INSERT INTO users (username, password, color, token, last_seen, signup_ip, last_ip, device_fingerprint, last_device_id, locationConsent, isBanned, is_banned, status, roles) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)",
+        args: [username, hash, randomColor, lastSeen, clientIp, clientIp, deviceId || null, deviceId || null, locConsentValue, presentationWorker ? "approved" : "pending", defaultRoles]
       });
 
       const newUserId = Number(insertResult.lastInsertRowid);
@@ -1590,8 +1621,8 @@ async function startServer() {
       
       res.json({ 
         success: true, 
-        message: "ACCOUNT_PENDING", 
-        messageTr: "Kaydınız başarıyla alındı. Hesabınız yönetici (emirgan) tarafından onaylandıktan sonra giriş yapabilirsiniz." 
+        message: presentationWorker ? "DEMO_ACCOUNT_READY" : "ACCOUNT_PENDING",
+        messageTr: presentationWorker ? "Deneme hesabın hazır. Şimdi giriş yapabilirsin." : "Kaydınız başarıyla alındı. Hesabınız yönetici (emirgan) tarafından onaylandıktan sonra giriş yapabilirsiniz."
       });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -1645,7 +1676,7 @@ async function startServer() {
 
         if (await bcrypt.compare(password, user.password as string)) {
           await passwordReset.cancelPending(Number(user.id));
-          const token = crypto.randomUUID();
+          const token = (presentationWorker ? "kapsdemo_" : "") + crypto.randomUUID();
           const refreshToken = crypto.randomUUID();
           const refreshTokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
           const deviceInfo = (req.headers['user-agent'] || deviceId || 'Web/Mobile Client').toString().slice(0, 255);
@@ -2379,7 +2410,7 @@ async function startServer() {
   }
 
   registerPresentationDemoControl(app, {
-    enabled: process.env.KAPSAPP_PRESENTATION_DEMO_ENABLED === "1",
+    enabled: !presentationWorker && process.env.KAPSAPP_PRESENTATION_DEMO_ENABLED === "1",
     authenticate: async req => { const u = await authenticateToken(req); return u ? { username: u.username } : null; },
   });
 
@@ -3148,7 +3179,7 @@ async function startServer() {
 
   // Admin, Daily Quote and Screen Time Controllers
   registerAdminController(app, client, requireEmirganAdmin, io);
-  registerMinecraft(app, requireEmirganAdmin, undefined, async (req,res,next)=>{
+  if (!presentationWorker) registerMinecraft(app, requireEmirganAdmin, undefined, async (req,res,next)=>{
     try {const user=await authenticateToken(req);if(!user)return void res.status(401).json({error:'Oturum gerekli.'});
       if(Number(user.is_banned)===1||Number(user.isBanned)===1||user.status==='banned')return void res.status(403).json({error:'Erişim kapalı.'});next();
     }catch{res.status(503).json({error:'Oturum doğrulanamadı.'});}
@@ -6148,6 +6179,7 @@ async function startServer() {
 
     const token = socket.handshake.auth?.token;
     if (!token) return next(new Error("No token"));
+    if (String(token).startsWith("kapsdemo_") !== presentationWorker) return next(new Error("Wrong environment"));
     
     try {
       const nowIso = new Date().toISOString();
@@ -12184,7 +12216,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, {redirect: !presentationWorker}));
     app.get("*", (req, res) => res.sendFile(path.join(distPath, "index.html")));
   }
 
@@ -12200,12 +12232,20 @@ async function startServer() {
     return "localhost";
   };
 
-  httpServer.listen(PORT, "0.0.0.0", () => {
+  if (!presentationWorker) registerDemoGateway(app, httpServer);
+  const onListening = () => {
+    if (presentationWorker) process.send?.({type: 'presentation-ready', port: typeof httpServer.address() === 'object' ? (httpServer.address() as any)?.port : undefined});
     console.log(`\n=====================================`);
     console.log(`✅ Server running on LAN`);
     console.log(`➡️  Connect via: http://${getLocalIP()}:${PORT}`);
     console.log(`=====================================\n`);
-  });
+  };
+  if (presentationWorker) {
+    const socketPath = process.env.KAPSAPP_PRESENTATION_SOCKET;
+    if (!socketPath?.startsWith('/')) throw new Error('Demo requires an absolute Unix socket');
+    if (process.env.KAPSAPP_PRESENTATION_TEST_TCP === '1') httpServer.listen(0, '127.0.0.1', onListening);
+    else httpServer.listen(socketPath, onListening);
+  } else httpServer.listen(PORT, '0.0.0.0', onListening);
 
   let shuttingDown = false;
   const handleShutdown = async (signal: string) => {
