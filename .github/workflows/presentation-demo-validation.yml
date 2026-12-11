@@ -50,6 +50,9 @@ jobs:
       - name: Browser demonstration lifecycle
         if: always() && steps.browser.outcome == 'success'
         run: npm run test:presentation-demo:browser
+      - name: Actual bundled service under Linux isolation sandbox
+        if: always() && steps.demobuild.outcome == 'success'
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash scripts/test-presentation-demo-sandbox.sh "$(command -v node)"
       - name: Existing database guard and Minecraft regression
         if: always() && steps.install.outcome == 'success'
         run: npm run check:db-guard && npm run test:db && npm run test:minecraft

@@ -19,6 +19,9 @@ NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
 PrivateNetwork=yes
+# Hide other host Unix sockets, including service-manager and container sockets.
+TemporaryFileSystem=/run:ro
+BindPaths=/run/kapsapp-presentation-demo
 RestrictAddressFamilies=AF_UNIX
 ProtectSystem=strict
 ProtectHome=yes
