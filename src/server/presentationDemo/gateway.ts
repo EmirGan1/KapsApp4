@@ -43,6 +43,12 @@ export function registerDemoGateway(app: Express, server?: Server, transport?: R
     res.setHeader('Cache-Control', 'no-store');
     if (process.env.KAPSAPP_PRESENTATION_DEMO_ENABLED !== '1') return res.status(503).json({error: 'Deneme kapalı.'});
     if (req.url === DEMO_PREFIX) return res.redirect(307, DEMO_PREFIX + '/');
+    // The isolated worker can outlive a production frontend deployment. Serve
+    // document routes from the current host build, never its stale HTML snapshot.
+    // Only API/media/realtime traffic belongs to the isolated data process.
+    const relativePath = req.path.slice(DEMO_PREFIX.length);
+    if ((req.method === 'GET' || req.method === 'HEAD') &&
+        !/^\/(api|uploads|media|socket\.io)(\/|$)/.test(relativePath)) return next();
     const upstream = request({...(transport || {socketPath: socketPath()}), path: req.url.slice(DEMO_PREFIX.length) || '/',
       method: req.method, headers: headers(req.headers)}, response => {
       const outgoing = {...response.headers}; delete outgoing['set-cookie'];

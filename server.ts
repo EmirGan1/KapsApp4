@@ -12217,7 +12217,10 @@ async function startServer() {
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath, {redirect: !presentationWorker}));
-    app.get("*", (req, res) => res.sendFile(path.join(distPath, "index.html")));
+    // Returning the SPA document for a removed JS chunk produces a blank page
+    // and lets edge caches cache HTML under an immutable asset URL.
+    app.use('/assets', (_req, res) => res.status(404).set('Cache-Control', 'no-store').end());
+    app.get("*", (req, res) => res.set("Cache-Control", "no-store").sendFile(path.join(distPath, "index.html")));
   }
 
   // Get local IP

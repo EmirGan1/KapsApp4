@@ -14,7 +14,7 @@ test('demo database ignores production URL, auth token and all file paths', () =
   assert.equal(demoRequestUrl('https://kapsapp.online/uploads/x.png', 'http://localhost:3000'), 'http://localhost:3000/presentation-demo/uploads/x.png');
 });
 test('full server: owner controls, shared chat, friends, Kapsball matchmaking, reset and no production requests', {timeout: 90000}, async () => {
-  const fixture = await fullDemoFixture(); const sockets: Socket[] = [];
+  const fixture = await fullDemoFixture({workerFrontendHtml: '<!doctype html><div id="root"></div><script type="module" src="/assets/stale-deployment.js"></script>'}); const sockets: Socket[] = [];
   const api = async (route: string, body?: any, token?: string) => {
     const response = await fetch(fixture.origin + '/presentation-demo' + route, {
       method: body === undefined ? 'GET' : 'POST', headers: {'Content-Type': 'application/json', ...(token ? {Authorization: 'Bearer ' + token} : {})},
@@ -39,8 +39,19 @@ test('full server: owner controls, shared chat, friends, Kapsball matchmaking, r
     for (const route of ['/genel-sohbet', '/oyunlar', '/dersler']) {
       const page = await fetch(fixture.origin + '/presentation-demo' + route, {redirect: 'manual'});
       assert.equal(page.status, 200, route + ' must not redirect to production');
-      assert.match(await page.text(), /id="root"/);
+      const html = await page.text();
+      assert.match(html, /id="root"/);
+      assert.ok(!html.includes('stale-deployment.js'), 'document must use the current host build');
+      const asset = html.match(/src="(\/assets\/[^" ]+\.js)"/);
+      assert.ok(asset);
+      const script = await fetch(fixture.origin + asset[1]);
+      assert.equal(script.status, 200);
+      assert.match(script.headers.get('content-type') || '', /javascript/);
     }
+    const workerOrigin = 'http://127.0.0.1:' + (fixture.demo.publicServer.address() as any).port;
+    const removedChunk = await fetch(workerOrigin + '/assets/removed-from-previous-build.js');
+    assert.equal(removedChunk.status, 404);
+    assert.equal(removedChunk.headers.get('cache-control'), 'no-store');
     const generation = (await api('/api/presentation-demo/session')).data.generation;
     await api('/api/register', {username: 'emirgan', password: 'pass12345', termsAccepted: true}).then(r => assert.equal(r.status, 400));
     for (const username of ['Demo_A', 'Demo_B']) {

@@ -1,6 +1,6 @@
 # Full KapsApp presentation mode
 
-Presentation users open **https://kapsapp.online/presentation-demo/**. This is the identical React application and assets used by the main site, with its normal navigation and all game interfaces. There is no separate miniature frontend or separate demo website. The optional old hostname redirects here.
+Presentation users open **https://kapsapp.online/presentation-demo/**. This is the identical React application and assets used by the main site, with its normal navigation and all game interfaces. Document routes use the current main-site frontend build. The isolated backend may continue running across frontend updates without serving an old HTML/asset manifest. There is no separate miniature frontend or separate demo website. The optional old hostname redirects here.
 
 ## Shared application, isolated state
 

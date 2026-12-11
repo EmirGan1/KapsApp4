@@ -29,8 +29,19 @@ async function mount() {
     </StrictMode>,
   );
 }
-void mount().catch(() => {
-  document.getElementById('root')!.textContent = isPresentationDemo()
-    ? 'Deneme kapalı veya sona erdi. Ana siteye dönmek için kapsapp.online adresini aç.'
+void mount().catch(error => {
+  console.error('[KapsApp startup]', error);
+  const root = document.getElementById('root')!;
+  root.replaceChildren();
+  const message = document.createElement('div');
+  message.style.cssText = 'min-height:100dvh;display:grid;place-content:center;gap:16px;padding:24px;background:#020617;color:#e2e8f0;font:16px system-ui;text-align:center';
+  const text = document.createElement('p');
+  text.textContent = isPresentationDemo()
+    ? 'Deneme ekranı yüklenemedi. Deneme kapalı olabilir veya bağlantı zaman aşımına uğradı.'
     : 'KapsApp yüklenemedi. Lütfen sayfayı yenile.';
+  const retry = document.createElement('button');
+  retry.textContent = 'Yeniden dene';
+  retry.style.cssText = 'padding:12px 20px;border:0;border-radius:12px;background:#2563eb;color:white;font:inherit;cursor:pointer';
+  retry.onclick = () => window.location.reload();
+  message.append(text, retry); root.append(message);
 });

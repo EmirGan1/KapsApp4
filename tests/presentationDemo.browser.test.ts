@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { fullDemoFixture } from './presentationDemo.fixture';
 
 test('real complete UI: tab isolation, immediate signup, shared chat, all game menu, stop and reload', {timeout: 120000}, async () => {
-  const fixture = await fullDemoFixture();
+  const fixture = await fullDemoFixture({workerFrontendHtml: '<!doctype html><div id="root"></div><script type="module" src="/assets/stale-deployment.js"></script>'});
   const browser = await chromium.launch({headless: true, ...(existsSync('/usr/lib/chromium/chromium') ? {executablePath: '/usr/bin/chromium'} : {}), args: ['--no-sandbox']});
   try {
     await fixture.demo.start();
@@ -69,5 +69,21 @@ test('real complete UI: tab isolation, immediate signup, shared chat, all game m
   } catch (error) {
     console.error('Full demo browser failure:', error);
     throw error;
+  } finally {await browser.close(); await fixture.close();}
+});
+
+test('missing entry module shows a retry action instead of an empty screen', {timeout: 30000}, async () => {
+  const fixture = await fullDemoFixture();
+  const browser = await chromium.launch({headless: true, ...(existsSync('/usr/lib/chromium/chromium') ? {executablePath: '/usr/bin/chromium'} : {}), args: ['--no-sandbox']});
+  try {
+    const page = await browser.newPage();
+    await page.clock.install();
+    await page.route('**/assets/index-*.js', route => route.fulfill({status: 404, contentType: 'application/javascript', body: ''}));
+    await page.goto(fixture.origin + '/presentation-demo/');
+    await page.getByText('KapsApp açılıyor…', {exact: true}).waitFor();
+    await page.clock.fastForward(15001);
+    await page.getByRole('button', {name: 'Yeniden dene', exact: true}).waitFor();
+    assert.match(await page.locator('#root').innerText(), /Yükleme tamamlanamadı/);
+    assert.equal(fixture.productionRequests.length, 0);
   } finally {await browser.close(); await fixture.close();}
 });

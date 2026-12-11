@@ -23,7 +23,7 @@ export function demoRequestUrl(input: string, origin: string): string {
 export async function preparePresentationDemo(): Promise<void> {
   if (!isPresentationDemo()) return;
   const originalFetch = window.fetch.bind(window);
-  const response = await originalFetch(DEMO_PREFIX + '/api/presentation-demo/session', {cache: 'no-store'});
+  const response = await originalFetch(DEMO_PREFIX + '/api/presentation-demo/session', {cache: 'no-store', signal: AbortSignal.timeout(12000)});
   if (!response.ok) throw new Error('Demo inactive');
   const state = await response.json();
   if (!state.active || typeof state.generation !== 'string') throw new Error('Demo inactive');
