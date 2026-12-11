@@ -12,7 +12,7 @@ const setHidden=(id:string,hidden:boolean)=>{el(id).hidden=hidden;};
 const notice=(message:string)=>{el('notice').textContent=message;};
 let token='';try{token=sessionStorage.getItem('kaps-presentation-demo-session')??'';}catch{}
 let socket:Socket|null=null, data:Workspace|null=null, deck:Card[]=[], cursor=0, selectedGame='', from='', tab='chat', answered=false;
-let refreshTimer:ReturnType<typeof setTimeout>|undefined, generation=0, active=false, refreshing=false, refreshAgain=false;
+let refreshTimer:ReturnType<typeof setTimeout>|undefined, generation=0, active=false, refreshing=false, refreshAgain=false, instance:string|null=null;
 function save(t:string){token=t;try{if(t)sessionStorage.setItem('kaps-presentation-demo-session',t);else sessionStorage.removeItem('kaps-presentation-demo-session');}catch{}}
 function clearSession(){
   generation++;socket?.disconnect();socket=null;save('');data=null;deck=[];cursor=0;answered=false;selectedGame='';from='';
@@ -137,20 +137,22 @@ async function connect(){
 async function checkStatus(){
   try{
     const s=await api('/api/status');active=Boolean(s.active);
-    if(!active){closed();return;}
+    if(!active){instance=null;closed();return;}
+    if(instance && instance!==s.generation)clearSession();
+    instance=s.generation;
     setHidden('closed',true);
     if(!token){setHidden('join',false);notice('Deneme açık. Geçici bir hesap oluştur.');}
     else if(!data)await connect();
-  }catch(e){report(e);}
+  }catch(e){clearSession();setHidden('join',true);setHidden('closed',false);report(e);}
 }
 function bindForm(id:string,fn:()=>Promise<void>){
   el<HTMLFormElement>(id).addEventListener('submit',e=>{e.preventDefault();const b=el(id).querySelector('button')!;if(b.disabled)return;b.disabled=true;fn().catch(report).finally(()=>{b.disabled=false;});});
 }
-bindForm('register',async()=>{const r=await api('/api/register',{name:input('alias')});save(r.token);await connect();});
+bindForm('register',async()=>{const r=await api('/api/register',{name:input('alias')});instance=r.generation;save(r.token);await connect();});
 bindForm('chat-form',async()=>{await action('/api/chat',{body:input('message'),recipient:select('recipient')||null});el<HTMLInputElement>('message').value='';});
 bindForm('material-form',async()=>{await action('/api/materials',{title:input('title'),subject:input('subject'),content:el<HTMLTextAreaElement>('content').value});el<HTMLFormElement>('material-form').reset();});
 bindForm('game-form',async()=>{await action('/api/games',{target:select('opponent'),kind:select('kind')});});
-el('logout').addEventListener('click',()=>{clearSession();void checkStatus();});
+el('logout').addEventListener('click',()=>{void api('/api/logout',{}).catch(()=>{}).finally(()=>{clearSession();void checkStatus();});});
 document.querySelectorAll<HTMLElement>('nav [data-tab]').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab!)));
 el('level').addEventListener('change',()=>{cursor=0;answered=false;el('feedback').textContent='';renderCard();});
 el('next-card').addEventListener('click',()=>{cursor++;answered=false;el('feedback').textContent='';renderCard();});

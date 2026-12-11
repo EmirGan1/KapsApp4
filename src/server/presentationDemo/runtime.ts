@@ -76,7 +76,7 @@ export function createPresentationDemo(origin: string, assets: { html: string; j
   }
   function authenticate(s: State, token: unknown): User | null {
     if (typeof token !== 'string' || !TOKEN.test(token)) return null;
-    return s.db.prepare('SELECT id,name FROM accounts WHERE token_hash=?').get(hash(token)) as User | undefined ?? null;
+    return (s.db.prepare('SELECT id,name FROM accounts WHERE token_hash=?').get(hash(token)) as unknown as User | undefined) ?? null;
   }
   const status = () => {
     if (state && Date.now() >= state.expiresAt) stop();
@@ -96,7 +96,7 @@ export function createPresentationDemo(origin: string, assets: { html: string; j
     return !!s.db.prepare('SELECT 1 FROM friends WHERE accepted=1 AND ((sender=? AND receiver=?) OR (sender=? AND receiver=?))').get(a,b,b,a);
   }
   function getGame(s: State, id: string) {
-    const g = s.db.prepare('SELECT * FROM games WHERE id=?').get(id) as Game | undefined;
+    const g = s.db.prepare('SELECT * FROM games WHERE id=?').get(id) as unknown as Game | undefined;
     if (!g) reject(404,'Oyun bulunamadı.');
     return g!;
   }
@@ -166,7 +166,7 @@ export function createPresentationDemo(origin: string, assets: { html: string; j
   app.get('/', (_req,res) => res.type('html').send(assets.html));
   app.get('/demo.js', (_req,res) => res.type('javascript').send(assets.js));
   app.get('/demo.css', (_req,res) => res.type('css').send(assets.css));
-  app.get('/api/status', (_req,res) => res.json(status()));
+  app.get('/api/status', (_req,res) => { const s=status(); res.json({...s,generation:state?.id??null}); });
   // Only the routes explicitly declared below exist in this separate process.
   app.use('/api', (req,res,next) => {
     if (!status().active) return res.status(410).json({error:'Deneme modu kapalı.'});
@@ -182,7 +182,13 @@ export function createPresentationDemo(origin: string, assets: { html: string; j
     if (s.db.prepare('SELECT 1 FROM accounts WHERE name=? COLLATE NOCASE').get(name)) reject(409,'Bu takma ad kullanımda.');
     const id=randomUUID(), token='kapsdemo_'+randomBytes(32).toString('hex');
     s.db.prepare('INSERT INTO accounts VALUES(?,?,?)').run(id,name,hash(token));
-    changed(); res.status(201).json({id,name,token,expiresAt:s.expiresAt});
+    changed(); res.status(201).json({id,name,token,expiresAt:s.expiresAt,generation:s.id});
+  });
+  app.post('/api/logout',(req,res)=>{
+    const s=current(),u=user(s,req.headers.authorization);
+    s.db.prepare('UPDATE accounts SET token_hash=? WHERE id=?').run(hash(randomBytes(32).toString('hex')),u.id);
+    for(const socket of io.sockets.sockets.values())if(socket.data.userId===u.id)socket.disconnect(true);
+    res.json({ok:true});
   });
   app.get('/api/workspace', (req,res) => {
     const s=current(), u=user(s,req.headers.authorization);

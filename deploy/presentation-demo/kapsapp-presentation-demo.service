@@ -1,0 +1,44 @@
+[Unit]
+Description=KapsApp isolated ephemeral presentation demonstration
+After=local-fs.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=kapsapp-presentation-demo
+WorkingDirectory=/opt/kapsapp-presentation-demo
+RuntimeDirectory=kapsapp-presentation-demo
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=no
+UMask=0077
+ExecStart=/usr/bin/node --experimental-sqlite --max-old-space-size=160 /opt/kapsapp-presentation-demo/server.cjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+InaccessiblePaths=-/var/www -/var/lib/kapsapp -/var/backups -/opt/minecraft -/opt/kapsapp-desklib
+MemoryMax=256M
+CPUQuota=50%
+TasksMax=32
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target

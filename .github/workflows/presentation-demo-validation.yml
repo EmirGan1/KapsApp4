@@ -1,0 +1,55 @@
+name: Presentation demo safety validation
+on:
+  push:
+    branches: ['feature/presentation-demo-isolated-20261211']
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/server/presentationDemo/**'
+      - 'src/presentation-demo/**'
+      - 'src/components/PresentationDemoControls.tsx'
+      - 'tests/presentationDemo*.ts'
+      - 'deploy/presentation-demo/**'
+      - 'scripts/*presentation-demo*'
+      - 'server.ts'
+      - 'src/components/Auth.tsx'
+      - 'src/components/AdminPanel.tsx'
+      - '.github/workflows/presentation-demo-validation.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        id: install
+        run: npm ci --no-audit
+      - name: TypeScript
+        if: always() && steps.install.outcome == 'success'
+        run: npm run lint
+      - name: Production build
+        if: always() && steps.install.outcome == 'success'
+        run: npm run build
+      - name: Isolated demo build
+        id: demobuild
+        if: always() && steps.install.outcome == 'success'
+        run: npm run build:presentation-demo
+      - name: Authorization and isolation lifecycle integration
+        if: always() && steps.install.outcome == 'success'
+        run: npm run test:presentation-demo
+      - name: Install Chromium
+        id: browser
+        if: always() && steps.demobuild.outcome == 'success'
+        run: npx playwright install --with-deps chromium
+      - name: Browser demonstration lifecycle
+        if: always() && steps.browser.outcome == 'success'
+        run: npm run test:presentation-demo:browser
+      - name: Existing database guard and Minecraft regression
+        if: always() && steps.install.outcome == 'success'
+        run: npm run check:db-guard && npm run test:db && npm run test:minecraft

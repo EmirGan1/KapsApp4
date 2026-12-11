@@ -70,7 +70,10 @@
     "test:german": "node --import tsx --test tests/german*.test.ts",
     "test:german:browser": "node --import tsx tests/german.browser.ts",
     "test:minecraft": "node --import tsx --test tests/minecraft.test.ts",
-    "test:minecraft:browser": "node --import tsx tests/minecraft.browser.ts"
+    "test:minecraft:browser": "node --import tsx tests/minecraft.browser.ts",
+    "build:presentation-demo": "node scripts/build-presentation-demo.mjs",
+    "test:presentation-demo": "node --import tsx --test tests/presentationDemo.test.ts",
+    "test:presentation-demo:browser": "node --import tsx --test tests/presentationDemo.browser.test.ts"
   },
   "dependencies": {
     "@babylonjs/core": "8.50.2",

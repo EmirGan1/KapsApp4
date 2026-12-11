@@ -37,3 +37,6 @@ kapsapp.db*
 
 # Private Minecraft panel backups, RCON-bearing archives and audit records.
 /data/minecraft-panel/
+
+# Separate presentation-demo build output
+/dist-presentation-demo/

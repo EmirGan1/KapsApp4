@@ -2380,7 +2380,7 @@ async function startServer() {
 
   registerPresentationDemoControl(app, {
     enabled: process.env.KAPSAPP_PRESENTATION_DEMO_ENABLED === "1",
-    authenticate: authenticateToken,
+    authenticate: async req => { const u = await authenticateToken(req); return u ? { username: u.username } : null; },
   });
 
   // Free Virtual Chip Refill (500 Chips when broke)

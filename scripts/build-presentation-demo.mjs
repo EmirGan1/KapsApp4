@@ -1,0 +1,11 @@
+import { build } from 'esbuild';
+import { mkdir, copyFile, rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
+const out=resolve('dist-presentation-demo');
+await rm(out,{recursive:true,force:true});
+await mkdir(out,{recursive:true});
+await build({entryPoints:['src/server/presentationDemo/service.ts'],outfile:out+'/server.cjs',bundle:true,platform:'node',format:'cjs',target:'node22',external:['bufferutil','utf-8-validate'],legalComments:'linked'});
+await build({entryPoints:['src/presentation-demo/client.ts'],outfile:out+'/demo.js',bundle:true,minify:true,platform:'browser',format:'esm',target:'es2022',legalComments:'linked'});
+await copyFile('src/presentation-demo/index.html',out+'/index.html');
+await copyFile('src/presentation-demo/demo.css',out+'/demo.css');
+console.log('Isolated demo build complete');
