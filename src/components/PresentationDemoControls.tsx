@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { getApiUrl, getAuthHeaders } from '../utils/api';
+import { isPresentationDemo } from '../utils/presentationDemoSession';
 
 type DemoStatus={available:boolean;active:boolean;expiresAt?:number|null;url?:string|null};
 const OFF:DemoStatus={available:false,active:false};
-const DEMO_URL='https://demo.kapsapp.online';
+const DEMO_URL='/presentation-demo/';
 async function getStatus():Promise<DemoStatus>{
   const res=await fetch(getApiUrl('/api/presentation-demo/status'),{cache:'no-store',signal:AbortSignal.timeout(5000)});
   if(!res.ok)throw new Error('Durum alınamadı.');
@@ -13,6 +14,7 @@ async function getStatus():Promise<DemoStatus>{
 function useDemoStatus(){
   const [status,setStatus]=useState<DemoStatus>(OFF);
   useEffect(()=>{
+    if(isPresentationDemo()) return;
     let live=true;
     const refresh=()=>{getStatus().then(s=>{if(live)setStatus(s);}).catch(()=>{if(live)setStatus(OFF);});};
     refresh();const timer=setInterval(refresh,5000);
@@ -22,6 +24,10 @@ function useDemoStatus(){
 }
 export function PresentationDemoBanner(){
   const {status}=useDemoStatus();
+  if(isPresentationDemo()) return <section role="status" className="w-full max-w-5xl rounded-2xl border border-amber-400 bg-amber-100 p-4 text-amber-950">
+    <h2 className="font-black">DENEME MODU — KapsApp</h2><p>Geçici hesap aç, arkadaşlarınla sohbet et ve oyunlara katıl. Deneme bittiğinde bu ortam sıfırlanır.</p>
+    <a className="underline" href="/">Gerçek KapsApp’a dön</a>
+  </section>;
   if(!status.active||status.url!==DEMO_URL)return null;
   return <section role="status" className="w-full max-w-5xl rounded-2xl border-2 border-amber-400 bg-amber-100 p-4 text-amber-950 flex flex-wrap gap-3 items-center">
     <div className="flex-1"><h2 className="text-xl font-black tracking-wide">DENEME MODU</h2>
@@ -39,7 +45,7 @@ export default function PresentationDemoControls({currentUsername}:{currentUsern
     setBusy(true);setMessage('');
     try{
       const headers=new Headers(getAuthHeaders());
-      const res=await fetch(getApiUrl('/api/presentation-demo/'+action),{method:'POST',headers,cache:'no-store',signal:AbortSignal.timeout(7000)});
+      const res=await fetch(getApiUrl('/api/presentation-demo/'+action),{method:'POST',headers,cache:'no-store',signal:AbortSignal.timeout(65000)});
       const data=await res.json();
       if(!res.ok)throw new Error(data.error||'İşlem başarısız.');
       setStatus(data);setMessage(action==='start'?'Deneme başlatıldı.':'Deneme bitirildi. Geçici veriler silindi.');

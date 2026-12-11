@@ -1,11 +1,11 @@
 import { request } from 'node:http';
 import type { Express, Request } from 'express';
-const ORIGIN='https://demo.kapsapp.online';
+const ORIGIN='/presentation-demo/';
 type Status={active:boolean;expiresAt:number|null};
 type Action='status'|'start'|'stop';
 export function demoControl(action:Action):Promise<Status> {
   return new Promise((resolve,reject)=>{
-    const req=request({socketPath:'/run/kapsapp-presentation-demo/control.sock',path:'/'+action,method:action==='status'?'GET':'POST',timeout:3000},res=>{
+    const req=request({socketPath:'/run/kapsapp-presentation-demo/control.sock',path:'/'+action,method:action==='status'?'GET':'POST',timeout:60000},res=>{
       let body='';
       res.setEncoding('utf8');
       res.on('data',c=>{body+=c;if(body.length>2048)req.destroy(new Error('invalid response'));});

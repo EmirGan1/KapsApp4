@@ -58,7 +58,12 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
         setShowForgotPassword(true);
         return;
       }
-      if (!isLogin) {
+      if (!isLogin && data.message === 'DEMO_ACCOUNT_READY') {
+        const session = await safeFetchJson('/api/login', {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({username: username.trim(), password})});
+        localStorage.setItem('lan_account_role', session.role || 'user');
+        onAuthSuccess(session.token, session.username, session.avatar || null, session.id, session.color);
+      } else if (!isLogin) {
         setSuccessMessage(data.messageTr || "Kaydınız başarıyla alındı. Hesabınız yönetici (emirgan) tarafından onaylandıktan sonra giriş yapabilirsiniz.");
         setIsLogin(true);
         setPassword("");

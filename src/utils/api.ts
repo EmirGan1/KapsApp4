@@ -1,3 +1,4 @@
+import { isPresentationDemo } from "./presentationDemoSession";
 import { getCachedHardwareFingerprint, getHardwareFingerprint } from "./deviceFingerprint";
 
 // Detect if running in native mobile shell (Capacitor webview / file protocol)
@@ -25,7 +26,7 @@ const isProductionWebHost = typeof window !== "undefined" &&
   (window.location.hostname === "kapsapp.online" || window.location.hostname === "www.kapsapp.online");
 export const SOCKET_URL = (
   isProductionWebHost
-    ? "https://ws.kapsapp.online"
+    ? (isPresentationDemo() ? window.location.origin : "https://ws.kapsapp.online")
     : (isNativeApp
       ? "https://kapsapp.online"
       : (API_BASE_URL || (typeof window !== "undefined" && window.location.origin ? window.location.origin : "https://kapsapp.online")))

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -21,7 +22,7 @@ test('actual React login banner and Emirgan-only controls follow the server stat
   });
   const server=createServer(app);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
   const origin='http://127.0.0.1:'+(server.address() as {port:number}).port;
-  const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+  const browser=await chromium.launch({headless:true,...(existsSync('/usr/lib/chromium/chromium')?{executablePath:'/usr/bin/chromium'}:{}),args:['--no-sandbox']});
   try{
     const owner=await browser.newPage(),other=await browser.newPage(),visitor=await browser.newPage();
     await owner.addInitScript(()=>localStorage.setItem('lan_token','owner-token'));
@@ -34,7 +35,7 @@ test('actual React login banner and Emirgan-only controls follow the server stat
     assert.equal(await visitor.getByRole('heading',{name:'DENEME MODU'}).count(),0);
     await owner.getByRole('button',{name:'Denemeyi Başlat'}).click();
     await visitor.getByRole('heading',{name:'DENEME MODU'}).waitFor();
-    assert.equal(await visitor.getByRole('link',{name:'Denemeye Katıl'}).getAttribute('href'),'https://demo.kapsapp.online');
+    assert.equal(await visitor.getByRole('link',{name:'Denemeye Katıl'}).getAttribute('href'),'/presentation-demo/');
     owner.on('dialog',dialog=>dialog.accept());
     await owner.getByRole('button',{name:'Denemeyi Bitir'}).click();
     await visitor.getByRole('heading',{name:'DENEME MODU'}).waitFor({state:'hidden'});

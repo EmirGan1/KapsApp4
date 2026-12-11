@@ -7,7 +7,7 @@
     "textures:strike": "node scripts/prepare-strike-textures.mjs",
     "prebuild": "npm run textures:strike",
     "dev": "PORT=3000 tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node scripts/generate-seo-pages.js",
+    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node scripts/generate-seo-pages.js && node scripts/build-presentation-demo.mjs",
     "start": "node --max-old-space-size=1536 dist/server.cjs",
     "pm2": "pm2 restart ecosystem.config.cjs --env production --update-env",
     "preview": "vite preview",

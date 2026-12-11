@@ -12,6 +12,7 @@ import { IncomingActivityInvites } from "./components/ActivityInvites";
 import type { NewYearDrawCountdownTest } from "./shared/newYearDraw";
 import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
+import { isPresentationDemo, DEMO_PREFIX } from "./utils/presentationDemoSession";
 import { io, Socket } from "socket.io-client";
 import { App as CapApp } from "@capacitor/app";
 import { 
@@ -714,8 +715,8 @@ export default function App() {
         : getSocketUrl();
       const hwFingerprint = getCachedHardwareFingerprint();
       const socketOptions = { 
-        path: "/socket.io",
-        transports: ["websocket", "polling"],
+        path: isPresentationDemo() ? `${DEMO_PREFIX}/socket.io` : "/socket.io",
+        transports: isPresentationDemo() ? ["polling", "websocket"] : ["websocket", "polling"],
         withCredentials: true,
         autoConnect: true,
         auth: (cb: (data: Record<string, string>) => void) => {
