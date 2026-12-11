@@ -17,7 +17,15 @@ test('visitor browser flow: closed, join, chat, German, materials, games, logout
   const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
   try{
     const a=await browser.newPage(),b=await browser.newPage({viewport:{width:390,height:844}});
-    await a.goto(origin);await a.getByRole('heading',{name:'Deneme modu kapalı'}).waitFor();
+    for(const page of [a,b]){
+      page.on('pageerror',e=>console.error('[demo browser page error]',e.message));
+      page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')console.error('[demo browser console]',m.text());});
+      page.on('requestfailed',q=>console.error('[demo browser request failed]',q.url(),q.failure()?.errorText));
+      page.on('response',res=>{if(res.status()>=400)console.error('[demo browser HTTP]',res.status(),res.url());});
+    }
+    await a.goto(origin);
+    try{await a.getByRole('heading',{name:'Deneme modu kapalı'}).waitFor({timeout:8000});}
+    catch(e){console.error('[initial browser body]',await a.locator('body').innerText());throw e;}
     demo.start();
     for(const [page,alias] of [[a,'Visitor_A'],[b,'Visitor_B']] as const){
       await page.goto(origin);
