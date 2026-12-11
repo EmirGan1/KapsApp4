@@ -5,6 +5,10 @@ export function isPresentationDemo(): boolean {
     (window.location.pathname === DEMO_PREFIX || window.location.pathname.startsWith(DEMO_PREFIX + '/'));
 }
 
+export function getAppShareUrl(route = '/'): string {
+  return window.location.origin + (isPresentationDemo() ? DEMO_PREFIX : '') + route;
+}
+
 export function demoRequestUrl(input: string, origin: string): string {
   const url = new URL(input, origin);
   if ((url.origin === origin || /^(www\.|ws\.)?kapsapp\.online$/.test(url.hostname)) &&

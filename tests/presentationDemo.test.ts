@@ -36,6 +36,11 @@ test('full server: owner controls, shared chat, friends, Kapsball matchmaking, r
     assert.equal((await api('/api/presentation-demo/session')).status, 503);
     assert.equal((await control('start', 'other-admin')).status, 403);
     assert.equal((await control('start')).status, 200);
+    for (const route of ['/genel-sohbet', '/oyunlar', '/dersler']) {
+      const page = await fetch(fixture.origin + '/presentation-demo' + route, {redirect: 'manual'});
+      assert.equal(page.status, 200, route + ' must not redirect to production');
+      assert.match(await page.text(), /id="root"/);
+    }
     const generation = (await api('/api/presentation-demo/session')).data.generation;
     await api('/api/register', {username: 'emirgan', password: 'pass12345', termsAccepted: true}).then(r => assert.equal(r.status, 400));
     for (const username of ['Demo_A', 'Demo_B']) {
@@ -45,6 +50,14 @@ test('full server: owner controls, shared chat, friends, Kapsball matchmaking, r
     const a = (await api('/api/login', {username: 'Demo_A', password: 'pass12345'})).data;
     const b = (await api('/api/login', {username: 'Demo_B', password: 'pass12345'})).data;
     assert.match(a.token, /^kapsdemo_/); assert.equal(a.isAdmin, false);
+    const form = new FormData();
+    form.append('file', new Blob(['demo-only-upload'], {type: 'text/plain'}), 'demo-note.txt');
+    const uploaded = await fetch(fixture.origin + '/presentation-demo/api/upload', {
+      method: 'POST', headers: {Authorization: 'Bearer ' + a.token}, body: form,
+    });
+    assert.equal(uploaded.status, 200);
+    const uploadedUrl = (await uploaded.json()).url;
+    assert.equal(await (await fetch(fixture.origin + '/presentation-demo' + uploadedUrl)).text(), 'demo-only-upload');
     const wsA = await connect(a.token), wsB = await connect(b.token, 'polling');
     await assert.rejects(connect('owner-token'));
     const received = new Promise<any>(resolve => wsB.once('new_global_message', resolve));
@@ -72,6 +85,7 @@ test('full server: owner controls, shared chat, friends, Kapsball matchmaking, r
     assert.equal((await api('/api/presentation-demo/session')).status, 503);
     await control('start');
     assert.notEqual((await api('/api/presentation-demo/session')).data.generation, generation);
+    assert.equal((await fetch(fixture.origin + '/presentation-demo' + uploadedUrl)).status, 404);
     assert.equal((await api('/api/login', {username: 'Demo_A', password: 'pass12345'})).status, 401);
     await assert.rejects(connect(a.token));
     assert.equal(fixture.productionRequests.length, 0);

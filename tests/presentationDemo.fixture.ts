@@ -14,6 +14,8 @@ export async function fullDemoFixture() {
   await new Promise<void>(resolve => demo.publicServer.listen(0, '127.0.0.1', resolve));
   const transport = {host: '127.0.0.1', port: (demo.publicServer.address() as any).port};
   const app = express(); const server = createServer(app);
+  const connections = new Set<import('node:net').Socket>();
+  server.on('connection', socket => {connections.add(socket); socket.once('close', () => connections.delete(socket));});
   registerDemoGateway(app, undefined, transport); registerDemoGateway(app, server, transport);
   registerPresentationDemoControl(app, {enabled: true,
     authenticate: async req => req.headers.authorization === 'Bearer owner-token' ? {username: 'emirgan'} : {username: 'other'},
@@ -27,8 +29,13 @@ export async function fullDemoFixture() {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + (server.address() as any).port;
   return {demo, origin, productionRequests, async close() {
-    await demo.close(); server.closeAllConnections();
-    await new Promise<void>(resolve => server.close(() => resolve()));
+    await demo.close();
+    for (const socket of connections) socket.destroy();
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Fixture HTTP shutdown timed out')), 5000);
+      server.close(() => {clearTimeout(timer); resolve();});
+    });
     rmSync(runtime, {recursive: true, force: true});
   }};
 }

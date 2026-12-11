@@ -46,6 +46,13 @@ export function registerDemoGateway(app: Express, server?: Server, transport?: R
     const upstream = request({...(transport || {socketPath: socketPath()}), path: req.url.slice(DEMO_PREFIX.length) || '/',
       method: req.method, headers: headers(req.headers)}, response => {
       const outgoing = {...response.headers}; delete outgoing['set-cookie'];
+      // Express/static and other redirects must never send a demo tab to real routes.
+      if (outgoing.location) {
+        const origin = 'http://' + req.headers.host;
+        const target = new URL(outgoing.location, origin + req.originalUrl);
+        if (target.origin === origin && !demoPath(target.pathname))
+          outgoing.location = DEMO_PREFIX + target.pathname + target.search + target.hash;
+      }
       res.writeHead(response.statusCode || 502, outgoing); response.pipe(res);
     });
     upstream.on('error', () => { if (!res.headersSent) res.status(503).json({error:'Deneme hizmeti hazır değil.'}); else res.destroy(); });

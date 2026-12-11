@@ -15,6 +15,12 @@ test('real complete UI: tab isolation, immediate signup, shared chat, all game m
     const errors: string[] = [];
     for (const page of [a,b]) {
       page.on('pageerror', error => errors.push(error.message));
+      page.on('requestfailed', request => {if (request.url().includes('/presentation-demo/api/')) console.error('Demo request failed', request.url(), request.failure()?.errorText);});
+      page.on('response', response => {if (response.status() >= 400) console.error('HTTP', response.status(), response.url());});
+      page.on('websocket', socket => {
+        console.log('Socket opened', socket.url());
+        socket.on('framereceived', frame => {if (typeof frame.payload === 'string' && /Wrong environment|Invalid token|No token/.test(frame.payload)) console.error('Socket rejected', frame.payload);});
+      });
       page.on('console', message => {if (message.type() === 'error') console.error('BROWSER', message.text().slice(0,250));});
     }
     // Same browser context, same origin: production credentials must survive both demo tabs.
@@ -31,7 +37,10 @@ test('real complete UI: tab isolation, immediate signup, shared chat, all game m
       assert.equal(await page.evaluate(() => localStorage.getItem('production-preference')), null);
       await page.goto(fixture.origin + '/presentation-demo/genel-sohbet');
       await page.getByPlaceholder('Mesaj yaz...').waitFor({timeout: 20000});
+      assert.match(new URL(page.url()).pathname, /^\/presentation-demo\//);
+      assert.ok((await page.evaluate(() => localStorage.getItem('lan_token')))?.startsWith('kapsdemo_'));
     }
+    console.log('Both users signed in; opening chat composer');
     await a.getByPlaceholder('Mesaj yaz...').fill('Browser shared demo message');
     await a.getByPlaceholder('Mesaj yaz...').press('Enter');
     await b.getByText('Browser shared demo message', {exact: true}).first().waitFor({timeout: 15000});
@@ -41,19 +50,24 @@ test('real complete UI: tab isolation, immediate signup, shared chat, all game m
     await a.getByText('KapsStrike 3D FPS', {exact: true}).first().waitFor();
     await a.getByText('KapsCraft 3D', {exact: true}).first().waitFor();
     await a.reload();
+    await a.getByText('KapsBall (HaxBall)', {exact: true}).first().waitFor();
     assert.ok((await a.evaluate(() => localStorage.getItem('lan_token')))?.startsWith('kapsdemo_'));
     const productionTab = await context.newPage(); await productionTab.goto(fixture.origin + '/storage-check');
     assert.equal(await productionTab.evaluate(() => localStorage.getItem('lan_token')), 'owner-token');
     assert.equal(await productionTab.evaluate(() => localStorage.getItem('production-preference')), 'unchanged');
     // Ignore this explicitly opened real tab when checking whether demo requests escaped.
     const before = fixture.productionRequests.length;
+    assert.equal(before, 0, 'No demo tab may call production APIs');
     await fixture.demo.stop();
     await b.getByText('Deneme sona erdi. Geçici hesaplar ve içerikler silindi.', {exact: true}).waitFor({timeout: 10000});
     assert.equal(fixture.productionRequests.length, before);
     assert.deepEqual(errors, []);
     await fixture.demo.start();
     await b.goto(fixture.origin + '/presentation-demo/');
-    assert.equal(await b.evaluate(() => localStorage.getItem('lan_token')), null);
     await b.getByRole('button', {name: 'Kayıt Ol', exact: true}).waitFor();
+    assert.equal(await b.evaluate(() => localStorage.getItem('lan_token')), null);
+  } catch (error) {
+    console.error('Full demo browser failure:', error);
+    throw error;
   } finally {await browser.close(); await fixture.close();}
 });
