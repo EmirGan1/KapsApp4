@@ -194,6 +194,11 @@ export default function App() {
   // 1. Synchronize URL changes to activeTab and state (Back/Forward or Direct Navigation)
   useEffect(() => {
     const resolved = getTabFromPathname(location.pathname);
+    if (isPresentationDemo() && resolved.tab === 'new-year-draw') {
+      setActiveTab('dashboard');
+      navigate('/', {replace: true});
+      return;
+    }
     if (resolved.tab === "admin" && !isEmirgan) {
       navigate("/", { replace: true });
       return;
@@ -759,7 +764,7 @@ export default function App() {
             setUnreadDmCount(total);
           }
         });
-        if (!isDemoSession) {
+        if (!isDemoSession && !isPresentationDemo()) {
           fetch(getApiUrl("/api/new-year-draw/state"), {
             headers: getAuthHeaders({ "Content-Type": "application/json" }),
             cache: "no-store",
@@ -794,7 +799,7 @@ export default function App() {
       newSocket.on("connect", onConnect);
 
       newSocket.on("new_year_draw:started", (payload: { startedAtMs?: number }) => {
-        if (isDemoSession) return;
+        if (isDemoSession || isPresentationDemo()) return;
         const startedAtMs = Number(payload?.startedAtMs || Date.now());
         dismissedDrawStartedAtRef.current = null;
         setGlobalCountdownTest(null);
@@ -804,7 +809,7 @@ export default function App() {
       });
 
       newSocket.on("new_year_draw:countdown_test_started", (payload: NewYearDrawCountdownTest) => {
-        if (isDemoSession) return;
+        if (isDemoSession || isPresentationDemo()) return;
         if (payload && typeof payload.targetMs === "number") {
           dismissedCountdownTestIdRef.current = null;
           setGlobalCountdownTest(payload);
@@ -1226,6 +1231,7 @@ export default function App() {
   };
 
   const handleTabChange = (tab: AppTab) => {
+    if (isPresentationDemo() && tab === 'new-year-draw') return;
     setActiveTab(tab);
     if (tab === "announcements") {
       setHasUnreadAnnouncement(false);
@@ -1711,19 +1717,21 @@ export default function App() {
               }
               onClick={() => handleTabChange('ib-m27')} 
             />
-            <NavItem
-              to="/yilbasi-cekilisi"
-              collapsed={preferences.sidebarCollapsed}
-              icon={<Gift size={18} className="text-amber-500" />}
-              label="Yılbaşı Çekilişi 2026"
-              active={activeTab === 'new-year-draw'}
-              extraBadge={
-                <span className="text-[10px] font-mono font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">
-                  2026
-                </span>
-              }
-              onClick={() => handleTabChange('new-year-draw')}
-            />
+            {!isPresentationDemo() && (
+              <NavItem
+                to="/yilbasi-cekilisi"
+                collapsed={preferences.sidebarCollapsed}
+                icon={<Gift size={18} className="text-amber-500" />}
+                label="Yılbaşı Çekilişi 2026"
+                active={activeTab === 'new-year-draw'}
+                extraBadge={
+                  <span className="text-[10px] font-mono font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">
+                    2026
+                  </span>
+                }
+                onClick={() => handleTabChange('new-year-draw')}
+              />
+            )}
           </div>
 
           {/* Group 1: Çalışma Alanı */}
@@ -2178,7 +2186,7 @@ export default function App() {
         )}
 
         {/* Yılbaşı Çekilişi 2026 Tab */}
-        {activeTab === 'new-year-draw' && (
+        {!isPresentationDemo() && activeTab === 'new-year-draw' && (
           <NewYearDrawPanel
             socket={socket}
             currentUserId={currentUserId}
@@ -2188,7 +2196,7 @@ export default function App() {
         )}
 
         {/* Global Cross-Page Live Draw Takeover Overlay (Official Draw OR Emirgan's Global Countdown Finish Test) */}
-        {(() => {
+        {!isPresentationDemo() && (() => {
           const testServerNow = globalCountdownNowMs + globalCountdownOffsetMs;
           const isTestLeadActive =
             globalCountdownTest !== null &&

@@ -1,3 +1,4 @@
+import { isPresentationDemo } from '../utils/presentationDemoSession';
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Search,
@@ -462,7 +463,7 @@ export default function CommandPalette({
       }
     );
 
-    return list;
+    return isPresentationDemo() ? list.filter(item => item.id !== "nav-new-year-draw") : list;
   }, [isEmirgan, onClose, onNavigateSubject, onNavigateTab, onUpdatePreferences, preferences]);
 
   const filteredItems = useMemo(() => {
