@@ -163,9 +163,9 @@ export function createPresentationDemo(origin: string, assets: { html: string; j
     if (!allow('http-all',3000) || !allow('http-ip:'+peer(req),600)) return res.status(429).json({error:'Çok fazla istek.'});
     next();
   });
-  app.get('/', (_req,res) => res.type('html').send(assets.html));
-  app.get('/demo.js', (_req,res) => res.type('javascript').send(assets.js));
-  app.get('/demo.css', (_req,res) => res.type('css').send(assets.css));
+  app.get('/', (_req,res) => res.set('Content-Type','text/html; charset=utf-8').send(assets.html));
+  app.get('/demo.js', (_req,res) => res.set('Content-Type','application/javascript; charset=utf-8').send(assets.js));
+  app.get('/demo.css', (_req,res) => res.set('Content-Type','text/css; charset=utf-8').send(assets.css));
   app.get('/api/status', (_req,res) => { const s=status(); res.json({...s,generation:state?.id??null}); });
   // Only the routes explicitly declared below exist in this separate process.
   app.use('/api', (req,res,next) => {
