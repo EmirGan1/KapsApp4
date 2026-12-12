@@ -1270,6 +1270,10 @@ export class StrikeController {
     this.viewTick=older.tick+(newer.tick-older.tick)*alpha+extrapolation/C.dt;
     const interpolatedPlayers = older.players.map((p1) => {
       const p2 = newer!.playersById.get(p1.id) || p1;
+      // Never sweep a remote avatar across the level on respawn or relocation.
+      if ((p1.hp <= 0 && p2.hp > 0) || Math.hypot(
+        p1.position.x - p2.position.x, p1.position.y - p2.position.y, p1.position.z - p2.position.z
+      ) > 5) p1 = p2;
       return {
         id: p1.id,
         username: p1.username,
@@ -1810,3 +1814,4 @@ export class StrikeController {
     this.shotSounds.clear();
   }
 }
+

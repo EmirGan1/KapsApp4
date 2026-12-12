@@ -60,6 +60,7 @@ export class StrikeAudio {
   private announcements = new Set<SpeechSynthesisUtterance>();
 
   // Current listener pose for 360 spatial calculation
+  private spatialUpdates = new Set<(time: number) => void>();
   private listenerPos: Vec3 = { x: 0, y: 1.62, z: 0 };
   private listenerYaw = 0; // Radians, 0 = forward along +Z
 
@@ -175,6 +176,9 @@ export class StrikeAudio {
     this.listenerPos.y = pos.y;
     this.listenerPos.z = pos.z;
     this.listenerYaw = yaw;
+    if (this.ctx?.state === 'running') {
+      for (const update of this.spatialUpdates) update(this.ctx.currentTime);
+    }
   }
 
   announce(message: string) {
@@ -342,6 +346,22 @@ export class StrikeAudio {
     panner.connect(localGain);
     localGain.connect(targetBus);
 
+    // Keep the original emission point when the actor moves or a snapshot is reused.
+    const origin = { ...sourcePos };
+    let previous = spatial;
+    const update = (time: number) => {
+      const next = computeSpatialAudio(origin, this.listenerPos, this.listenerYaw, maxDistance, blastRange);
+      if ('pan' in panner && Math.abs(next.pan - previous.pan) > .002)
+        panner.pan.setTargetAtTime(next.pan, time, .012);
+      if (next.lowpassHz !== previous.lowpassHz)
+        filter.frequency.setTargetAtTime(next.lowpassHz, time, .018);
+      if (next.gain !== previous.gain || next.audible !== previous.audible)
+        localGain.gain.setTargetAtTime(next.audible ? next.gain : 0, time, .015);
+      if (Math.abs(next.pan - previous.pan) > .002 || next.gain !== previous.gain || next.lowpassHz !== previous.lowpassHz)
+        previous = next;
+    };
+    this.spatialUpdates.add(update);
+
     // Distant sounds have naturally higher outdoor reverberation ratio
     let wetGain: GainNode | null = null;
     if (reverbSend > 0 && this.reverbInput) {
@@ -358,6 +378,7 @@ export class StrikeAudio {
       distance: spatial.distance,
       audible: true,
       cleanup: () => {
+        this.spatialUpdates.delete(update);
         try {
           bus.disconnect();
           filter.disconnect();
@@ -997,6 +1018,7 @@ export class StrikeAudio {
   dispose() {
     this.cancelReload();
     this.clearFlashEffect();
+    this.spatialUpdates.clear();
     this.samples.dispose();
     for (const speech of this.announcements) speech.volume = 0;
     this.announcements.clear();
@@ -1019,3 +1041,4 @@ export class StrikeAudio {
     this.ctx = null;
   }
 }
+

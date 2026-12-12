@@ -64,6 +64,8 @@ function loft(
   Object.assign(data, { positions, indices, normals, uvs });
   const mesh = new Mesh(name, scene);
   data.applyToMesh(mesh);
+  // Four-sided decorative facets need independent normals at their ridgelines.
+  if (sides === 4) mesh.convertToFlatShadedMesh();
   return mesh;
 }
 
@@ -692,3 +694,4 @@ export function createKnifeRig(
     },
   };
 }
+
