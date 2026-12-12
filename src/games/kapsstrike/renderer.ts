@@ -278,6 +278,9 @@ export class StrikeRenderer {
     }
     this.isSoftwareGl = softwareGl;
     const effectiveQuality = this.quality();
+    // Start software rendering conservatively, then let the existing FPS loop recover resolution.
+    if (softwareGl && map.id === 'dust2v2' && effectiveQuality === 'low' && settings.dynamicResolution)
+      this.dynamicScale = .8;
     try {
       this.scene = new StrikeScene(this.engine);
       this.scene.clearColor = Color4.FromHexString(map.sky + "ff");
@@ -307,6 +310,8 @@ export class StrikeRenderer {
       sun.intensity = map.id === "neon" ? 0.45 : map.bombSites?(effectiveQuality==='high'?1.35:.98):.65;
       if (map.id === "dust2v2") {
         desertSky(this.scene);
+        this.scene.clearColor.set(.66, .81, .86, 1);
+        this.scene.getMeshByName('dust-sky')?.setEnabled(effectiveQuality !== 'low');
         hemi.diffuse.set(.86, .93, 1);
         hemi.groundColor.set(.4, .31, .23);
         sun.diffuse.set(1, .9, .76);
@@ -415,8 +420,7 @@ export class StrikeRenderer {
         const groupKey=material.name+cell+"|"+tier;
         const group=batches.get(groupKey) || [];group.push(mesh as Mesh);batches.set(groupKey,group);
       }
-      // Small authored districts are geometry-light: one static batch per material
-      // trades fine-grained culling for substantially fewer draw calls.
+      // Keep the low-tier facade batches compact and cull finer detail by cell.
       for(const [key,meshes] of batches){
         const material=meshes[0].material as StandardMaterial;
         const batch=Mesh.MergeMeshes(meshes,true,true)!;
@@ -629,6 +633,7 @@ export class StrikeRenderer {
         const data=mesh.material?.metadata;if(data?.surface||data?.label||data?.doubleSided||data?.finish){const material=this.terrainMaterial(data.color,data.emissive,data.surface,data.label,data.doubleSided,data.finish);mesh.material=material;}
       }
       for(const m of this.scene.meshes)if(m.name.startsWith('district-'))m.setEnabled(m.metadata?.highOnly ? q==='high' : q!=='low'||!m.metadata?.detail);
+      this.scene.getMeshByName('dust-sky')?.setEnabled(q !== 'low');
       const sun=this.scene.getLightByName('sun') as DirectionalLight;
       sun.intensity=this.map.bombSites?(q==='high'?1.35:.98):this.map.id==='neon'?.45:.65;
       this.scene.getLightByName('sky')!.intensity=this.map.bombSites?(q==='high'?.85:.78):this.map.id==='neon'?.5:.6;
