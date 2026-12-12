@@ -1,6 +1,7 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
+import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
 import './index.css';
 import { installMobileViewport } from './utils/mobileViewport';
@@ -9,7 +10,6 @@ if (import.meta.hot) import.meta.hot.dispose(disposeViewport);
 
 async function mount() {
   const root = createRoot(document.getElementById('root')!);
-  const {default: App} = await import('./App.tsx');
   root.render(
     <StrictMode>
       <ErrorBoundary>
