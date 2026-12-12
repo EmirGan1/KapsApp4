@@ -1,4 +1,3 @@
-import { isPresentationDemo } from '../utils/presentationDemoSession';
 import UserProfileLink from "./UserProfileLink";
 import React, { useState, useEffect, useMemo } from "react";
 import { Socket } from "socket.io-client";
@@ -466,13 +465,11 @@ export default function Dashboard({
       {/* ========================================================================= */}
       {/* 2. ÖNE ÇIKAN: YILBAŞI ÇEKİLİŞİ 2026 CANLI KURA SAHNESİ                    */}
       {/* ========================================================================= */}
-      {!isPresentationDemo() && (
-        <NewYearDrawHomeCard
+              <NewYearDrawHomeCard
           socket={socket}
           currentUsername={currentUsername}
           onOpenDraw={() => onNavigate("new-year-draw", "/yilbasi-cekilisi")}
         />
-      )}
 
       {/* ========================================================================= */}
       {/* 3. ANA BENTO GRID: CANLI SOHBET & DİKEY DERS PROGRAMI (GÜNÜN AKIŞI)     */}

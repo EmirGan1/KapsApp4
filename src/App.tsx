@@ -12,7 +12,6 @@ import { IncomingActivityInvites } from "./components/ActivityInvites";
 import type { NewYearDrawCountdownTest } from "./shared/newYearDraw";
 import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
-import { isPresentationDemo, DEMO_PREFIX } from "./utils/presentationDemoSession";
 import { io, Socket } from "socket.io-client";
 import { App as CapApp } from "@capacitor/app";
 import { 
@@ -194,11 +193,6 @@ export default function App() {
   // 1. Synchronize URL changes to activeTab and state (Back/Forward or Direct Navigation)
   useEffect(() => {
     const resolved = getTabFromPathname(location.pathname);
-    if (isPresentationDemo() && resolved.tab === 'new-year-draw') {
-      setActiveTab('dashboard');
-      navigate('/', {replace: true});
-      return;
-    }
     if (resolved.tab === "admin" && !isEmirgan) {
       navigate("/", { replace: true });
       return;
@@ -720,8 +714,8 @@ export default function App() {
         : getSocketUrl();
       const hwFingerprint = getCachedHardwareFingerprint();
       const socketOptions = { 
-        path: isPresentationDemo() ? `${DEMO_PREFIX}/socket.io` : "/socket.io",
-        transports: isPresentationDemo() ? ["polling", "websocket"] : ["websocket", "polling"],
+        path: "/socket.io",
+        transports: ["websocket", "polling"],
         withCredentials: true,
         autoConnect: true,
         auth: (cb: (data: Record<string, string>) => void) => {
@@ -764,7 +758,7 @@ export default function App() {
             setUnreadDmCount(total);
           }
         });
-        if (!isDemoSession && !isPresentationDemo()) {
+        if (!isDemoSession) {
           fetch(getApiUrl("/api/new-year-draw/state"), {
             headers: getAuthHeaders({ "Content-Type": "application/json" }),
             cache: "no-store",
@@ -799,7 +793,7 @@ export default function App() {
       newSocket.on("connect", onConnect);
 
       newSocket.on("new_year_draw:started", (payload: { startedAtMs?: number }) => {
-        if (isDemoSession || isPresentationDemo()) return;
+        if (isDemoSession) return;
         const startedAtMs = Number(payload?.startedAtMs || Date.now());
         dismissedDrawStartedAtRef.current = null;
         setGlobalCountdownTest(null);
@@ -809,7 +803,7 @@ export default function App() {
       });
 
       newSocket.on("new_year_draw:countdown_test_started", (payload: NewYearDrawCountdownTest) => {
-        if (isDemoSession || isPresentationDemo()) return;
+        if (isDemoSession) return;
         if (payload && typeof payload.targetMs === "number") {
           dismissedCountdownTestIdRef.current = null;
           setGlobalCountdownTest(payload);
@@ -1231,7 +1225,6 @@ export default function App() {
   };
 
   const handleTabChange = (tab: AppTab) => {
-    if (isPresentationDemo() && tab === 'new-year-draw') return;
     setActiveTab(tab);
     if (tab === "announcements") {
       setHasUnreadAnnouncement(false);
@@ -1717,8 +1710,7 @@ export default function App() {
               }
               onClick={() => handleTabChange('ib-m27')} 
             />
-            {!isPresentationDemo() && (
-              <NavItem
+                          <NavItem
                 to="/yilbasi-cekilisi"
                 collapsed={preferences.sidebarCollapsed}
                 icon={<Gift size={18} className="text-amber-500" />}
@@ -1731,7 +1723,6 @@ export default function App() {
                 }
                 onClick={() => handleTabChange('new-year-draw')}
               />
-            )}
           </div>
 
           {/* Group 1: Çalışma Alanı */}
@@ -2186,7 +2177,7 @@ export default function App() {
         )}
 
         {/* Yılbaşı Çekilişi 2026 Tab */}
-        {!isPresentationDemo() && activeTab === 'new-year-draw' && (
+        {activeTab === 'new-year-draw' && (
           <NewYearDrawPanel
             socket={socket}
             currentUserId={currentUserId}
@@ -2196,7 +2187,7 @@ export default function App() {
         )}
 
         {/* Global Cross-Page Live Draw Takeover Overlay (Official Draw OR Emirgan's Global Countdown Finish Test) */}
-        {!isPresentationDemo() && (() => {
+        {(() => {
           const testServerNow = globalCountdownNowMs + globalCountdownOffsetMs;
           const isTestLeadActive =
             globalCountdownTest !== null &&

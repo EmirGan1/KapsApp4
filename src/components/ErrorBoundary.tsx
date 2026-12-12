@@ -1,4 +1,3 @@
-import { isPresentationDemo, DEMO_PREFIX } from '../utils/presentationDemoSession';
 import React, { Component, ErrorInfo, ReactNode } from "react";
 import { AlertTriangle, RotateCcw, Home } from "lucide-react";
 
@@ -26,7 +25,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   private handleReload = () => {
-    window.location.href = isPresentationDemo() ? DEMO_PREFIX + "/" : "/";
+    window.location.href = "/";
   };
 
   private handleReset = () => {

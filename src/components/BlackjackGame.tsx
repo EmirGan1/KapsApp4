@@ -1,4 +1,3 @@
-import { getAppShareUrl } from '../utils/presentationDemoSession';
 import UserProfileLink from "./UserProfileLink";
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Socket } from 'socket.io-client';
@@ -278,7 +277,7 @@ export default function BlackjackGame({
 
   // Copy table share link to clipboard
   const handleCopyTableLink = () => {
-    const shareUrl = getAppShareUrl(`/games/blackjack?table=${table.id}`);
+    const shareUrl = (window.location.origin + `/games/blackjack?table=${table.id}`);
     navigator.clipboard.writeText(shareUrl).then(() => {
       showBanner(`Masa bağlantısı panoya kopyalandı! Arkadaşına göndererek davet edebilirsin. 📋`, 'info', 4000);
     }).catch(() => {

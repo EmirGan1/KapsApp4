@@ -1,4 +1,3 @@
-import PresentationDemoControls from "./PresentationDemoControls";
 import MinecraftPanel from "./MinecraftPanel";
 import UserProfileLink from "./UserProfileLink";
 import React, { useState, useEffect, useCallback, useRef } from "react";
@@ -1044,7 +1043,6 @@ export default function AdminPanel({ socket, currentUsername, onUserClick, onPen
         </div>
       )}
 
-      <PresentationDemoControls currentUsername={currentUsername ?? ""} />
       <AdminPanelShell universityAccess={universityAccess} activeTab={activeTab} onSelect={handleTabChange} registrations={registrationCount}
         resets={resetCount} refreshKey={refreshKey} onRefresh={() => {
           fetchPendingUsers();

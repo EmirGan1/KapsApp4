@@ -1,4 +1,3 @@
-import { getAppShareUrl } from '../../../utils/presentationDemoSession';
 import UserProfileLink from "../../UserProfileLink";
 import { GRENADE_NAMES } from "../../../games/kapsstrike/grenades";
 import {
@@ -1184,7 +1183,7 @@ export default function KapsStrikeGame({
 
   const handleCopyInvite = () => {
     if (!currentRoom) return;
-    const link = getAppShareUrl(`/?oyun=kapsstrike&room=${currentRoom.roomCode}`);
+    const link = (window.location.origin + `/?oyun=kapsstrike&room=${currentRoom.roomCode}`);
     const text = `🎯 KapsStrike 3D FPS Maç Daveti!\nOda: ${currentRoom.name}\nKod: ${currentRoom.roomCode}\nKatıl: ${link}`;
     navigator.clipboard?.writeText(text);
     setInviteCopied(true);

@@ -1,4 +1,3 @@
-import { getAppShareUrl } from '../../../../utils/presentationDemoSession';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import {
@@ -181,7 +180,7 @@ export const PlayOnlineView: React.FC<PlayOnlineViewProps> = ({
     });
     if (id) {
       setTargetUsername('');
-      const url = getAppShareUrl(`/?oyun=kapchess&room=${id}`);
+      const url = (window.location.origin + `/?oyun=kapchess&room=${id}`);
       setChallengeFeedback(
         explicitUser || targetUsername.trim()
           ? `Challenge sent! Waiting for opponent to accept.`

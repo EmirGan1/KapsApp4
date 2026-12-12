@@ -1,4 +1,3 @@
-import { isPresentationDemo, DEMO_PREFIX } from '../utils/presentationDemoSession';
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { getApiUrl, getAuthHeaders } from '../utils/api';
 import { positiveId, profileNamePath, profilePath } from '../shared/socialNavigation';
@@ -27,7 +26,7 @@ export default function UserProfileLink({ username, userId, user, embedded = fal
   const id = positiveId(userId) || positiveId((user as any)?.user_id ?? (user as any)?.userId ?? (user as any)?.author_id ?? (user as any)?.sender_id ?? (user as any)?.sender), bot = Boolean((user as any)?.isBot || (user as any)?.is_bot);
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   if (!name || bot || (!user && !id && ['Kullanıcı','Oyuncu','Host','Bilinmiyor','Bir oyuncu','Önceki Oyuncu','Yeni Mesaj'].includes(name))) return <>{children ?? username as ReactNode}</>;
-  const href = (isPresentationDemo() ? DEMO_PREFIX : "") + (id ? profilePath(id) : profileNamePath(name));
+  const href = (id ? profilePath(id) : profileNamePath(name));
   const open = async () => {
     if (busy) return;
     setBusy(true); setError('');

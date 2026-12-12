@@ -1,4 +1,3 @@
-import { isPresentationDemo } from '../utils/presentationDemoSession';
 import UserProfileLink from "./UserProfileLink";
 import Avatar from "./Avatar";
 import React, { useEffect, useRef } from "react";
@@ -371,14 +370,12 @@ export default function BottomNav({
                   active={activeTab === "ai-checker"}
                   onClick={() => navigateFromDrawer("ai-checker")}
                 />
-                {!isPresentationDemo() && (
-                  <DrawerGridItem
+                                  <DrawerGridItem
                     icon={<Gift size={20} className="text-amber-500" />}
                     label="Yılbaşı Çekilişi"
                     active={activeTab === "new-year-draw"}
                     onClick={() => navigateFromDrawer("new-year-draw")}
                   />
-                )}
                 <DrawerGridItem
                   icon={<Compass size={20} className="text-slate-400" />}
                   label="Ayvalık CAS Gezisi — Tamamlandı"
