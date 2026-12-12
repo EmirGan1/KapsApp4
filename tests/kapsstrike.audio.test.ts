@@ -23,3 +23,17 @@ test('sample sprite manifest is present, compact, and synchronized with runtime 
  for(const clip of Object.values(AUDIO_SAMPLES)){assert.ok(clip.offset>=0&&clip.duration>.05&&clip.duration<=1.2);assert.ok(statSync(`public/assets/kapsstrike/audio/${clip.bank}.mp3`).size>1000);}
  assert.ok(statSync('public/assets/kapsstrike/audio/guns.mp3').size+statSync('public/assets/kapsstrike/audio/foley.mp3').size<130000);
 });
+
+
+import { computeSpatialAudio } from '../src/games/kapsstrike/audioAcoustics';
+test('listener rotation, rear filtering and elevation preserve directional cues', () => {
+  const origin = {x:0,y:0,z:0};
+  const front = {x:0,y:0,z:8};
+  const at = (yaw:number) => computeSpatialAudio(front, origin, yaw);
+  assert.equal(at(0).pan, 0);
+  assert.equal(at(Math.PI/2).pan, -1);
+  assert.equal(at(-Math.PI/2).pan, 1);
+  assert.ok(at(Math.PI).lowpassHz < at(0).lowpassHz);
+  assert.equal(at(Math.PI).gain, at(0).gain);
+  assert.equal(computeSpatialAudio({x:0,y:8,z:0},origin,1).pan,0);
+});

@@ -194,12 +194,18 @@ export function createCharacter(
   box("dump-pouch", -0.37, 0.52, -0.1, 0.07, 0.16, 0.18, armorBase, "cloth");
   box("drop-holster", 0.37, 0.42, 0.04, 0.08, 0.22, 0.15, leather, "armor");
 
-  // Legs (thighs, kneepads, shins, combat boots)
-  for (const [side, sx] of [["l", -0.17], ["r", 0.17]] as const) {
-    cyl(`thigh-${side}`, sx, 0.35, 0, 0.25, 0.34, skin.body, "cloth", 10);
-    box(`kneepad-${side}`, sx, 0.25, 0.13, 0.17, 0.12, 0.06, darkKit, "armor");
-    cyl(`shin-${side}`, sx, 0.14, 0, 0.21, 0.22, skin.body, "cloth", 10);
-    box(`boot-${side}`, sx, 0.055, 0.04, 0.2, 0.11, 0.32, leather, "armor");
+  // Keep each leg independent of the static vest batch. The hip pivots sit
+  // under gearRoot so crouching still scales the entire skeleton together.
+  const legs: TransformNode[] = [];
+  for (const [side, sx] of [["l", -.17], ["r", .17]] as const) {
+    const hip = new TransformNode(id + '-hip-' + side, scene);
+    hip.parent = gearRoot;
+    hip.position.set(sx, .52, 0);
+    legs.push(hip);
+    cyl('thigh-'+side, 0, -.17, 0, .25, .34, skin.body, 'cloth', 10, hip);
+    box('kneepad-'+side, 0, -.27, .13, .17, .12, .06, darkKit, 'armor', hip);
+    cyl('shin-'+side, 0, -.38, 0, .21, .22, skin.body, 'cloth', 10, hip);
+    box('boot-'+side, 0, -.465, .04, .2, .11, .32, leather, 'armor', hip);
   }
 
   // Arms (shoulder pads, upper sleeve, forearm + wrist, tactical gloves)
@@ -407,6 +413,7 @@ export function createCharacter(
     head,
     neck,
     gearRoot,
+    legs,
     handAnchor,
     skin: skinId,
     team,
@@ -419,3 +426,4 @@ export function createCharacter(
     },
   };
 }
+

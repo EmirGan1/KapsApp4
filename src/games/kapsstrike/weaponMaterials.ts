@@ -283,6 +283,14 @@ export function getWeaponRoleMaterial(
   mat.diffuseColor = Color3.FromHexString(spec.diffuse);
   mat.specularColor = Color3.FromHexString(spec.specular);
   mat.specularPower = spec.specularPower;
+  // Keep broad painted surfaces matte in direct sunlight. Reserve narrow glints for polished trim.
+  if (role === 'wood' || role === 'darkWood' || role === 'polymer') {
+    mat.specularColor.scaleInPlace(.48);
+    mat.specularPower *= .68;
+  } else if (role === 'bluedSteel' || role === 'steel') {
+    mat.specularColor.scaleInPlace(.76);
+    mat.specularPower *= 1.35;
+  }
   if (spec.emissive) {
     mat.emissiveColor = Color3.FromHexString(spec.emissive);
   }
@@ -414,3 +422,4 @@ export function applyWeaponCosmetic(
     mesh.material = mat && tinted ? mat : mesh.metadata.baseMaterial;
   }
 }
+

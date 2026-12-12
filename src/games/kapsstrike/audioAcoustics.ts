@@ -242,11 +242,11 @@ export function computeSpatialAudio(
     return { distance: 0, pan: 0, gain: 0, lowpassHz: 1000, audible: false };
   }
 
-  const worldAngle = Math.atan2(dx, dz);
-  let relAngle = worldAngle - listenerYaw;
-  while (relAngle > Math.PI) relAngle -= Math.PI * 2;
-  while (relAngle < -Math.PI) relAngle += Math.PI * 2;
-  const pan = Math.max(-1, Math.min(1, Math.sin(relAngle)));
+  // Project onto the listener's horizontal axes. Overhead sources stay centred.
+  const sin = Math.sin(listenerYaw), cos = Math.cos(listenerYaw);
+  const scale = Math.max(.25, distance);
+  const pan = Math.max(-1, Math.min(1, (dx * cos - dz * sin) / scale));
+  const rear = Math.max(0, -(dx * sin + dz * cos) / scale);
 
   const refDist = 2.6;
   const effectiveMax = blastRange ?? maxDistance;
@@ -261,7 +261,7 @@ export function computeSpatialAudio(
 
   // Air absorption: crisp close-up highs (19 kHz) rolling off smoothly to distant muffled thumps (~1.1 kHz)
   const distRatio = Math.min(1, distance / effectiveMax);
-  const lowpassHz = Math.round(Math.max(950, 19500 * Math.pow(1 - distRatio, 1.35) + 950));
+  const lowpassHz = Math.round(Math.max(950, 19500 * (1 - .48 * rear) * Math.pow(1 - distRatio, 1.35) + 950));
 
   return {
     distance,
@@ -772,3 +772,4 @@ export function createSaturationCurve(amount = 24): Float32Array<ArrayBuffer> {
   }
   return curve;
 }
+

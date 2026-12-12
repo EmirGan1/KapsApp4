@@ -1028,6 +1028,11 @@ test("Dust II V2: bullet raySolid() matches capsule support() across major ramps
     );
     try {
       renderer.render(state, 0, 0, false, 1, state.player.movement.position, 1 / 60);
+      const sky = renderer.scene.getMeshByName('dust-sky');
+      assert.ok(sky?.infiniteDistance && !sky.isPickable);
+      assert.equal(sky.isEnabled(), quality !== 'low');
+      assert.ok(renderer.scene.meshes.some(mesh => mesh.name.endsWith('|trim') && mesh.isEnabled()));
+      assert.ok(renderer.scene.meshes.some(mesh => mesh.name.endsWith('|structure') && mesh.isVerticesDataPresent('color')));
       assert.ok(
         renderer.scene.meshes.length > 100,
         `Dust II V2 (${quality}) must build a complete scene, got ${renderer.scene.meshes.length} meshes`
@@ -1037,3 +1042,4 @@ test("Dust II V2: bullet raySolid() matches capsule support() across major ramps
     }
   }
 });
+

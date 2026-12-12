@@ -1,3 +1,4 @@
+import { desertSky, shadeMasonry } from './dustLighting';
 import { catalogDetails } from './catalogDetails';
 import { catalogMaterial, catalogMaterials, type CatalogMaps } from './catalogMaterials';
 import { FRAG_BURST_DURATION, FRAG_RADIUS, SMOKE_RADIUS, type Grenade, type GrenadeKind } from "./grenades";
@@ -236,6 +237,9 @@ export class StrikeRenderer {
   private knifeChildMeshes: Mesh[] = [];
   private appliedKnifeVisibility = "";
   private visibleWeapon?: WeaponId;
+  private stridePhase = 0;
+  private strideWeight = 0;
+  private breathPhase = 0;
   private shadowTick = 0;
   private readonly isSoftwareGl: boolean;
   constructor(
@@ -274,6 +278,9 @@ export class StrikeRenderer {
     }
     this.isSoftwareGl = softwareGl;
     const effectiveQuality = this.quality();
+    // Start software rendering conservatively, then let the existing FPS loop recover resolution.
+    if (softwareGl && map.id === 'dust2v2' && effectiveQuality === 'low' && settings.dynamicResolution)
+      this.dynamicScale = .8;
     try {
       this.scene = new StrikeScene(this.engine);
       this.scene.clearColor = Color4.FromHexString(map.sky + "ff");
@@ -301,6 +308,18 @@ export class StrikeRenderer {
       );
       sun.position.set(15, 35, -20);
       sun.intensity = map.id === "neon" ? 0.45 : map.bombSites?(effectiveQuality==='high'?1.35:.98):.65;
+      if (map.id === "dust2v2") {
+        desertSky(this.scene);
+        this.scene.clearColor.set(.66, .81, .86, 1);
+        this.scene.getMeshByName('dust-sky')?.setEnabled(effectiveQuality !== 'low');
+        hemi.diffuse.set(.86, .93, 1);
+        hemi.groundColor.set(.4, .31, .23);
+        sun.diffuse.set(1, .9, .76);
+        sun.direction.set(-.72, -1, .48);
+        this.scene.fogColor.set(.96, .9, .79);
+        this.scene.fogStart = 50;
+        this.scene.fogEnd = 240;
+      }
       if (effectiveQuality === "high") {
         this.shadow = new ShadowGenerator(2048, sun);
         this.shadow.usePoissonSampling = true;this.shadow.bias=.003;this.shadow.normalBias=.06;
@@ -390,17 +409,18 @@ export class StrikeRenderer {
           mesh.material = this.terrainMaterial(s.color,!!s.glow,s.surface,s.label,false,finish);
         }
         if((s.surface||finish)&&!s.label&&!s.shape)this.worldUV(mesh as Mesh,finish ? catalogMaterials[finish].meters : 2, finish ? s : undefined);
+        if (map.id === 'dust2v2' && !s.detail) shadeMasonry(mesh as Mesh, s);
         mesh.position.set(s.x, s.y + (s.kind === "box" ? s.h / 2 : 0), s.z);
         mesh.isPickable = false;
         mesh.receiveShadows = true;
         const material=mesh.material as StandardMaterial;
-        const cell=finish && Math.max(s.w,s.d)<40 ? `|${Math.floor(s.x/36)},${Math.floor(s.z/36)}` : "";
-        const tier=extraDetails.has(s)?"high":s.detail?"detail":"structure";
+        const silhouette = s.detail && map.id === 'dust2v2' && /plinth|cornice|win-glass|shutter/.test(s.id);
+        const cell=finish && (map.id !== "dust2v2" || s.detail && !silhouette) && Math.max(s.w,s.d)<40 ? `|${Math.floor(s.x/36)},${Math.floor(s.z/36)}` : "";
+        const tier=extraDetails.has(s)?"high":silhouette?"trim":s.detail?"detail":"structure";
         const groupKey=material.name+cell+"|"+tier;
         const group=batches.get(groupKey) || [];group.push(mesh as Mesh);batches.set(groupKey,group);
       }
-      // Small authored districts are geometry-light: one static batch per material
-      // trades fine-grained culling for substantially fewer draw calls.
+      // Keep the low-tier facade batches compact and cull finer detail by cell.
       for(const [key,meshes] of batches){
         const material=meshes[0].material as StandardMaterial;
         const batch=Mesh.MergeMeshes(meshes,true,true)!;
@@ -613,6 +633,7 @@ export class StrikeRenderer {
         const data=mesh.material?.metadata;if(data?.surface||data?.label||data?.doubleSided||data?.finish){const material=this.terrainMaterial(data.color,data.emissive,data.surface,data.label,data.doubleSided,data.finish);mesh.material=material;}
       }
       for(const m of this.scene.meshes)if(m.name.startsWith('district-'))m.setEnabled(m.metadata?.highOnly ? q==='high' : q!=='low'||!m.metadata?.detail);
+      this.scene.getMeshByName('dust-sky')?.setEnabled(q !== 'low');
       const sun=this.scene.getLightByName('sun') as DirectionalLight;
       sun.intensity=this.map.bombSites?(q==='high'?1.35:.98):this.map.id==='neon'?.45:.65;
       this.scene.getLightByName('sky')!.intensity=this.map.bombSites?(q==='high'?.85:.78):this.map.id==='neon'?.5:.6;
@@ -863,6 +884,8 @@ export class StrikeRenderer {
     if (!m) {
       m = new StandardMaterial(key, this.scene);
       m.diffuseColor = Color3.FromHexString(color);
+      if (this.map.id === 'dust2v2' && surface === 'sand' && !label && this.quality() === 'low')
+        m.diffuseColor.scaleInPlace(.74);
       const texture=surfaceTexture(this.scene,key,color,surface,label,this.textureSize());
       if(texture){m.diffuseTexture=texture;m.diffuseColor=Color3.White();}
       m.specularColor = color === "#253140" ? new Color3(.22,.25,.3) : new Color3(0.035, 0.035, 0.035);
@@ -1005,6 +1028,11 @@ export class StrikeRenderer {
     if (this.weaponSwitchAnim > 0) this.weaponSwitchAnim = Math.max(0, this.weaponSwitchAnim - delta);
 
     const finish = cosmetic(activeSkinId);
+    const frame = Math.min(.05, Math.max(0, delta));
+    const pace = isSpectatingFp ? 0 : Math.min(1.2, Math.hypot(m.velocity.x, m.velocity.z) / 6.2);
+    this.strideWeight += (pace - this.strideWeight) * (1 - Math.exp(-16 * frame));
+    this.stridePhase += frame * 9 * this.strideWeight;
+    this.breathPhase += frame * 1.65;
     const knifeType = finish?.knife || "default", timing = knifeTiming(knifeType);
     if (activeWeapon === "knife" && knifeType !== this.lastKnifeStyle) {
       this.lastKnifeStyle = knifeType;
@@ -1189,17 +1217,17 @@ export class StrikeRenderer {
         this.knifeAttackType === "heavy",
         this.knifeAttackCombo,
       );
-      const speed = Math.min(1, Math.hypot(p.movement.velocity.x, p.movement.velocity.z) / 6.7);
-      this.gunRoot.position.y += Math.sin(this.knifeClock * 8) * 0.009 * speed + Math.sin(this.knifeClock * 1.8) * 0.003;
-      this.gunRoot.rotation.z += Math.sin(this.knifeClock * 4) * 0.018 * speed;
+      const speed = this.strideWeight;
+      this.gunRoot.position.y += Math.sin(this.stridePhase * 2) * 0.009 * speed + Math.sin(this.knifeClock * 1.8) * 0.003;
+      this.gunRoot.rotation.z += Math.sin(this.stridePhase) * 0.018 * speed;
     } else {
       // Calibrated sculpted firearm viewmodel framing + natural bob, equip raise, reload dip & recoil kick
       const spec = WEAPON_PRESENTATION[activeWeapon] || WEAPON_PRESENTATION.rifle;
       const basePos = ads && !isSpectatingFp ? spec.adsOffset : spec.fpOffset;
-      const speed = isSpectatingFp ? 0 : Math.min(1.2, Math.hypot(m.velocity.x, m.velocity.z) / 6.2);
-      const bobPhase = state.tick * 0.085;
+      const speed = this.strideWeight;
+      const bobPhase = this.stridePhase;
       const bobX = Math.cos(bobPhase) * 0.008 * speed * (ads ? 0.22 : 1);
-      const bobY = Math.abs(Math.sin(bobPhase)) * -0.011 * speed * (ads ? 0.22 : 1) + Math.sin(state.tick * 0.025) * 0.0018;
+      const bobY = (1 - Math.cos(2 * bobPhase)) * .5 * -0.011 * speed * (ads ? 0.22 : 1) + Math.sin(this.breathPhase) * 0.0018;
       const equipDip = (this.weaponSwitchAnim / 0.22) ** 2;
       const recoilPitch = this.gunKick * 1.45;
       this.gunRoot.position.set(
@@ -1216,7 +1244,7 @@ export class StrikeRenderer {
         if (ads || this.gunKick > 0 || p.weapon.reloadUntil || p.hp <= 0) this.inspectTime = 0;
         else {
           this.inspectTime = Math.max(0, this.inspectTime - delta);
-          const t = (1.8 - this.inspectTime) / 1.8, pose = Math.sin(Math.PI * t);
+          const t = (1.8 - this.inspectTime) / 1.8, pose = Math.sin(Math.PI * t) ** 2;
           this.gunRoot.rotation.z += pose * 1.05;
           this.gunRoot.rotation.y += pose * 0.72;
           this.gunRoot.position.x -= pose * 0.13;
@@ -1417,6 +1445,7 @@ export class StrikeRenderer {
       team?: string;
       color?: string;
       position: Vec3;
+      velocity?: Vec3;
       yaw: number;
       pitch: number;
       hp: number;
@@ -1527,6 +1556,14 @@ export class StrikeRenderer {
         const isCrouch = p.stance === "crouch" || p.stance === "slide";
         item.weaponRig?.update(p.selectedWeapon || "rifle", p.heldItem, p.weaponSkin, isCrouch, p.pitch);
         const offset = isCrouch ? C.standing - C.crouching : 0;
+        const v = p.velocity;
+        const swing = v && p.stance !== 'slide'
+          ? Math.sin(this.visualTick * C.dt * 10) * (isCrouch ? .22 : .42) / Math.max(6, Math.hypot(v.x, v.z))
+          : 0;
+        const forward = v ? v.x * Math.sin(p.yaw) + v.z * Math.cos(p.yaw) : 0;
+        const lateral = v ? v.x * Math.cos(p.yaw) - v.z * Math.sin(p.yaw) : 0;
+        item.model.legs[0].rotation.set(-forward * swing, 0, lateral * swing * .45);
+        item.model.legs[1].rotation.set(forward * swing, 0, -lateral * swing * .45);
         item.model.gearRoot.scaling.y = isCrouch ? C.crouching / C.standing : 1;
         const low = Math.max(0.08, TARGET_HITBOXES.body.min - offset);
         const high = TARGET_HITBOXES.body.max - offset;
@@ -1593,3 +1630,4 @@ export class StrikeRenderer {
     this.flashes.clear();
   }
 }
+
