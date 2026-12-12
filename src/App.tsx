@@ -69,19 +69,14 @@ import Profile from "./components/Profile";
 import GlobalChat from "./components/GlobalChat";
 import Notifications from "./components/Notifications";
 import VoiceChat from "./components/VoiceChat";
-import WeatherDashboard from "./components/WeatherDashboard";
-import SnowForecastPanel from "./components/SnowForecastPanel";
-import AyvalikCasPanel from "./components/AyvalikCasPanel";
 import NewYearDrawPanel from "./components/NewYearDrawPanel";
 import Settings from "./components/Settings";
 import CommandPalette from "./components/CommandPalette";
 import Announcements, { AnnouncementItem } from "./components/Announcements";
-import IbM27ExamsPanel from "./components/IbM27ExamsPanel";
 import AnnouncementModal from "./components/AnnouncementModal";
 import ToastContainer, { ToastItem } from "./components/ToastContainer";
 import DeviceBanScreen from "./components/DeviceBanScreen";
 import Agenda from "./components/Agenda";
-import AdminPanel from "./components/AdminPanel";
 import SubjectsDirectory from "./components/SubjectsDirectory";
 import BottomNav from "./components/BottomNav";
 import MobileConnectivityBanner from "./components/MobileConnectivityBanner";
@@ -110,6 +105,11 @@ import { SUBJECTS } from "./utils/subjectResources";
 import SubjectResources from "./components/SubjectResources";
 import AiChecker, { clearLegacyAiCheckerData } from "./components/AiChecker";
 
+const WeatherDashboard = lazy(() => import("./components/WeatherDashboard"));
+const SnowForecastPanel = lazy(() => import("./components/SnowForecastPanel"));
+const AyvalikCasPanel = lazy(() => import("./components/AyvalikCasPanel"));
+const IbM27ExamsPanel = lazy(() => import("./components/IbM27ExamsPanel"));
+const AdminPanel = lazy(() => import("./components/AdminPanel"));
 const TravelPlanner = lazy(() => import("./components/travel/TravelPlanner"));
 const KapsGerman = lazy(() => import("./components/german/KapsGerman"));
 const KapsAppAi = lazy(() => import("./components/KapsAppAi"));
@@ -2019,12 +2019,14 @@ export default function App() {
         )}
         {activeTab === 'minecraft' && <MinecraftStatus />}
         {activeTab === 'admin' && isEmirgan && (
-          <AdminPanel 
-            socket={socket} 
-            currentUsername={username} 
-            onUserClick={handleUserClick} 
-            onPendingCountChange={setPendingApprovalsCount}
-          />
+          <Suspense fallback={<p role="status" className="m-auto p-4 text-sm">Sayfa açılıyor…</p>}>
+            <AdminPanel
+              socket={socket}
+              currentUsername={username}
+              onUserClick={handleUserClick}
+              onPendingCountChange={setPendingApprovalsCount}
+            />
+          </Suspense>
         )}
         {activeTab === 'announcements' && (
           <Announcements 
@@ -2040,11 +2042,13 @@ export default function App() {
           />
         )}
         {activeTab === 'ib-m27' && (
-          <IbM27ExamsPanel 
-            currentUserRoles={currentUserRoles} 
-            onUpdateUserRoles={setCurrentUserRoles}
-            onNavigateCalculator={() => handleTabChange('ib-calculator')}
-          />
+          <Suspense fallback={<p role="status" className="m-auto p-4 text-sm">Sayfa açılıyor…</p>}>
+            <IbM27ExamsPanel
+              currentUserRoles={currentUserRoles}
+              onUpdateUserRoles={setCurrentUserRoles}
+              onNavigateCalculator={() => handleTabChange('ib-calculator')}
+            />
+          </Suspense>
         )}
         {activeTab === 'ib-calculator' && (
           <Suspense fallback={<p role="status">Hesaplayıcı açılıyor…</p>}><KapsculatorHub currentUserRoles={currentUserRoles} /></Suspense>
@@ -2168,19 +2172,23 @@ export default function App() {
         
         {/* Weather Dashboard Tab */}
         {activeTab === 'weather' && (
-          <WeatherDashboard 
-            darkMode={darkMode}
-            onBackToMain={() => handleTabChange('dashboard')} 
-            onOpenSnowForecast={() => handleTabChange('snow-forecast')}
-          />
+          <Suspense fallback={<p role="status" className="m-auto p-4 text-sm">Sayfa açılıyor…</p>}>
+            <WeatherDashboard
+              darkMode={darkMode}
+              onBackToMain={() => handleTabChange('dashboard')}
+              onOpenSnowForecast={() => handleTabChange('snow-forecast')}
+            />
+          </Suspense>
         )}
 
         {/* Dedicated Snow Forecast Tab */}
         {activeTab === 'snow-forecast' && (
-          <SnowForecastPanel
-            darkMode={darkMode}
-            onBackToWeather={() => handleTabChange('weather')}
-          />
+          <Suspense fallback={<p role="status" className="m-auto p-4 text-sm">Sayfa açılıyor…</p>}>
+            <SnowForecastPanel
+              darkMode={darkMode}
+              onBackToWeather={() => handleTabChange('weather')}
+            />
+          </Suspense>
         )}
 
         {/* Yılbaşı Çekilişi 2026 Tab */}
@@ -2235,16 +2243,18 @@ export default function App() {
 
         {/* Ayvalık CAS 2026 Panel Tab (Arşivlendi) */}
         {activeTab === 'ayvalik-cas' && (
-          <AyvalikCasPanel 
-            socket={socket}
-            currentUserId={currentUserId}
-            currentUsername={username}
-            avatar={avatar}
-            color={color}
-            currentUserRoles={currentUserRoles}
-            isEmirgan={isEmirgan}
-            onBackToMain={() => handleTabChange('dashboard')}
-          />
+          <Suspense fallback={<p role="status" className="m-auto p-4 text-sm">Sayfa açılıyor…</p>}>
+            <AyvalikCasPanel
+              socket={socket}
+              currentUserId={currentUserId}
+              currentUsername={username}
+              avatar={avatar}
+              color={color}
+              currentUserRoles={currentUserRoles}
+              isEmirgan={isEmirgan}
+              onBackToMain={() => handleTabChange('dashboard')}
+            />
+          </Suspense>
         )}
 
         {/* Ayarlar (Settings) Tab */}

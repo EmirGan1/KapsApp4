@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Calendar,
   Clock,
@@ -49,12 +49,19 @@ export default function IbM27ExamsPanel({
   onUpdateUserRoles,
   onNavigateCalculator,
 }: IbM27ExamsPanelProps) {
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [filterMode, setFilterMode] = useState<"all" | "registered">("all");
   const [sessionFilter, setSessionFilter] = useState<"all" | "morning" | "afternoon">("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [isRoleEditorOpen, setIsRoleEditorOpen] = useState<boolean>(false);
+  const examDialogRef = useRef<HTMLDialogElement>(null);
   const [selectedExamModal, setSelectedExamModal] = useState<IbM27ExamPaper | null>(null);
+
+  useEffect(() => {
+    const dialog = examDialogRef.current;
+    if (!selectedExamModal || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [selectedExamModal]);
 
   // Effective user roles: if user has none assigned yet, fall back to FALLBACK_USER_ROLES so "Kayıtlı Sınavınız" highlights work out of the box
   const activeRoles = useMemo(() => {
@@ -63,26 +70,6 @@ export default function IbM27ExamsPanel({
     }
     return FALLBACK_USER_ROLES;
   }, [currentUserRoles]);
-
-  // Live 1-second ticker for the countdown banner at the very top
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  // Countdown to the very first official IB M27 exam (23 April 2027, 13:00)
-  const officialFirstCountdown = useMemo(
-    () => getFirstExamCountdown(nowMs, OFFICIAL_IB_M27_EXAMS),
-    [nowMs]
-  );
-
-  // Countdown to the user's own first registered exam
-  const registeredFirstCountdown = useMemo(
-    () => getFirstExamCountdown(nowMs, OFFICIAL_IB_M27_EXAMS, activeRoles),
-    [nowMs, activeRoles]
-  );
 
   // Count how many total official papers and how many match the user's roles
   const registeredPapersList = useMemo(
@@ -141,96 +128,28 @@ export default function IbM27ExamsPanel({
         {/* ================================================================= */}
         <section
           aria-label="IB M27 İlk Sınav Canlı Geri Sayım"
-          className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm"
+          className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 "
         >
-          {/* Subtle Top Accent Line */}
-          <div className="h-1.5 w-full bg-gradient-to-r from-blue-600 via-indigo-500 to-rose-500" />
 
           <div className="p-4 sm:p-6 lg:p-7">
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-center">
               {/* Left Column: Title & Official Window Summary */}
               <div className="xl:col-span-5 space-y-2.5">
-                <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                   <GraduationCap size={16} />
-                  <span>IB Diploma Programme · May 2027 (M27) Resmi Takvimi</span>
+                  <span>IB Diploma Programme</span>
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white leading-tight">
-                  IB M27 Sınavları &amp; Resmi Ajanda
+                <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
+                  IB Mayıs 2027 sınav takvimi
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Resmi IB Mayıs 2027 sınav dönemi{" "}
-                  <strong className="font-bold text-slate-900 dark:text-slate-100">
-                    23 Nisan 2027 Cuma
-                  </strong>{" "}
-                  günü başlar ve{" "}
-                  <strong className="font-bold text-slate-900 dark:text-slate-100">
-                    18 Mayıs 2027 Salı
-                  </strong>{" "}
-                  günü tamamlanır. Aşağıdaki ajandada yalnızca sınav dönemini kapsayan{" "}
-                  <span className="font-semibold text-blue-600 dark:text-blue-400">
-                    15–30 Nisan 2027 (Nisan 2. Yarı)
-                  </span>{" "}
-                  ve{" "}
-                  <span className="font-semibold text-indigo-600 dark:text-indigo-400">
-                    1–19 Mayıs 2027 (Mayıs 1. Yarı)
-                  </span>{" "}
-                  tarihleri sıkıştırma olmadan tam görünümde yer alır.
+                  Sınav dönemi 23 Nisan–18 Mayıs 2027. Ders veya sınav kâğıdı arayabilir, oturuma göre filtreleyebilirsin.
                 </p>
               </div>
 
               {/* Right Column: Live Countdown Boxes */}
               <div className="xl:col-span-7 grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Primary Countdown: First Official IB M27 Exam */}
-                <div className="rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/30 p-4 flex flex-col justify-between gap-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
-                        <Clock size={13} />
-                        <span>İLK RESMİ IB M27 SINAVINA KALAN SÜRE</span>
-                      </div>
-                      <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white mt-1">
-                        {officialFirstCountdown.targetTitleTr}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        {officialFirstCountdown.targetSubtitleTr}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Tabular Countdown Grid */}
-                  <div className="grid grid-cols-4 gap-2 pt-1">
-                    <CountdownUnit value={officialFirstCountdown.days} label="GÜN" accent="blue" />
-                    <CountdownUnit value={officialFirstCountdown.hours} label="SAAT" accent="blue" />
-                    <CountdownUnit value={officialFirstCountdown.minutes} label="DAKİKA" accent="blue" />
-                    <CountdownUnit value={officialFirstCountdown.seconds} label="SANİYE" accent="blue" />
-                  </div>
-                </div>
-
-                {/* Secondary Countdown: User's First Registered Exam ("Kayıtlı Sınavınız") */}
-                <div className="rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/50 dark:bg-amber-950/25 p-4 flex flex-col justify-between gap-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                        <Sparkles size={13} />
-                        <span>İLK KAYITLI SINAVINIZA KALAN SÜRE</span>
-                      </div>
-                      <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white mt-1">
-                        {registeredFirstCountdown.targetTitleTr}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        {registeredFirstCountdown.targetSubtitleTr}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Tabular Countdown Grid */}
-                  <div className="grid grid-cols-4 gap-2 pt-1">
-                    <CountdownUnit value={registeredFirstCountdown.days} label="GÜN" accent="amber" />
-                    <CountdownUnit value={registeredFirstCountdown.hours} label="SAAT" accent="amber" />
-                    <CountdownUnit value={registeredFirstCountdown.minutes} label="DAKİKA" accent="amber" />
-                    <CountdownUnit value={registeredFirstCountdown.seconds} label="SANİYE" accent="amber" />
-                  </div>
-                </div>
+                <ExamCountdowns activeRoles={activeRoles} />
               </div>
             </div>
           </div>
@@ -241,20 +160,21 @@ export default function IbM27ExamsPanel({
         {/* ================================================================= */}
         <section
           aria-label="Kayıtlı Ders Rolleriniz ve Takvim Filtreleri"
-          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-xs space-y-4"
+          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5  space-y-4"
         >
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             {/* Active User Roles Display */}
             <div className="space-y-2 flex-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                  <Award size={15} className="text-amber-500" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <Award size={15} className="text-teal-500" />
                   <span>Ders Rolleriniz ({activeRoleObjects.length} Ders · {registeredPapersList.length} Sınav Oturumu):</span>
                 </span>
                 <button
                   type="button"
+                  aria-expanded={isRoleEditorOpen}
                   onClick={() => setIsRoleEditorOpen((prev) => !prev)}
-                  className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  className="min-h-11 text-xs font-bold text-slate-600 dark:text-slate-400 hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <SlidersHorizontal size={13} />
                   <span>{isRoleEditorOpen ? "Ders Seçimini Kapat" : "Ders Rollerimi Düzenle"}</span>
@@ -265,7 +185,7 @@ export default function IbM27ExamsPanel({
                 {activeRoleObjects.map((role) => (
                   <span
                     key={role.id}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border shadow-2xs"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border "
                     style={{
                       backgroundColor: `${role.color}15`,
                       borderColor: `${role.color}45`,
@@ -283,31 +203,33 @@ export default function IbM27ExamsPanel({
             </div>
 
             {/* Filter & Search Controls */}
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
               {/* View Mode Switch: All Official vs Registered Only */}
               <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200/80 dark:border-slate-700/80">
                 <button
                   type="button"
+                  aria-pressed={filterMode === "all"}
                   onClick={() => setFilterMode("all")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold min-h-10 transition-colors cursor-pointer ${
                     filterMode === "all"
-                      ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs"
+                      ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white "
                       : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                   }`}
                 >
-                  Tüm Resmi Sınavlar ({OFFICIAL_IB_M27_EXAMS.length})
+                  Tüm sınavlar ({OFFICIAL_IB_M27_EXAMS.length})
                 </button>
                 <button
                   type="button"
+                  aria-pressed={filterMode === "registered"}
                   onClick={() => setFilterMode("registered")}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                     filterMode === "registered"
-                      ? "bg-amber-500 text-white shadow-xs"
-                      : "text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300"
+                      ? "bg-teal-800 text-white dark:bg-teal-200 dark:text-teal-950 "
+                      : "text-teal-600 dark:text-teal-400 hover:text-teal-700 dark:hover:text-teal-300"
                   }`}
                 >
                   <Sparkles size={13} />
-                  <span>Kayıtlı Sınavlarım ({registeredPapersList.length})</span>
+                  <span>Kayıtlı sınavlarım ({registeredPapersList.length})</span>
                 </button>
               </div>
 
@@ -315,10 +237,11 @@ export default function IbM27ExamsPanel({
               <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200/80 dark:border-slate-700/80">
                 <button
                   type="button"
+                  aria-pressed={sessionFilter === "all"}
                   onClick={() => setSessionFilter("all")}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold min-h-10 transition-colors cursor-pointer ${
                     sessionFilter === "all"
-                      ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs"
+                      ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white "
                       : "text-slate-600 dark:text-slate-400"
                   }`}
                 >
@@ -326,10 +249,11 @@ export default function IbM27ExamsPanel({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={sessionFilter === "morning"}
                   onClick={() => setSessionFilter("morning")}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold min-h-10 transition-colors flex items-center gap-1 cursor-pointer ${
                     sessionFilter === "morning"
-                      ? "bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-xs"
+                      ? "bg-white dark:bg-slate-900 text-teal-600 dark:text-teal-400 "
                       : "text-slate-600 dark:text-slate-400"
                   }`}
                 >
@@ -338,10 +262,11 @@ export default function IbM27ExamsPanel({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={sessionFilter === "afternoon"}
                   onClick={() => setSessionFilter("afternoon")}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold min-h-10 transition-colors flex items-center gap-1 cursor-pointer ${
                     sessionFilter === "afternoon"
-                      ? "bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs"
+                      ? "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 "
                       : "text-slate-600 dark:text-slate-400"
                   }`}
                 >
@@ -351,7 +276,7 @@ export default function IbM27ExamsPanel({
               </div>
 
               {/* Search Input */}
-              <div className="relative min-w-[200px]">
+              <div className="relative w-full sm:w-56">
                 <Search
                   size={14}
                   className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
@@ -362,7 +287,7 @@ export default function IbM27ExamsPanel({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Ders veya Paper ara..."
                   aria-label="Sınav takviminde ders ara"
-                  className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-blue-500"
+                  className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 text-base sm:text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-slate-500"
                 />
                 {searchQuery && (
                   <button
@@ -383,17 +308,17 @@ export default function IbM27ExamsPanel({
             <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800/80 space-y-2.5">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Aldığınız IB derslerini seçin; seçtiğiniz derslerin sınavları ajandada{" "}
-                  <span className="font-extrabold text-amber-600 dark:text-amber-400">
-                    &ldquo;★ Kayıtlı Sınavınız&rdquo;
+                  Aldığınız IB derslerini seçin. Bu derslerin sınavları takvimde{" "}
+                  <span className="font-semibold text-teal-600 dark:text-teal-400">
+                    &ldquo;Kayıtlı sınav&rdquo;
                   </span>{" "}
-                  olarak parlar:
+                  olarak işaretlenir.
                 </p>
                 {onNavigateCalculator && (
                   <button
                     type="button"
                     onClick={onNavigateCalculator}
-                    className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    className="text-xs font-bold text-slate-600 dark:text-slate-400 hover:underline cursor-pointer"
                   >
                     KapsCulator IB Puan Hesaplayıcı →
                   </button>
@@ -406,10 +331,11 @@ export default function IbM27ExamsPanel({
                     <button
                       key={cr.id}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => handleToggleRole(cr.id)}
-                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left text-xs font-bold transition-all cursor-pointer ${
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left text-xs font-bold min-h-10 transition-colors cursor-pointer ${
                         selected
-                          ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white shadow-xs"
+                          ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white "
                           : "bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-slate-400"
                       }`}
                     >
@@ -431,21 +357,21 @@ export default function IbM27ExamsPanel({
           {/* Legend Row */}
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800/70 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
             <div className="flex flex-wrap items-center gap-4">
-              <span className="inline-flex items-center gap-1.5 font-bold text-amber-600 dark:text-amber-400">
-                <span className="w-3 h-3 rounded-sm bg-amber-500/20 border-2 border-amber-500 inline-block" />
-                <span>★ Kayıtlı Sınavınız (Rolünüze Ait Sınav)</span>
+              <span className="inline-flex items-center gap-1.5 font-bold text-teal-600 dark:text-teal-400">
+                <span className="w-3 h-3 rounded-sm bg-teal-500/20 border-2 border-teal-500 inline-block" />
+                <span>★ Kayıtlı sınav</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Sun size={13} className="text-amber-500" />
+                <Sun size={13} className="text-teal-500" />
                 <span>Sabah Oturumu (09:00)</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Sunset size={13} className="text-indigo-500" />
+                <Sunset size={13} className="text-slate-500" />
                 <span>Öğleden Sonra Oturumu (13:00)</span>
               </span>
             </div>
             <div className="font-mono text-[11px] tabular-nums">
-              Gösterilen Dönem: <strong>15 Nisan 2027 – 19 Mayıs 2027</strong> (Tam Açık Ajanda)
+              Takvim aralığı <strong>15 Nisan–19 Mayıs 2027</strong>
             </div>
           </div>
         </section>
@@ -454,10 +380,8 @@ export default function IbM27ExamsPanel({
         {/* 3. PART 1: APRIL 2027 SECOND HALF (15 NİSAN – 30 NİSAN 2027)       */}
         {/* ================================================================= */}
         <CalendarHalfMonthSection
-          title="Nisan 2027 — İkinci Yarı (15 – 30 Nisan 2027)"
-          subtitle="Sınav Öncesi Son Hazırlık Haftası & IB M27 1. Hafta Sınavları (23 Nisan Cuma Başlangıç)"
-          badgeText="NİSAN 2. YARI · 15–30 NİSAN"
-          accentColor="blue"
+          title="Nisan 2027"
+          badgeText="15–30 Nisan"
           days={aprilSecondHalf}
           activeRoles={activeRoles}
           onSelectExam={setSelectedExamModal}
@@ -467,10 +391,8 @@ export default function IbM27ExamsPanel({
         {/* 4. PART 2: MAY 2027 FIRST HALF (1 MAYIS – 19 MAYIS 2027)           */}
         {/* ================================================================= */}
         <CalendarHalfMonthSection
-          title="Mayıs 2027 — İlk Yarı / Sınav Dönemi (1 – 19 Mayıs 2027)"
-          subtitle="IB M27 2., 3. ve 4. Hafta Resmi Yazılı Sınavları (18 Mayıs Salı Kapanış)"
-          badgeText="MAYIS 1. YARI · 1–19 MAYIS"
-          accentColor="indigo"
+          title="Mayıs 2027"
+          badgeText="1–19 Mayıs"
           days={mayFirstHalf}
           activeRoles={activeRoles}
           onSelectExam={setSelectedExamModal}
@@ -481,17 +403,17 @@ export default function IbM27ExamsPanel({
         {/* ================================================================= */}
         <section
           aria-label="Kayıtlı Sınavlarınız Özet Listesi"
-          className="rounded-2xl border border-amber-300/80 dark:border-amber-800/70 bg-white dark:bg-slate-900 overflow-hidden shadow-xs"
+          className="rounded-2xl border border-teal-300/80 dark:border-teal-800/70 bg-white dark:bg-slate-900 overflow-hidden "
         >
-          <div className="px-5 py-4 bg-amber-50/70 dark:bg-amber-950/30 border-b border-amber-200/80 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="px-5 py-4 bg-teal-50/70 dark:bg-teal-950/30 border-b border-teal-200/80 dark:border-teal-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-xs shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-teal-800 text-white dark:bg-teal-200 dark:text-teal-950 flex items-center justify-center  shrink-0">
                 <Flame size={18} />
               </div>
               <div>
-                <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
-                  <span>Sizin Kayıtlı Sınav Takviminiz</span>
-                  <span className="text-xs font-mono font-extrabold px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 tabular-nums">
+                <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                  <span>Kayıtlı sınavlarım</span>
+                  <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-teal-500/20 text-teal-700 dark:text-teal-300 border border-teal-500/30 tabular-nums">
                     {registeredPapersList.length} Oturum
                   </span>
                 </h2>
@@ -512,69 +434,23 @@ export default function IbM27ExamsPanel({
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/50">
-                    <th className="py-3 px-4">Resmi Tarih</th>
-                    <th className="py-3 px-4">Oturum &amp; Saat</th>
-                    <th className="py-3 px-4">Ders &amp; Seviye</th>
-                    <th className="py-3 px-4">Sınav Kağıdı (Paper)</th>
-                    <th className="py-3 px-4">Süre</th>
-                    <th className="py-3 px-4 text-right">Durum</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70 text-xs sm:text-sm">
-                  {registeredPapersList.map((exam) => (
-                    <tr
-                      key={exam.id}
-                      onClick={() => setSelectedExamModal(exam)}
-                      className="hover:bg-amber-50/40 dark:hover:bg-amber-950/20 transition-colors cursor-pointer"
-                    >
-                      <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap tabular-nums">
-                        {exam.dateLabelTr}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1.5 font-semibold ${
-                            exam.session === "morning"
-                              ? "text-amber-600 dark:text-amber-400"
-                              : "text-indigo-600 dark:text-indigo-400"
-                          }`}
-                        >
-                          {exam.session === "morning" ? <Sun size={14} /> : <Sunset size={14} />}
-                          <span>{exam.sessionLabelTr}</span>
-                          <span className="font-mono text-xs opacity-80 tabular-nums">
-                            ({exam.startTime})
-                          </span>
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: exam.color }}
-                          />
-                          <span>{exam.subjectTitleTr}</span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-slate-700 dark:text-slate-300">
-                        {exam.paper}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap tabular-nums">
-                        {exam.duration}
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 text-xs font-extrabold">
-                          <Sparkles size={12} />
-                          <span>Kayıtlı Sınavınız</span>
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+              {registeredPapersList.map((exam) => (
+                <li key={exam.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedExamModal(exam)}
+                    className="grid w-full gap-1 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-center sm:gap-4"
+                  >
+                    <span className="text-sm tabular-nums text-slate-600 dark:text-slate-300">
+                      {exam.dateLabelTr} · {exam.startTime} ({exam.sessionLabelTr})
+                    </span>
+                    <span className="text-sm font-semibold">{exam.subjectTitleTr} · {exam.paper} ({exam.level})</span>
+                    <span className="text-sm text-slate-600 dark:text-slate-300 sm:text-right">{exam.duration}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
         </section>
       </div>
@@ -583,31 +459,29 @@ export default function IbM27ExamsPanel({
       {/* EXAM PAPER DETAIL MODAL                                           */}
       {/* ================================================================= */}
       {selectedExamModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
-          onClick={() => setSelectedExamModal(null)}
-          role="dialog"
-          aria-modal="true"
+        <dialog
+          ref={examDialogRef}
+          className="m-auto w-[calc(100%-2rem)] max-w-lg max-h-[85dvh] overflow-y-auto rounded-xl bg-white text-slate-900 backdrop:bg-slate-950/60 dark:bg-slate-900 dark:text-slate-100"
+          onCancel={() => setSelectedExamModal(null)}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setSelectedExamModal(null);
+          }}
           aria-label="Sınav Oturumu Detayı"
         >
           <div
-            className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+            className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div
-              className="h-2 w-full"
-              style={{ backgroundColor: selectedExamModal.color }}
-            />
             <div className="p-5 sm:p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1">
                   {isExamRegisteredForUser(selectedExamModal, activeRoles) && (
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-600 dark:text-amber-400 text-xs font-extrabold">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-teal-500/15 border border-teal-500/40 text-teal-600 dark:text-teal-400 text-xs font-semibold">
                       <Sparkles size={13} />
-                      <span>★ Kayıtlı Sınavınız</span>
+                      <span>Kayıtlı sınav</span>
                     </div>
                   )}
-                  <h3 className="text-xl font-black text-slate-900 dark:text-white">
+                  <h3 className="text-xl font-semibold text-slate-900 dark:text-white">
                     {selectedExamModal.subjectTitleTr}
                   </h3>
                   <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -660,8 +534,8 @@ export default function IbM27ExamsPanel({
               </div>
 
               {selectedExamModal.notesTr && (
-                <div className="p-3.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/70 dark:border-blue-900/50 text-xs text-slate-700 dark:text-slate-300 flex items-start gap-2.5">
-                  <Info size={16} className="text-blue-500 shrink-0 mt-0.5" />
+                <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-950/30 border border-slate-200/70 dark:border-slate-900/50 text-xs text-slate-700 dark:text-slate-300 flex items-start gap-2.5">
+                  <Info size={16} className="text-slate-500 shrink-0 mt-0.5" />
                   <span>{selectedExamModal.notesTr}</span>
                 </div>
               )}
@@ -677,7 +551,7 @@ export default function IbM27ExamsPanel({
               </div>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );
@@ -697,20 +571,20 @@ function CountdownUnit({
     <div
       className={`rounded-lg border p-2 text-center ${
         accent === "amber"
-          ? "bg-white dark:bg-slate-900 border-amber-300/80 dark:border-amber-800/70"
-          : "bg-white dark:bg-slate-900 border-blue-200/80 dark:border-blue-900/70"
+          ? "bg-white dark:bg-slate-900 border-teal-300/80 dark:border-teal-800/70"
+          : "bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-900/70"
       }`}
     >
       <div
-        className={`font-mono text-xl sm:text-2xl font-black tracking-tight tabular-nums ${
+        className={`font-mono text-xl sm:text-2xl font-semibold tracking-tight tabular-nums ${
           accent === "amber"
-            ? "text-amber-600 dark:text-amber-400"
-            : "text-blue-600 dark:text-blue-400"
+            ? "text-teal-600 dark:text-teal-400"
+            : "text-slate-600 dark:text-slate-400"
         }`}
       >
         {formatted}
       </div>
-      <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500 mt-0.5">
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mt-0.5">
         {label}
       </div>
     </div>
@@ -719,17 +593,13 @@ function CountdownUnit({
 
 function CalendarHalfMonthSection({
   title,
-  subtitle,
   badgeText,
-  accentColor,
   days,
   activeRoles,
   onSelectExam,
 }: {
   title: string;
-  subtitle: string;
   badgeText: string;
-  accentColor: "blue" | "indigo";
   days: CalendarWindowDay[];
   activeRoles: string[];
   onSelectExam: (exam: IbM27ExamPaper) => void;
@@ -741,49 +611,36 @@ function CalendarHalfMonthSection({
   return (
     <section
       aria-label={title}
-      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs"
+      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden "
     >
       {/* Section Header */}
       <div
-        className={`px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-          accentColor === "blue"
-            ? "bg-blue-50/40 dark:bg-blue-950/20"
-            : "bg-indigo-50/40 dark:bg-indigo-950/20"
-        }`}
+        className={`px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/40 dark:bg-slate-950/20`}
       >
         <div className="space-y-0.5">
           <div className="flex items-center gap-2">
             <Calendar
               size={18}
-              className={
-                accentColor === "blue"
-                  ? "text-blue-600 dark:text-blue-400"
-                  : "text-indigo-600 dark:text-indigo-400"
-              }
+              className="text-slate-600 dark:text-slate-400"
             />
-            <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight">
+            <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white tracking-tight">
               {title}
             </h2>
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>
         </div>
         <span
-          className={`self-start sm:self-auto font-mono text-xs font-extrabold px-3 py-1 rounded-lg border tabular-nums ${
-            accentColor === "blue"
-              ? "bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-300"
-              : "bg-indigo-500/10 border-indigo-500/30 text-indigo-700 dark:text-indigo-300"
-          }`}
+          className={`self-start sm:self-auto font-mono text-xs font-semibold px-3 py-1 rounded-lg border tabular-nums bg-slate-500/10 border-slate-500/30 text-slate-700 dark:text-slate-300`}
         >
           {badgeText}
         </span>
       </div>
 
       {/* Desktop 7-Column Weekday Header */}
-      <div className="hidden lg:grid lg:grid-cols-7 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60">
+      <div className="hidden 2xl:grid 2xl:grid-cols-7 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60">
         {WEEKDAY_HEADERS.map((wh) => (
           <div
             key={wh.short}
-            className="px-3 py-2.5 text-center text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-r last:border-r-0 border-slate-200/70 dark:border-slate-800/70"
+            className="px-3 py-2.5 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-r last:border-r-0 border-slate-200/70 dark:border-slate-800/70"
           >
             {wh.full}
           </div>
@@ -791,13 +648,13 @@ function CalendarHalfMonthSection({
       </div>
 
       {/* Uncompressed Full Calendar Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-7 divide-y lg:divide-y-0 gap-px bg-slate-200 dark:bg-slate-800">
+      <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-7 gap-px bg-slate-200 dark:bg-slate-800">
         {/* Leading alignment cells on desktop (strictly inside the half-month grid, no outside dates shown) */}
         {leadingPlaceholders.map((idx) => (
           <div
             key={`pad-${idx}`}
             aria-hidden="true"
-            className="hidden lg:block bg-slate-50/70 dark:bg-slate-950/40 min-h-[88px]"
+            className="hidden 2xl:block bg-slate-50/70 dark:bg-slate-950/40 min-h-0 xl:min-h-[72px]"
           />
         ))}
 
@@ -813,21 +670,21 @@ function CalendarHalfMonthSection({
             <div
               key={day.date}
               data-testid={`calendar-day-${day.date}`}
-              className={`flex flex-col ${hasExams ? "min-h-[165px]" : "min-h-[88px]"} p-2.5 sm:p-3 transition-colors ${
+              className={`flex flex-col ${hasExams ? "min-h-0 xl:min-h-[132px]" : "min-h-0 xl:min-h-[72px]"} p-2.5 sm:p-3 transition-colors ${
                 hasRegisteredExam
-                  ? "bg-amber-50/40 dark:bg-amber-950/20 ring-2 ring-inset ring-amber-400 dark:ring-amber-500/80"
+                  ? "bg-teal-50/40 dark:bg-teal-950/20 "
                   : day.isWeekend
                   ? "bg-slate-50/90 dark:bg-slate-950/50"
                   : "bg-white dark:bg-slate-900"
               }`}
             >
               {/* Day Header */}
-              <div className="flex items-center justify-between gap-1.5 pb-2 mb-2 border-b border-slate-100 dark:border-slate-800/80">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 pb-2 mb-2 border-b border-slate-100 dark:border-slate-800/80">
                 <div className="flex items-baseline gap-1.5">
                   <span
-                    className={`font-mono text-base font-black tabular-nums ${
+                    className={`font-mono text-base font-semibold tabular-nums ${
                       hasRegisteredExam
-                        ? "text-amber-600 dark:text-amber-400"
+                        ? "text-teal-600 dark:text-teal-400"
                         : hasExams
                         ? "text-slate-900 dark:text-white"
                         : "text-slate-400 dark:text-slate-500"
@@ -844,7 +701,7 @@ function CalendarHalfMonthSection({
                 </div>
 
                 {hasRegisteredExam ? (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-extrabold tracking-tight shadow-2xs">
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-800 text-white dark:bg-teal-200 dark:text-teal-950 text-[10px] font-semibold tracking-tight ">
                     <Sparkles size={10} />
                     <span>Sınavınız Var</span>
                   </span>
@@ -857,7 +714,7 @@ function CalendarHalfMonthSection({
 
               {/* Official Holiday Banner if applicable */}
               {day.isOfficialHoliday && day.holidayLabelTr && (
-                <div className="mb-2 px-2 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-[11px] font-bold text-rose-600 dark:text-rose-400 leading-snug">
+                <div className="mb-2 px-2 py-1.5 rounded-lg bg-slate-500/10 border border-slate-500/25 text-[11px] font-bold text-slate-600 dark:text-slate-400 leading-snug">
                   {day.holidayLabelTr}
                 </div>
               )}
@@ -867,7 +724,7 @@ function CalendarHalfMonthSection({
                 <div className="space-y-2.5 flex-1">
                   {morningExams.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                      <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-teal-600 dark:text-teal-400">
                         <Sun size={11} />
                         <span>Sabah (09:00)</span>
                       </div>
@@ -884,7 +741,7 @@ function CalendarHalfMonthSection({
 
                   {afternoonExams.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                      <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                         <Sunset size={11} />
                         <span>Öğleden Sonra (13:00)</span>
                       </div>
@@ -900,7 +757,7 @@ function CalendarHalfMonthSection({
                   )}
                 </div>
               ) : (
-                <div className="flex-1 flex items-center justify-center text-center py-4">
+                <div className="flex-1 flex items-center py-1">
                   <span className="text-[11px] font-medium text-slate-400 dark:text-slate-600">
                     {day.isWeekend
                       ? "Hafta Sonu (Sınav Yok)"
@@ -936,20 +793,20 @@ function ExamPaperCard({
     <button
       type="button"
       onClick={onClick}
-      className={`w-full text-left rounded-xl p-2.5 border transition-all cursor-pointer group ${
+      className={`w-full min-h-11 text-left rounded-lg p-2.5 border transition-all cursor-pointer group ${
         isRegistered
-          ? "bg-gradient-to-br from-amber-500/20 via-amber-500/10 to-transparent dark:from-amber-500/25 dark:via-amber-500/10 border-amber-500 dark:border-amber-400 shadow-sm ring-1 ring-amber-400/50"
+          ? "bg-teal-50 dark:bg-teal-950/40 border-teal-200 dark:border-teal-800"
           : "bg-slate-50/90 dark:bg-slate-800/70 border-slate-200/90 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600"
       }`}
     >
       {/* Prominent "Kayıtlı Sınavınız" Highlight Badge */}
       {isRegistered && (
-        <div className="flex items-center justify-between gap-1 mb-1">
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-black tracking-tight shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-800 text-white dark:bg-teal-200 dark:text-teal-950 text-[10px] font-semibold tracking-tight ">
             <Sparkles size={10} />
             <span>Kayıtlı Sınavınız</span>
           </span>
-          <span className="font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+          <span className="font-mono text-[10px] font-bold text-teal-700 dark:text-teal-300 tabular-nums">
             {exam.duration}
           </span>
         </div>
@@ -962,7 +819,7 @@ function ExamPaperCard({
         />
         <div className="min-w-0 flex-1">
           <div
-            className={`text-xs font-extrabold leading-snug ${
+            className={`text-sm font-semibold leading-snug ${
               isRegistered
                 ? "text-slate-950 dark:text-white"
                 : "text-slate-800 dark:text-slate-200"
@@ -974,7 +831,7 @@ function ExamPaperCard({
             {exam.paper}
           </div>
           {!isRegistered && (
-            <div className="flex items-center justify-between mt-1 text-[10px] font-mono text-slate-400 dark:text-slate-500 tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-x-1 mt-1 text-xs font-mono text-slate-400 dark:text-slate-500 tabular-nums">
               <span>{exam.level}</span>
               <span>{exam.duration}</span>
             </div>
@@ -998,5 +855,70 @@ function ExamPaperCard({
         </div>
       </div>
     </button>
+  );
+}
+
+function ExamCountdowns({ activeRoles }: { activeRoles: string[] }) {
+  const [nowMs, setNowMs] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const officialFirstCountdown = getFirstExamCountdown(nowMs, OFFICIAL_IB_M27_EXAMS);
+  const registeredFirstCountdown = getFirstExamCountdown(nowMs, OFFICIAL_IB_M27_EXAMS, activeRoles);
+  return (
+    <>
+      {/* Primary Countdown: First Official IB M27 Exam */}
+      <div className="rounded-xl border border-slate-200/80 dark:border-slate-900/60 bg-slate-50/50 dark:bg-slate-950/30 p-4 flex flex-col justify-between gap-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+              <Clock size={13} />
+              <span>İLK RESMİ IB M27 SINAVINA KALAN SÜRE</span>
+            </div>
+            <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white mt-1">
+              {officialFirstCountdown.targetTitleTr}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              {officialFirstCountdown.targetSubtitleTr}
+            </div>
+          </div>
+        </div>
+
+        {/* Tabular Countdown Grid */}
+        <div className="grid grid-cols-4 gap-2 pt-1">
+          <CountdownUnit value={officialFirstCountdown.days} label="GÜN" accent="blue" />
+          <CountdownUnit value={officialFirstCountdown.hours} label="SAAT" accent="blue" />
+          <CountdownUnit value={officialFirstCountdown.minutes} label="DAKİKA" accent="blue" />
+          <CountdownUnit value={officialFirstCountdown.seconds} label="SANİYE" accent="blue" />
+        </div>
+      </div>
+
+      {/* Secondary Countdown: User's First Registered Exam ("Kayıtlı Sınavınız") */}
+      <div className="rounded-xl border border-teal-300/80 dark:border-teal-800/70 bg-teal-50/50 dark:bg-teal-950/25 p-4 flex flex-col justify-between gap-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-teal-600 dark:text-teal-400 flex items-center gap-1.5">
+              <Sparkles size={13} />
+              <span>İLK KAYITLI SINAVINIZA KALAN SÜRE</span>
+            </div>
+            <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white mt-1">
+              {registeredFirstCountdown.targetTitleTr}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              {registeredFirstCountdown.targetSubtitleTr}
+            </div>
+          </div>
+        </div>
+
+        {/* Tabular Countdown Grid */}
+        <div className="grid grid-cols-4 gap-2 pt-1">
+          <CountdownUnit value={registeredFirstCountdown.days} label="GÜN" accent="amber" />
+          <CountdownUnit value={registeredFirstCountdown.hours} label="SAAT" accent="amber" />
+          <CountdownUnit value={registeredFirstCountdown.minutes} label="DAKİKA" accent="amber" />
+          <CountdownUnit value={registeredFirstCountdown.seconds} label="SANİYE" accent="amber" />
+        </div>
+      </div>
+    </>
   );
 }

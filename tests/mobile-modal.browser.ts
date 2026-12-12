@@ -14,7 +14,7 @@ try{for(const [width,height]of [[360,740],[390,844],[844,390],[768,1024],[820,11
  for(const route of routes){try{errors.length=0;await page.goto('http://127.0.0.1:4184'+route);await page.locator('.app-content').waitFor();await page.waitForTimeout(100);assert.deepEqual(errors,[]);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Horizontal overflow');
  const nav=page.getByRole('navigation',{name:'Mobil alt gezinti menüsü'});assert.equal(await nav.isVisible(),width<1024);
- if(width<1024){assert.equal(await page.locator('.app-content').evaluate(e=>getComputedStyle(e).paddingBottom),'56px');await page.getByRole('button',{name:'Menü',exact:true}).click();await page.getByRole('button',{name:'Menüyü Kapat'}).click()}
+ if(width<1024){const contentBounds=await page.locator('.app-content').boundingBox();const navBounds=await nav.boundingBox();assert.ok(contentBounds&&navBounds&&contentBounds.y+contentBounds.height<=navBounds.y+1,'Mobile dock must not cover the application content');await page.getByRole('button',{name:'Menü',exact:true}).click();await page.getByRole('button',{name:'Menüyü Kapat'}).click()}
  if(width<1024){
  await page.getByRole('button',{name:/Günlük Ders Programım/}).click();
  const panel=page.locator('.mobile-window').filter({hasText:'12 G IB Ders Programı'}).last();
