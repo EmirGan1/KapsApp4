@@ -155,9 +155,15 @@ export class MediaStorage {
 }
 
 /** Keep application records small; bytes live on disk and in chunked backups, never one large application-row value. */
-export async function persistUploadedFile(client: any, storage: MediaStorage, file: Pick<Express.Multer.File, 'filename' | 'originalname' | 'mimetype' | 'size'>) {
+export async function persistUploadedFile(client: any, storage: MediaStorage, file: Pick<Express.Multer.File, 'filename' | 'originalname' | 'mimetype' | 'size'>, options: { backgroundBackup?: boolean } = {}) {
   await client.execute({ sql: `INSERT INTO uploaded_files (filename,original_name,mimetype,size,data,created_at) VALUES(?,?,?,?,NULL,?)
     ON CONFLICT(filename) DO UPDATE SET original_name=excluded.original_name,mimetype=excluded.mimetype,size=excluded.size`,
     args: [file.filename, file.originalname, file.mimetype, file.size, new Date().toISOString()] });
-  if (file.size <= 25 * 1024 * 1024) await storage.backup(file.filename);
+  if (file.size > 25 * 1024 * 1024) return;
+  const backup = storage.backup(file.filename);
+  if (options.backgroundBackup) {
+    void backup.catch(error => console.error('Media backup failed:', file.filename, error));
+    return;
+  }
+  await backup;
 }

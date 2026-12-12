@@ -1123,9 +1123,6 @@ async function startServer() {
     "http://localhost:3000"
   ];
 
-  // Enable high-performance HTTP compression (gzip/deflate) to drastically reduce network latency & payload sizes
-  app.use(compression());
-
   app.use(cors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);
@@ -1817,7 +1814,7 @@ async function startServer() {
         console.log(`[Server Upload Debug] Dosya yüklendi: ${originalName}, Boyut (Bytes): ${size}, MB: ${(size / (1024 * 1024)).toFixed(2)} MB, Tür: ${mimetype}`);
 
         // Metadata only on the HTTP thread; bounded backups run in a worker.
-        await persistUploadedFile(client, mediaStorage, req.file).catch(err => console.error("Media backup error:", err));
+        await persistUploadedFile(client, mediaStorage, req.file, { backgroundBackup: true });
 
         const isVideo = mimetype.startsWith("video/") || /\.(mp4|webm|mov|mkv|avi|m4v|3gp)$/i.test(originalName) || /\.(mp4|webm|mov|mkv|avi|m4v|3gp)$/i.test(filename);
         const isImage = mimetype.startsWith("image/") || /\.(jpg|jpeg|png|gif|webp|svg|heic|heif)$/i.test(originalName);
@@ -1866,7 +1863,7 @@ async function startServer() {
 
             console.log(`[Server Upload Debug - Multi] Dosya: ${originalName}, Boyut: ${size} Bytes (${(size / (1024 * 1024)).toFixed(2)} MB)`);
 
-            await persistUploadedFile(client, mediaStorage, file).catch(err => console.error("Media backup error (multi):", err));
+            await persistUploadedFile(client, mediaStorage, file, { backgroundBackup: true });
 
             const isVideo = mimetype.startsWith("video/") || /\.(mp4|webm|mov|mkv|avi|m4v|3gp)$/i.test(originalName) || /\.(mp4|webm|mov|mkv|avi|m4v|3gp)$/i.test(filename);
             const isImage = mimetype.startsWith("image/") || /\.(jpg|jpeg|png|gif|webp|svg|heic|heif)$/i.test(originalName);

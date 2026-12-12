@@ -68,9 +68,7 @@ import Friends from "./components/Friends";
 import Profile from "./components/Profile";
 import GlobalChat from "./components/GlobalChat";
 import Notifications from "./components/Notifications";
-import Games from "./components/Games";
 import VoiceChat from "./components/VoiceChat";
-import LiveMap from "./components/LiveMap";
 import WeatherDashboard from "./components/WeatherDashboard";
 import SnowForecastPanel from "./components/SnowForecastPanel";
 import AyvalikCasPanel from "./components/AyvalikCasPanel";
@@ -78,7 +76,6 @@ import NewYearDrawPanel from "./components/NewYearDrawPanel";
 import Settings from "./components/Settings";
 import CommandPalette from "./components/CommandPalette";
 import Announcements, { AnnouncementItem } from "./components/Announcements";
-import KapsculatorHub from "./components/KapsculatorHub";
 import IbM27ExamsPanel from "./components/IbM27ExamsPanel";
 import AnnouncementModal from "./components/AnnouncementModal";
 import ToastContainer, { ToastItem } from "./components/ToastContainer";
@@ -117,6 +114,10 @@ const TravelPlanner = lazy(() => import("./components/travel/TravelPlanner"));
 const KapsGerman = lazy(() => import("./components/german/KapsGerman"));
 const KapsAppAi = lazy(() => import("./components/KapsAppAi"));
 
+const Games = lazy(() => import("./components/Games"));
+const LiveMap = lazy(() => import("./components/LiveMap"));
+const KapsculatorHub = lazy(() => import("./components/KapsculatorHub"));
+
 export default function App() {
   useChatViewport();
   const [token, setToken] = useState<string | null>(localStorage.getItem("lan_token"));
@@ -152,6 +153,12 @@ export default function App() {
   // Resolve initial tab & params directly from current URL path
   const initialResolved = getTabFromPathname(location.pathname);
   const [activeTab, setActiveTab] = useState<AppTab>(initialResolved.tab);
+  const [visitedGames, setVisitedGames] = useState(false);
+  const [visitedMap, setVisitedMap] = useState(false);
+  useEffect(() => {
+    if (activeTab === 'games') setVisitedGames(true);
+    if (activeTab === 'map') setVisitedMap(true);
+  }, [activeTab]);
   const [hasOpenedAiChecker, setHasOpenedAiChecker] = useState(false);
   const [hasOpenedKapsAi, setHasOpenedKapsAi] = useState(false);
   const [liveDrawTakeover, setLiveDrawTakeover] = useState<{ startedAtMs: number } | null>(null);
@@ -2040,7 +2047,7 @@ export default function App() {
           />
         )}
         {activeTab === 'ib-calculator' && (
-          <KapsculatorHub currentUserRoles={currentUserRoles} />
+          <Suspense fallback={<p role="status">Hesaplayıcı açılıyor…</p>}><KapsculatorHub currentUserRoles={currentUserRoles} /></Suspense>
         )}
         {(activeTab === 'kapsapp-ai' || hasOpenedKapsAi) && (
           <Suspense fallback={activeTab === 'kapsapp-ai' ? <p role="status" className="m-auto text-sm text-slate-500">Sohbet açılıyor…</p> : null}>
@@ -2258,6 +2265,8 @@ export default function App() {
 
         {/* Persistently mounted LiveMap tab to prevent re-initialization and gray tiles when switching tabs */}
         <div className={`flex-1 flex-col relative w-full h-full ${activeTab === 'map' ? 'flex' : 'hidden'}`}>
+          {(visitedMap || activeTab === 'map') && (
+            <Suspense fallback={<p role="status">Harita açılıyor…</p>}>
           <LiveMap 
             socket={socket} 
             currentUserId={currentUserId} 
@@ -2271,6 +2280,8 @@ export default function App() {
               setActiveTab('chats');
             }}
           />
+            </Suspense>
+          )}
         </div>
         
         {/* Persistently mounted Voice Chat tab to preserve audio connection when switching tabs */}
@@ -2280,7 +2291,11 @@ export default function App() {
 
         {/* Persistently mounted Games tab to preserve room and game state when navigating */}
         <div className={`flex-1 flex-col relative w-full h-full ${activeTab === 'games' ? 'flex' : 'hidden'}`}>
+          {(visitedGames || activeTab === 'games') && (
+            <Suspense fallback={<p role="status">Oyunlar açılıyor…</p>}>
           <Games socket={socket} currentUserId={currentUserId} username={username} avatar={avatar} color={color} onUserClick={handleUserClick} onActiveGameChange={setIsInActiveGame} />
+            </Suspense>
+          )}
         </div>
       </div>
 
