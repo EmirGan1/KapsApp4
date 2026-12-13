@@ -1,3 +1,4 @@
+import { installMods, mods } from './modpack';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
 import { registerStagedUploads } from '../stagedUploads';
@@ -128,6 +129,26 @@ export function registerMinecraft(
     filename:(_req,_file,cb)=>cb(null,randomUUID()+'.zip'),
   }),limits:{fileSize:300*1024*1024,files:1,fieldSize:8192}}).single('file');
   const receiveWorld=registerStagedUploads(app,incoming,async(req:any)=>({id:req.adminUser?.id??actor(req)}),base+'/staged-world');
+  app.get(base+'/mods',wrap(async(_req,res)=>res.json(await mods(service))));
+  const receivePack=registerStagedUploads(app,incoming,async(req:any)=>({id:req.adminUser?.id??actor(req)}),base+'/staged-mods');
+  app.post(base+'/mods/import',wrap(async(req,res)=>{
+    await receivePack(req,res,req.adminUser?.id??actor(req),worldUpload,async error=>{
+      const archive=req.file?.path;
+      if(error || !archive) return res.status(400).json({error:'En fazla 300 MB ZIP veya MRPACK seçin.'});
+      try {
+        if(req.body.confirm!=='MODLARI DEĞİŞTİR') throw new McError('Kurulum onayı eksik.');
+        await service.stopped();
+        const result=await queue(actor(req),'Mod paketi',async()=>{
+          try {return await installMods(service,archive);}
+          finally {await fs.rm(archive,{force:true});}
+        });
+        res.status(202).json(result);
+      } catch(e:any) {
+        await fs.rm(archive,{force:true});
+        res.status(e instanceof McError?e.status:500).json({error:e instanceof McError?e.message:'Paket işlemi başlatılamadı.'});
+      }
+    });
+  }));
   app.post(base+'/worlds/import',wrap(async(req,res)=>{
     await receiveWorld(req,res,req.adminUser?.id??actor(req),worldUpload,async error=>{
       if(error)return res.status(400).json({error:'Dünya yüklenemedi. En fazla 300 MB ZIP seçin.'});
@@ -160,6 +181,7 @@ export function registerMinecraft(
     if (job?.state === "running" || service.busy)
       throw new McError("Başka bir işlem devam ediyor.", 409);
     await service.audit(owner, action, "Başlatıldı");
+    if (job?.state === "running" || service.busy) throw new McError("Başka bir işlem devam ediyor.", 409);
     job = {
       action,
       state: "running",

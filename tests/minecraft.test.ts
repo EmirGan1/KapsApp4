@@ -237,6 +237,7 @@ test("HTTP routes enforce authenticated owner access for reads and mutations", a
   try {
     for (const endpoint of [
       "/status",
+      "/mods",
       "/settings",
       "/backups",
       "/players",
@@ -279,9 +280,73 @@ test("HTTP routes enforce authenticated owner access for reads and mutations", a
       body: JSON.stringify({ name: "invalid" }),
     });
     assert.equal(restore.status, 400);
+    const headers = { authorization: "owner", "Content-Type": "application/json" };
+    const zip = await new JSZip().file("mods/server.jar",await sampleMod()).generateAsync({type:"nodebuffer"});
+    const stage=await fetch(url+"/staged-mods",{method:"POST",headers,
+      body:JSON.stringify({size:zip.length,filename:"pack.zip",mimetype:"application/zip"})});
+    assert.equal(stage.status,201);
+    const {id}=await stage.json();
+    const put=await fetch(url+"/staged-mods/"+id+"?offset=0",{method:"PUT",
+      headers:{authorization:"owner","Content-Type":"application/octet-stream"},body:new Uint8Array(zip)});
+    assert.ok(put.ok);
+    const install=await fetch(url+"/mods/import",{method:"POST",headers,
+      body:JSON.stringify({stagedUploadId:id,fields:{confirm:"MODLARI DEĞİŞTİR"}})});
+    assert.equal(install.status,202);
+    for(let i=0;i<100 && f.service.busy;i++) await new Promise(r=>setTimeout(r,50));
+    assert.deepEqual(await mods(f.service),["server.jar"]);
   } finally {
     stop();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await f.clean();
   }
+});
+
+import JSZip from "jszip";
+import {installMods,mods} from "../src/server/minecraft/modpack";
+async function sampleMod() {
+  return new JSZip().file("fabric.mod.json",'{"id":"test"}').generateAsync({type:"nodebuffer"});
+}
+test("mod packs back up before replacement, preserve worlds and reject invalid archives",async()=>{
+  const f=await fixture();
+  try {
+    const file=path.join(f.dir,"pack.zip");
+    const jar=await sampleMod();
+    const write=async(z:JSZip)=>fs.writeFile(file,await z.generateAsync({type:"nodebuffer"}));
+    await fs.mkdir(path.join(f.root,"mods"));
+    await fs.writeFile(path.join(f.root,"mods","old.jar"),"old");
+    await fs.mkdir(path.join(f.root,"world"));
+    await fs.writeFile(path.join(f.root,"world","level.dat"),"original");
+    for(const bad of [new JSZip().file("../mods/bad.jar",jar),new JSZip().file("mods/bad.jar","invalid"),new JSZip().file("server.jar","invalid")]){
+      await write(bad);
+      await assert.rejects(installMods(f.service,file));
+      assert.deepEqual(await mods(f.service),["old.jar"]);
+    }
+    await write(new JSZip().file("pack/mods/new.jar",jar).file("world/level.dat","changed"));
+    const system=f.service.system;
+    f.service.system=async()=>({LoadState:"loaded",ActiveState:"active"});
+    await assert.rejects(installMods(f.service,file),/durdurun/);
+    f.service.system=system;
+    const backup=f.service.makeBackup.bind(f.service);
+    f.service.makeBackup=async()=>{throw Error("disk");};
+    await assert.rejects(installMods(f.service,file),/disk/);
+    assert.deepEqual(await mods(f.service),["old.jar"]);
+    f.service.makeBackup=backup;
+    await installMods(f.service,file);
+    assert.deepEqual(await mods(f.service),["new.jar"]);
+    assert.equal((await f.service.backups()).length,1);
+    assert.equal(await fs.readFile(path.join(f.root,"world","level.dat"),"utf8"),"original");
+    assert.equal(f.service.busy,null);
+  } finally {await f.clean();}
+});
+test("MRPACK skips client-only downloads and supports bundled server overrides",async()=>{
+  const f=await fixture();
+  try {
+    const z=new JSZip().file("modrinth.index.json",JSON.stringify({
+      game:"minecraft",formatVersion:1,files:[{path:"mods/client.jar",env:{server:"unsupported"}}]
+    })).file("server-overrides/mods/server.jar",await sampleMod());
+    const archive=path.join(f.dir,"test.mrpack");
+    await fs.writeFile(archive,await z.generateAsync({type:"nodebuffer"}));
+    await installMods(f.service,archive);
+    assert.deepEqual(await mods(f.service),["server.jar"]);
+  } finally {await f.clean();}
 });
