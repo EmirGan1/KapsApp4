@@ -2,6 +2,7 @@ import { minecraftIcon } from "../utils/minecraftIcon";
 import { uploadFile } from "../utils/uploadFile";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  PackageOpen, UploadCloud,
   Activity,
   ArrowLeft,
   ArrowUpRight,
@@ -54,6 +55,7 @@ type Tab =
   | "players"
   | "settings"
   | "files"
+  | "mods"
   | "plugins"
   | "backups"
   | "schedule"
@@ -67,6 +69,7 @@ const tabs = [
   ["settings", "Ayarlar", Settings2],
   ["worlds", "Dünyalar", Box],
   ["files", "Dosyalar", FileCode2],
+  ["mods", "Mod paketleri", PackageOpen],
   ["plugins", "Eklentiler", Plug],
   ["backups", "Yedekler", HardDrive],
   ["schedule", "Zamanlama", Clock3],
@@ -87,7 +90,8 @@ const formatSize = (bytes?: number | null) =>
     ? "—"
     : bytes >= 1024 ** 3
       ? `${(bytes / 1024 ** 3).toFixed(1)} GB`
-      : `${(bytes / 1024 ** 2).toFixed(0)} MB`;
+      : bytes >= 1024**2 ? `${(bytes / 1024 ** 2).toFixed(1)} MB`
+      : bytes >= 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${bytes} B`;
 const date = (value: string) =>
   new Date(value).toLocaleString("tr-TR", {
     timeZone: "Europe/Istanbul",
@@ -144,6 +148,10 @@ export default function MinecraftPanel() {
   const lastJob = useRef("");
   const dialog = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
+  const [pack,setPack]=useState<File|null>(null);
+  const [packProgress,setPackProgress]=useState<number|null>(null);
+  const [modSearch,setModSearch]=useState("");
+  const [warningsOnly,setWarningsOnly]=useState(false);
   const online = status?.state === "active";
   const stopped = ["inactive", "failed"].includes(status?.state);
   const working =
@@ -181,7 +189,7 @@ export default function MinecraftPanel() {
       lastJob.current = job.endedAt;
       if (job.state === "error") setPanelError(job.message);
       else setNotice(job.message);
-      if (tab === "backups") void load("backups");
+      if (tab === "backups" || tab === "mods") void load(tab);
     }
   }, [status?.job?.endedAt]);
   useEffect(() => {
@@ -233,6 +241,7 @@ export default function MinecraftPanel() {
         players: "/players",
         settings: "/settings",
         files: "/files",
+        mods: "/mods",
         plugins: "/plugins",
         backups: "/backups",
         schedule: "/schedule",
@@ -393,6 +402,32 @@ export default function MinecraftPanel() {
           "Yedek indirildi. Bu dosya sunucu parolaları içerebilir; özel olarak saklayın.",
       };
     });
+  const choosePack = (file?:File) => {
+    setPanelError("");
+    setPack(null);
+    if (!file) return;
+    if (!/\.(mrpack|zip)$/i.test(file.name) || !file.size || file.size>300*1024**2) {
+      setPanelError("Dolu bir ZIP veya MRPACK dosyası seçin. Sınır 300 MB.");
+      return;
+    }
+    setPack(file);
+  };
+  const installPack = () => {
+    if (!pack || !stopped || working) return;
+    ask("Mod paketini kur", pack.name+" için tam yedek alınacak. Mevcut mods klasörünün tamamı değişecek. Pakette olmayan modlar (sesli sohbet dahil) kaldırılacak. Yalnızca kaynağına güvendiğin paketleri kur.", async()=>{
+      const form=new FormData();
+      form.append("file",pack);
+      form.append("confirm","MODLARI DEĞİŞTİR");
+      await action(async()=>{
+        setPackProgress(0);
+        try {
+          const result=await uploadFile(api+"/mods/import",form,getAuthHeaders(),setPackProgress,api+"/staged-mods");
+          setPack(null);
+          return result;
+        } finally {setPackProgress(null);}
+      });
+    },true,"MODLARI DEĞİŞTİR");
+  };
   const consoleView = (compact = false) => (
     <div className="mc-console">
       <div className="mc-console-head">
@@ -420,6 +455,14 @@ export default function MinecraftPanel() {
           />
         </div>
       )}
+      {!compact && <div className="mc-tools">
+        <button className="mc-button" aria-pressed={warningsOnly} onClick={()=>setWarningsOnly(!warningsOnly)}><AlertTriangle size={15}/> Uyarılar ve hatalar</button>
+        <button className="mc-button" disabled={!logs} onClick={()=>{
+          const url=URL.createObjectURL(new Blob([logs||""],{type:"text/plain;charset=utf-8"}));
+          const a=document.createElement("a");a.href=url;a.download="kapscraft-"+Date.now()+".log";a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }}><Download size={15}/> Kayıtları indir</button>
+      </div>}
       <div
         className={`mc-log ${compact ? "mc-log-compact" : ""}`}
         role="log"
@@ -428,6 +471,7 @@ export default function MinecraftPanel() {
       >
         {(logs || "Sunucu kayıtları bekleniyor…")
           .split("\n")
+          .filter(line=>compact || !warningsOnly || /WARN|ERROR|FATAL|Exception/i.test(line))
           .filter(
             (l) =>
               !logFilter || l.toLowerCase().includes(logFilter.toLowerCase()),
@@ -517,9 +561,9 @@ export default function MinecraftPanel() {
             <Box size={25} />
           </div>
           <div>
-            <div className="mc-eyebrow">EMİRGAN / SUNUCU YÖNETİMİ</div>
+            <div className="mc-eyebrow">KAPSAPP  /  MINECRAFT</div>
             <h2>
-              KapsCraft <span>CONTROL</span>
+              Sunucu yönetimi
             </h2>
           </div>
         </div>
@@ -535,14 +579,19 @@ export default function MinecraftPanel() {
         </button>
       </header>
       <div className="mc-hero">
-        <div className="mc-terrain" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-          <i />
-          <i />
-          <i />
-        </div>
+        <svg className="mc-land" viewBox="0 0 960 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true" shapeRendering="crispEdges">
+          <rect x="578" y="39" width="54" height="54" fill="#ffdfa0"/>
+          <path fill="#fff2de" opacity=".48" d="M390 65h48V55h45v10h23v9H390zM640 32h29V22h48v10h38v9H640z"/>
+          <path fill="#6278ac" d="M0 130h400v-15h40V95h25V80h21v15h22v17h19v18h64v-12h37V99h22V82h24V65h28v21h32v20h65v24h161v110H0z"/>
+          <path fill="#365882" d="M0 110h333V90h30v18h29v17h60v15h50v19h93v-12h47v-15h41v-16h44V98h117v26h116v116H0z"/>
+          <path fill="#1b4355" d="M0 140h400v18h40v16h63v15h70v12h66v-19h50v-27h90v-19h181v104H0z"/>
+          <path fill="#477fa2" d="M448 205h243v15h-41v20H388v-19h60z"/>
+          <path fill="#91bad3" d="M510 209h42v3h-42zm51 11h62v3h-62zm-75 11h44v3h-44z"/>
+          {[354,406,454,687,746,831].map((x,i)=><g key={x} transform={`translate(${x} ${[106,133,155,130,98,94][i]}) scale(${[1,.8,.6,.72,1,.75][i]})`}>
+            <path fill="#0b283b" d="M-5 0H5v15h10v14h9v12h-8v9h15v12H6v24H-6V62h-25V50h15v-9h-8V29h9V15h10z"/>
+            <path fill="#328584" d="M-5 0H5v6H-5zm-10 15H4v6h-19zm-9 14h23v6h-23zm-7 21H0v6h-31z"/>
+          </g>)}
+        </svg>
         <div className="mc-hero-content">
           <span className={`mc-status ${online ? "mc-status-on" : ""}`}>
             <span className="mc-live-dot" />
@@ -550,28 +599,13 @@ export default function MinecraftPanel() {
               ? stateLabels[status.state] || status.state
               : "Durum alınıyor…"}
           </span>
-          <h3>
-            Senin dünyan.
-            <br />
-            <span>Kontrol sende.</span>
-          </h3>
-          <p>Oyuncular, dünyalar ve sunucunun tüm ritmi tek bir yerde.</p>
-          <p className="mc-muted">Java: kapsapp.online:25565 · Bedrock: 82.153.241.189:19132</p>
-          <div className="mc-address">
-            <Gamepad2 size={16} />
-            <code>{status?.address || "Sunucu adresi ayarlanmamış"}</code>
-            <button
-              disabled={!status?.address}
-              aria-label="Sunucu adresini kopyala"
-              onClick={() =>
-                void action(async () => {
-                  await navigator.clipboard.writeText(status.address);
-                  return { message: "Sunucu adresi kopyalandı." };
-                })
-              }
-            >
-              <Copy size={15} />
-            </button>
+          <h3>KapsCraft</h3>
+          <div className="mc-endpoints">
+            {([["Java",status?.address && status.address!=="kapsapp.online" ? status.address : "kapsapp.online:25565"],["Bedrock","82.153.241.189:19132"]] as const).map(([edition,address])=>
+              <button key={edition} aria-label={edition==="Java"?"Sunucu adresini kopyala":"Bedrock adresini kopyala"} onClick={()=>void action(async()=>{
+                await navigator.clipboard.writeText(address);
+                return {message:edition+" adresi kopyalandı."};
+              })}><b>{edition}</b><code>{address}</code><Copy size={14}/></button>)}
           </div>
         </div>
         <div className="mc-power">
@@ -1254,6 +1288,36 @@ export default function MinecraftPanel() {
             </div>
           </>
         )}
+        {tab==="mods" && !loading && <div className="mc-pack-grid">
+          <section className="mc-card">
+            <div className="mc-eyebrow">MOD PAKETLERİ</div>
+            <h4>Sunucuya paket kur</h4>
+            <label className="mc-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{
+              e.preventDefault();if(!working) choosePack(e.dataTransfer.files[0]);
+            }}>
+              <UploadCloud size={32}/>
+              <strong>{pack?.name || "Dosya seç veya buraya bırak"}</strong>
+              <span>{pack?formatSize(pack.size):"ZIP veya MRPACK · En fazla 300 MB"}</span>
+              <input type="file" disabled={working} accept=".zip,.mrpack" aria-label="Mod paketi seç" onChange={e=>{choosePack(e.target.files?.[0]);e.target.value="";}}/>
+            </label>
+            {packProgress!==null && <p>Yükleniyor %{packProgress} <progress value={packProgress} max={100}/></p>}
+            <p className="mc-muted">ZIP içinde mods/ klasörü veya doğrudan mod JAR dosyaları bulunmalı. MRPACK için Modrinth üzerinden sunucuya uygun modlar indirilir.</p>
+            <p className="mc-muted">Minecraft sürümü, Fabric / Forge gibi mod yükleyicileri ve yapılandırma dosyaları değişmez. Paketin bunlarla uyumunu kontrol et. Kurulum tüm mods klasörünü değiştirir.</p>
+            {!stopped && <p className="mc-info">Kurulum için önce üstteki Durdur düğmesini kullan.</p>}
+            <div className="mc-tools">
+              <button className="mc-button mc-primary" disabled={!pack||working||!stopped} onClick={installPack}>Yedekle ve kur</button>
+              {pack && <button className="mc-button" disabled={working} onClick={()=>setPack(null)}>Seçimi kaldır</button>}
+              <button className="mc-button" onClick={()=>navigate("backups")}>Yedeklere git</button>
+            </div>
+          </section>
+          <section className="mc-card"><h4>Kurulu modlar <span className="mc-badge">{Array.isArray(data)?data.length:"—"}</span></h4>
+            <input placeholder="Mod ara…" aria-label="Kurulu modlarda ara" value={modSearch} onChange={e=>setModSearch(e.target.value)}/>
+            {Array.isArray(data) && <div className="mc-mod-list">
+              {data.filter((name:string)=>name.toLowerCase().includes(modSearch.toLowerCase())).map((name:string)=><div key={name}><Box size={16}/>{name}</div>)}
+              {!data.length && <p className="mc-muted">mods klasöründe JAR dosyası yok.</p>}
+            </div>}
+          </section>
+        </div>}
         {!loading && tab === "plugins" && data && (
           <>
             <div className="mc-section-heading">

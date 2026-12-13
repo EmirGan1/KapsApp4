@@ -140,6 +140,7 @@ try {
         ]);
       if (endpoint === "/schedule" && method === "GET")
         return json({ enabled: false, time: "04:00", action: "backup" });
+      if (endpoint === "/mods") return json(["voicechat.jar","test.jar"]);
       if (endpoint === "/history")
         return json([
           {
@@ -188,6 +189,18 @@ try {
     await page.getByRole("button", { name: "Durdur", exact: true }).click();
     await page.getByRole("button", { name: /Onayla/ }).click();
     await page.getByText("Çevrim dışı", { exact: true }).waitFor();
+    await nav.getByRole("button",{name:"Mod paketleri",exact:true}).click();
+    await page.getByLabel("Kurulu modlarda ara").fill("voice");
+    await page.getByText("voicechat.jar",{exact:true}).waitFor();
+    assert.equal(await page.getByText("test.jar",{exact:true}).count(),0);
+    await page.getByLabel("Mod paketi seç").setInputFiles({name:"test.zip",mimeType:"application/zip",buffer:Buffer.from("fixture")});
+    await page.screenshot({path:path.join(screenshots,`mods-${width}.png`),fullPage:true});
+    await page.getByRole("button",{name:"Yedekle ve kur"}).click();
+    assert.ok(await page.getByRole("button",{name:/Onayla/}).isDisabled());
+    await page.getByLabel("Onay için MODLARI DEĞİŞTİR yaz").fill("MODLARI DEĞİŞTİR");
+    assert.ok(await page.getByRole("button",{name:/Onayla/}).isEnabled());
+    await page.getByRole("button",{name:"Vazgeç",exact:true}).click();
+    assert.ok(!calls.some(c=>c.url==="/mods/import"));
     await nav.getByRole("button", { name: "Ayarlar", exact: true }).click();
     await page.getByLabel("Oyuncu sınırı", { exact: false }).fill("12");
     await page.getByRole("button", { name: "Kaydet", exact: true }).click();
