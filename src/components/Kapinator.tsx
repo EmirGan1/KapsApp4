@@ -12,11 +12,15 @@ import {
 import { getApiUrl, getAuthHeaders } from "../utils/api";
 import {
   gameQuestions,
-  responseFor,
   questions,
   choices,
   decide,
-  samples,
+  initialProfileOrder,
+  normalizeProfileAnswers,
+  nextProfileQuestions,
+  PROFILE_LIMIT,
+  MAX_GAME_TURNS,
+  type Person,
   type Step,
   type Turn,
 } from "../shared/kapinator";
@@ -30,6 +34,35 @@ type Status = {
   mine: string | null;
   answers: number[] | null;
 };
+// Trial data is browser-local and never sent to the production API.
+const DEMO_KEY = "kapinator-demo-profiles-v2";
+const DEMO_ACTIVE_KEY = "kapinator-demo-active-v2";
+function demoPeople(): Person[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DEMO_KEY) || "[]");
+    return Array.isArray(raw)
+      ? raw.filter(p => p && typeof p.name === "string" && Array.isArray(p.answers))
+          .map(p => ({ name: p.name, answers: normalizeProfileAnswers(p.answers) }))
+      : [];
+  } catch { return []; }
+}
+function demoStatus(): Status {
+  const people = demoPeople();
+  const mine = people.find(p => p.name === localStorage.getItem(DEMO_ACTIVE_KEY));
+  return { owner: false, open: true, total: people.length, mine: mine?.name ?? null, answers: mine?.answers ?? null };
+}
+function saveDemoProfile(name: string, answers: number[], editing: string | null) {
+  const people = demoPeople();
+  const clean = name.normalize("NFC").trim().replace(/ +/g, " ");
+  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]{1,23}$/u.test(clean)) throw Error("2–24 karakterlik bir takma ad seç.");
+  const others = people.filter(p => p.name !== editing);
+  if (others.some(p => p.name.toLocaleLowerCase("tr") === clean.toLocaleLowerCase("tr")))
+    throw Error("Bu deneme adı kullanımda.");
+  if (others.length >= 100) throw Error("Bu tarayıcıda en fazla 100 deneme profili tutulabilir.");
+  localStorage.setItem(DEMO_KEY, JSON.stringify([...others, { name: clean, answers }]));
+  localStorage.setItem(DEMO_ACTIVE_KEY, clean);
+  return demoStatus();
+}
 async function request(
   path: string,
   body?: object,
@@ -76,6 +109,9 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
   const [consent, setConsent] = useState(false);
   const [values, setValues] = useState<number[]>([]);
   const [pos, setPos] = useState(0);
+  const [order, setOrder] = useState<number[]>([]);
+  const [trialMode, setTrialMode] = useState(false);
+  const [editingDemo, setEditingDemo] = useState<string | null>(null);
   const [history, setHistory] = useState<Turn[]>([]);
   const [step, setStep] = useState<Step>();
   const [busy, setBusy] = useState(false);
@@ -85,8 +121,16 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
   const guest =
     localStorage.getItem("lan_is_demo") === "true" ||
     /^(demo|mock)-/.test(localStorage.getItem("lan_token") || "");
+  const localMode = guest || trialMode;
   useEffect(() => {
-    if (guest || mode !== "home" || busy) return;
+    if (mode !== "home" || busy) return;
+    if (localMode) {
+      setState(demoStatus());
+      const sync = () => setState(demoStatus());
+      window.addEventListener("storage", sync);
+      return () => window.removeEventListener("storage", sync);
+    }
+    setState(undefined);
     let live = true;
     const poll = async () => {
       try {
@@ -105,7 +149,7 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
       live = false;
       clearInterval(t);
     };
-  }, [mode, guest, busy]);
+  }, [mode, localMode, busy]);
   useEffect(() => {
     root.current?.scrollTo(0, 0);
   }, [mode]);
@@ -132,16 +176,19 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
   const move = (trial: boolean, turns: Turn[]) =>
     run(async () => {
       const result: Step = trial
-        ? decide(samples, turns)
+        ? decide(demoPeople(), turns)
         : await request("play", { history: turns });
       setStep(result);
       setHistory(turns);
       setMode(trial ? "trial" : "real");
     });
-  const register = () => {
-    setName(state?.mine ?? "");
+  const register = (fresh = false) => {
+    const prior = normalizeProfileAnswers(fresh ? [] : state?.answers);
+    setName(fresh ? "" : state?.mine ?? "");
+    setEditingDemo(fresh ? null : state?.mine ?? null);
     setConsent(false);
-    setValues(state?.answers ?? []);
+    setValues(prior);
+    setOrder(initialProfileOrder(prior));
     setPos(0);
     setMode("signup");
     setMessage("");
@@ -149,7 +196,29 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
   };
   const profile = mode === "profile";
   const playing = mode === "trial" || mode === "real";
-  const n = profile ? pos : step?.index;
+  const n = profile ? order[pos] : step?.index;
+  const answeredCount = values.filter(v => v >= 0 && v !== 2).length;
+  const answerProfile = (index: number, value: number) => {
+    const next = [...values];
+    next[index] = value;
+    if (pos + 1 === order.length && order.length < PROFILE_LIMIT) {
+      void run(async () => {
+        const indices: number[] = localMode
+          ? nextProfileQuestions(demoPeople().filter(p => p.name !== editingDemo), next, order)
+          : (await request("profile/questions", { answers: next, selected: order })).indices;
+        if (!Array.isArray(indices) || !indices.length ||
+          indices.some(i => !Number.isInteger(i) || i < 0 || i >= questions.length || order.includes(i)) ||
+          new Set(indices).size !== indices.length || order.length + indices.length > PROFILE_LIMIT)
+          throw Error("Yeni sorular hazırlanamadı. Tekrar dene.");
+        setOrder([...order, ...indices]);
+        setValues(next);
+        setPos(pos + 1);
+      });
+    } else {
+      setValues(next);
+      setPos(pos + 1);
+    }
+  };
   const ready = (state?.total ?? 0) >= 2;
   const text =
     mode === "home"
@@ -162,7 +231,7 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
             ? "Bildim!"
             : mode === "miss"
               ? "Beni şaşırttın!"
-              : profile && pos === questions.length
+              : profile && pos === PROFILE_LIMIT
                 ? "Profilin hazır."
                 : step?.guess
                   ? step.guess.length === 1
@@ -202,7 +271,7 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
               {mode === "home" ? (
                 <>
                   <Users size={15} />
-                  {state ? state.total + " kişi kayıtlı" : "Deneme modu"}
+                  {localMode ? "Deneme · " + (state?.total ?? 0) + " yerel profil" : state ? state.total + " kişi kayıtlı" : "Bağlanıyor…"}
                 </>
               ) : playing ? (
                 (mode === "trial" ? "DENEME" : "KAPINATÖR") +
@@ -210,14 +279,14 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
                 history.length +
                 " yanıt"
               ) : profile ? (
-                "TANITIM · " + pos + " / " + questions.length
+                "TANITIM · " + pos + " / " + PROFILE_LIMIT
               ) : (
                 "KAPINATÖR"
               )}
             </div>
             {(profile || playing) && (
               <progress
-                max={profile ? questions.length : 14}
+                max={profile ? PROFILE_LIMIT : MAX_GAME_TURNS}
                 value={profile ? pos : history.length}
               />
             )}
@@ -226,17 +295,17 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
             {mode === "home" && (
               <>
                 <p>
-                  {ready
-                    ? "Kendini tanıtan bir arkadaşını düşün. Soruları onun adına yanıtla, kim olduğunu bulayım."
-                    : state
-                      ? "Gerçek oyun iki farklı hesabın katılımıyla açılır. Şimdilik örnek kişilerle dene."
-                      : "Örnek kişilerle hemen oynayabilirsin. Gerçek oyun için bağlı bir hesap gerekiyor."}
+                  {localMode
+                    ? "Deneme profilleri yalnızca bu tarayıcıda saklanır. Gerçek kişiler kendi tanıtımlarını tamamlayınca tahmin yapabilirim."
+                    : ready
+                      ? "Kendini tanıtan bir arkadaşını düşün. Soruları onun adına yanıtla, kim olduğunu bulayım."
+                      : "Oyun, en az iki gerçek oyuncu kendini tanıttığında açılır."}
                 </p>
                 {ready && (
                   <button
                     className="kp-primary"
                     disabled={busy}
-                    onClick={() => move(false, [])}
+                    onClick={() => move(localMode, [])}
                   >
                     Arkadaşımı tahmin et <ChevronRight />
                   </button>
@@ -245,7 +314,7 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
                   <button
                     disabled={busy}
                     className={ready ? "" : "kp-primary"}
-                    onClick={register}
+                    onClick={() => register()}
                   >
                     {state.mine
                       ? "Tanıtımımı düzenle"
@@ -254,30 +323,31 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
                   </button>
                 )}
                 {state && !state.open && <p>Yeni tanıtımlar şu an kapalı.</p>}
-                <details open={!ready}>
-                  <summary>Deneme modu · 4 örnek kişi</summary>
-                  <p>
-                    Birini seç ve aşağıdaki ipuçlarına göre yanıtla. Emin
-                    değilsen “Bilmiyorum” de.
-                  </p>
-                  <div className="kp-samples">
-                    {samples.map((p) => (
-                      <details key={p.name}>
-                        <summary>{p.name}</summary>
-                        <ul>
-                          {questions.map((q, i) => (
-                            <li key={q}>
-                              {q} <b>{choices[p.answers[i]]}</b>
-                            </li>
-                          ))}
-                        </ul>
-                      </details>
-                    ))}
-                  </div>
-                  <button disabled={busy} onClick={() => move(true, [])}>
-                    Deneme oyna <ChevronRight />
+                {localMode && state?.mine && (
+                  <button disabled={busy} onClick={() => register(true)}>
+                    Başka bir deneme profili ekle <ChevronRight />
                   </button>
-                </details>
+                )}
+                {!guest && (
+                  <button disabled={busy} className="kp-quiet" onClick={() => {
+                    setState(undefined);
+                    setTrialMode(!trialMode);
+                    setError("");
+                    setMessage("");
+                  }}>
+                    {trialMode ? "Gerçek oyuna dön" : "Deneme moduna geç"}
+                  </button>
+                )}
+                {localMode && !!state?.total && (
+                  <button className="kp-quiet" disabled={busy} onClick={() => {
+                    if (!window.confirm("Bu tarayıcıdaki tüm Kapinatör deneme profilleri silinsin mi?")) return;
+                    localStorage.removeItem(DEMO_KEY);
+                    localStorage.removeItem(DEMO_ACTIVE_KEY);
+                    setState(demoStatus());
+                  }}>
+                    <Trash2 size={16} /> Yerel deneme kayıtlarını temizle
+                  </button>
+                )}
                 {state?.mine && (
                   <button
                     className="kp-quiet"
@@ -329,7 +399,7 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
                   />
                 </label>
                 <p>
-                  {questions.length} kısa soru soracağım. Kendin için cevap ver.
+                  {PROFILE_LIMIT} kısa soru soracağım. Son soruları önceki yanıtlarına göre seçerim. Kendin için cevap ver.
                   En az 8 soruda bir tercih belirt. Adres, telefon veya soyadını
                   yazma.
                 </p>
@@ -340,9 +410,9 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
                     checked={consent}
                     onChange={(e) => setConsent(e.target.checked)}
                   />
-                  Adımın diğer oyunculara tahmin olarak gösterilmesini ve
-                  yanıtlarımın oyun için saklanmasını kabul ediyorum. Kaydımı
-                  silebilirim.
+                  {localMode
+                    ? "Takma adımın ve yanıtlarımın bu tarayıcıdaki deneme oyunu için saklanmasını kabul ediyorum. Kayıtlarımı silebilirim."
+                    : "Adımın diğer oyunculara tahmin olarak gösterilmesini ve yanıtlarımın oyun için saklanmasını kabul ediyorum. Kaydımı silebilirim."}
                 </label>
                 <button
                   disabled={!consent || name.trim().length < 2}
@@ -362,7 +432,11 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
                   disabled={busy}
                   onClick={() =>
                     run(async () => {
-                      setState(await request("profile", undefined, "DELETE"));
+                      if (localMode) {
+                        localStorage.setItem(DEMO_KEY, JSON.stringify(demoPeople().filter(p => p.name !== state?.mine)));
+                        localStorage.removeItem(DEMO_ACTIVE_KEY);
+                        setState(demoStatus());
+                      } else setState(await request("profile", undefined, "DELETE"));
                       setName("");
                       setValues([]);
                       home();
@@ -376,7 +450,7 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
             )}
             {(profile || playing) &&
               n !== undefined &&
-              n < questions.length && (
+              n < gameQuestions.length && (
                 <>
                   <p>
                     {profile
@@ -384,28 +458,15 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
                       : step?.remaining +
                         " olası kişi · Aklındaki kişiyi düşün."}
                   </p>
-                  {mode === "trial" && (
-                    <details>
-                      <summary>Örnek kişilerin bu soruya yanıtları</summary>
-                      {samples.map((p) => (
-                        <p key={p.name}>
-                          {p.name} · {choices[responseFor(p, n)]}
-                        </p>
-                      ))}
-                    </details>
-                  )}
                   <div className="kp-answers">
                     {[4, 0, 3, 1, 2].map((value) => (
                       <button
                         key={value}
                         disabled={busy}
-                        aria-pressed={profile && values[pos] === value}
+                        aria-pressed={profile && values[n] === value}
                         onClick={() => {
                           if (profile) {
-                            const next = [...values];
-                            next[pos] = value;
-                            setValues(next);
-                            setPos(pos + 1);
+                            answerProfile(n, value);
                           } else
                             void move(mode === "trial", [
                               ...history,
@@ -419,23 +480,24 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
                   </div>
                 </>
               )}
-            {profile && pos === questions.length && (
+            {profile && pos === PROFILE_LIMIT && (
               <>
                 <p>
-                  {name} · {values.filter((v) => v !== 2).length} belirgin
+                  {name} · {answeredCount} belirgin
                   yanıt.{" "}
-                  {values.filter((v) => v !== 2).length < 8
+                  {answeredCount < 8
                     ? "Kaydetmek için en az 8 belirgin yanıt ver."
                     : ""}
                 </p>
                 <button
                   className="kp-primary"
                   disabled={
-                    busy || !consent || values.filter((v) => v !== 2).length < 8
+                    busy || !consent || answeredCount < 8
                   }
                   onClick={() =>
                     run(async () => {
-                      setState(
+                      if (localMode) setState(saveDemoProfile(name, values, editingDemo));
+                      else setState(
                         await request("profile", {
                           name,
                           answers: values,

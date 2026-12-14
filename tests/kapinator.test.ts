@@ -7,7 +7,13 @@ import { registerKapinator } from "../src/server/kapinator";
 import {
   questions,
   decide,
-  samples,
+  nextProfileQuestions,
+  initialProfileOrder,
+  normalizeProfileAnswers,
+  PROFILE_LIMIT,
+  PROFILE_BASE,
+  MAX_GAME_TURNS,
+  type Person,
   responseFor,
   type Turn,
 } from "../src/shared/kapinator";
@@ -15,10 +21,35 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+const samples: Person[] = [{"name":"Test-A","answers":[0,1,4,4,4,4,0,1,3,4,4,0,1,4,4,4,0,0,1,0]},{"name":"Test-B","answers":[4,4,0,0,0,0,4,4,4,0,1,4,4,4,0,0,4,4,4,4]},{"name":"Test-C","answers":[4,0,4,4,4,0,4,4,1,4,0,4,0,1,4,0,4,0,4,0]},{"name":"Test-D","answers":[0,4,0,0,4,4,0,0,4,0,4,0,4,0,0,4,0,4,0,4]}];
+const fullProfile = (value: number) => questions.map((_, i) => i < PROFILE_LIMIT ? value : -1);
+
+test("1000 unique questions, legacy indices, adaptive batches and 100-answer limit", () => {
+  assert.equal(questions.length, 1000);
+  assert.equal(new Set(questions).size, 1000);
+  const legacy = normalizeProfileAnswers(Array(20).fill(4));
+  assert.equal(legacy[19], 4);
+  assert.equal(legacy[20], -1);
+  assert.equal(responseFor({ name: "Test", answers: legacy }, 20), 2);
+  const selected = initialProfileOrder(legacy);
+  assert.equal(selected.length, PROFILE_BASE);
+  const values = normalizeProfileAnswers(Array(PROFILE_BASE).fill(4));
+  const similar = { name: "Test", answers: [...values] };
+  similar.answers[950] = 4;
+  similar.answers[970] = 0;
+  const first = nextProfileQuestions([similar], values, selected);
+  assert.equal(first.length, 20);
+  assert.ok(first.includes(950) && first.includes(970));
+  const next = nextProfileQuestions([similar], values, [...selected, ...first]);
+  assert.equal(new Set([...selected, ...first, ...next]).size, PROFILE_LIMIT);
+  assert.ok(next.every(i => i >= PROFILE_BASE && i < questions.length));
+  assert.deepEqual(nextProfileQuestions([], values, [...selected, ...first, ...next]), []);
+});
+
 test("trial converges without repeats and abstains with no evidence", () => {
   for (const p of samples) {
     const history: Turn[] = [];
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < MAX_GAME_TURNS + 1; i++) {
       const s = decide(samples, history);
       if (s.guess) {
         assert.deepEqual(s.guess, [p.name]);
@@ -90,7 +121,7 @@ test("registration, ownership, activation, isolation, restart and removal", asyn
     });
   const profile = {
     name: "Ece",
-    answers: questions.map(() => 4),
+    answers: fullProfile(4),
     consent: true,
   };
   try {
@@ -112,11 +143,18 @@ test("registration, ownership, activation, isolation, restart and removal", asyn
         await send("profile", 2, {
           ...profile,
           name: "Can",
-          answers: questions.map(() => 0),
+          answers: fullProfile(0),
         })
       ).status,
       200,
     );
+    const selected = initialProfileOrder([]);
+    const partial = normalizeProfileAnswers(Array(PROFILE_BASE).fill(4));
+    const batch = await send("profile/questions", 3, { answers: partial, selected });
+    assert.equal(batch.status, 200);
+    assert.equal((await batch.json()).indices.length, 20);
+    assert.equal((await send("profile/questions", 3, { answers: partial, selected: [...selected, 0] })).status, 400);
+    assert.equal((await send("profile", 3, { ...profile, name: "Invalid", answers: questions.map(() => 4) })).status, 400);
     const outsider = await (await send("status", 3)).json();
     assert.equal(outsider.total, 2);
     assert.equal(outsider.mine, null);

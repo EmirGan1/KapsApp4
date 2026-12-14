@@ -1,6 +1,9 @@
 import type { Express, Request } from "express";
 import type { Client } from "@libsql/client";
-import { decide, questions, gameQuestions } from "../shared/kapinator";
+import {
+  decide, questions, gameQuestions, nextProfileQuestions, normalizeProfileAnswers,
+  PROFILE_BASE, PROFILE_LIMIT, MAX_GAME_TURNS, UNANSWERED,
+} from "../shared/kapinator";
 const answer = (n: unknown) =>
   Number.isInteger(n) && Number(n) >= 0 && Number(n) <= 4;
 const clean = (s: string) => s.normalize("NFC").trim().replace(/ +/g, " ");
@@ -54,9 +57,13 @@ export function registerKapinator(
           !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]{1,23}$/u.test(name) ||
           body.consent !== true ||
           !Array.isArray(a) ||
-          a.length !== questions.length ||
-          !a.every(answer) ||
-          a.filter((x) => x !== 2).length < 8
+          !(
+            (a.length === 20 && a.every(answer)) ||
+            (a.length === questions.length &&
+              a.every((x) => x === UNANSWERED || answer(x)) &&
+              a.filter(answer).length === PROFILE_LIMIT)
+          ) ||
+          a.filter((x) => answer(x) && x !== 2).length < 8
         )
           return res
             .status(400)
@@ -77,11 +84,34 @@ export function registerKapinator(
         });
         if (!result.rowsAffected)
           return res.status(409).json({ error: "Tanıtım kapalı." });
+      } else if (route === "POST /profile/questions") {
+        const { answers: a, selected } = body;
+        if (
+          !Array.isArray(a) || a.length !== questions.length ||
+          !a.every((x) => x === UNANSWERED || answer(x)) ||
+          !Array.isArray(selected) || selected.length < PROFILE_BASE ||
+          selected.length >= PROFILE_LIMIT ||
+          new Set(selected).size !== selected.length ||
+          !selected.every((i) => Number.isInteger(i) && i >= 0 && i < questions.length && answer(a[i]))
+        ) return res.status(400).json({ error: "Geçersiz tanıtım soruları." });
+        const players = await db.execute({
+          sql: "SELECT p.name,p.answers" + eligible + " AND p.user_id<>?",
+          args: [user.id],
+        });
+        return res.json({
+          indices: nextProfileQuestions(
+            players.rows.map(p => ({
+              name: String(p.name),
+              answers: normalizeProfileAnswers(JSON.parse(String(p.answers))),
+            })),
+            a, selected,
+          ),
+        });
       } else if (route === "POST /play") {
         const h = body.history;
         if (
           !Array.isArray(h) ||
-          h.length > 14 ||
+          h.length > MAX_GAME_TURNS ||
           !h.every(
             (t) =>
               t &&
