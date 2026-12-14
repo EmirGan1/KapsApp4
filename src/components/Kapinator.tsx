@@ -151,6 +151,7 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const root = useRef<HTMLDivElement>(null);
+  const gameSeed = useRef(0);
   const guest =
     localStorage.getItem("lan_is_demo") === "true" ||
     /^(demo|mock)-/.test(localStorage.getItem("lan_token") || "");
@@ -210,8 +211,8 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
   const move = (trial: boolean, turns: Turn[], excluded: Rejection[] = rejected) =>
     run(async () => {
       const result: Step = trial
-        ? decide(demoPeople(), turns, excluded)
-        : await request("play", { history: turns, rejected: excluded });
+        ? decide(demoPeople(), turns, excluded, gameSeed.current)
+        : await request("play", { history: turns, rejected: excluded, seed:gameSeed.current });
       setRejected(excluded);
       setStep(result);
       setHistory(turns);
@@ -224,7 +225,7 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
     if (mode === "trial") {
       const person = demoPeople().find(p => p.name === target);
       if (person) queued = queueLocal(person,history);
-    } else queued = (await request("confirm", {name:target,confirmed:true,history,rejected})).queued;
+    } else queued = (await request("confirm", {name:target,confirmed:true,history,rejected,seed:gameSeed.current})).queued;
     setMode("win");
     setMessage(queued ? "Yeni yanıtları profil sahibinin onayına gönderdim." : "Tahminin için teşekkürler!");
   });
@@ -351,7 +352,10 @@ export default function Kapinator({ onBack }: { onBack: () => void }) {
                   <button
                     className="kp-primary"
                     disabled={busy}
-                    onClick={() => move(localMode, [], [])}
+                    onClick={() => {
+                      gameSeed.current = Math.floor(Math.random() * 4294967296);
+                      void move(localMode, [], []);
+                    }}
                   >
                     Arkadaşımı tahmin et <ChevronRight />
                   </button>

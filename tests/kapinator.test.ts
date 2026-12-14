@@ -9,6 +9,7 @@ import {
   decide,
   nextProfileQuestions,
   initialProfileOrder,
+  questionCategory, IB_QUESTION_GAP,
   normalizeProfileAnswers,
   PROFILE_LIMIT,
   PROFILE_BASE,
@@ -50,6 +51,39 @@ test("1000 unique questions, legacy indices, adaptive batches and 100-answer lim
   assert.deepEqual(nextProfileQuestions([], values, [...selected, ...first, ...next]), []);
 });
 
+test("profile and play mix categories without consecutive IB questions", () => {
+  const values = normalizeProfileAnswers([]);
+  const courseSpacing = (indices: number[]) => {
+    for (let i=0;i<indices.length;i++) if (questionCategory(indices[i]) === "ib") {
+      assert.ok(indices.slice(Math.max(0,i-IB_QUESTION_GAP),i).every(x=>questionCategory(x)!=="ib"));
+    }
+  };
+  const signatures = new Set<string>();
+  const starts = new Set<number>();
+  for (let seed=1;seed<=50;seed++) {
+    const base=initialProfileOrder(values,seed);
+    assert.equal(new Set(base).size,PROFILE_BASE);
+    signatures.add(base.join(","));
+    const first=nextProfileQuestions([],values,base);
+    const next=nextProfileQuestions([],values,[...base,...first]);
+    const combined=[...base,...first,...next];
+    assert.equal(new Set(combined).size,PROFILE_LIMIT);
+    courseSpacing(combined);
+    const a={name:"A",answers:fullProfile(4)},b={name:"B",answers:fullProfile(0)};
+    const h:Turn[]=[];
+    for (let n=0;n<12;n++) {
+      const step=decide([a,b],h,[],seed);
+      if (step.guess) break;
+      if (!h.length) starts.add(step.index);
+      assert.ok(!h.some(t=>t.index===step.index));
+      h.push({index:step.index,value:2});
+    }
+    courseSpacing(h.map(t=>t.index));
+    assert.ok(new Set(h.map(t=>questionCategory(t.index))).size>=3);
+  }
+  assert.ok(signatures.size>1);
+  assert.ok(starts.size>1);
+});
 test("trial converges without repeats and abstains with no evidence", () => {
   for (const p of samples) {
     const history: Turn[] = [];

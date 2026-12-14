@@ -126,12 +126,13 @@ export function registerKapinator(
           ),
         });
       } else if (route === "POST /play" || route === "POST /confirm") {
-        const h = body.history, rejected = body.rejected ?? [];
-        if (!validHistory(h) || !validRejections(rejected,h.length))
+        const h = body.history, rejected = body.rejected ?? [], seed = body.seed ?? 0;
+        if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295 ||
+            !validHistory(h) || !validRejections(rejected,h.length))
           return res.status(400).json({error:"Geçersiz tur."});
         const players = await playersFor();
         if (players.length < 2) return res.status(409).json({error:"Oyun için iki güncel kayıt gerekli."});
-        const step = decide(players,h,rejected);
+        const step = decide(players,h,rejected,seed);
         if (route === "POST /play") return res.json(step);
         if (body.confirmed !== true || typeof body.name !== "string" ||
             step.guess?.length !== 1 || step.guess[0] !== body.name)

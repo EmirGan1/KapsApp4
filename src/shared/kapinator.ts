@@ -1044,12 +1044,63 @@ export function evidenceCount(person: Person, history: Turn[]): number {
   return history.filter(t => t.index < questions.length && (t.value === 0 || t.value === 4) &&
     responseFor(person, t.index) === t.value).length;
 }
-export function initialProfileOrder(values: number[]): number[] {
+// Categories affect presentation order only; question IDs and stored answers stay unchanged.
+export function questionCategory(i: number): string {
+  if (i <= 16) return "ib";
+  if (i >= questions.length) return "name";
+  if (i >= 100) return ["sport", "tech-games", "arts", "science", "creative"][Math.floor((i - 100) / 180)] ?? "other";
+  if (i <= 24) return "appearance";
+  if ([25,26,27,28,44,75,76,77,92,93].includes(i)) return "study";
+  if ([32,45,46,48,68,69].includes(i)) return "sport";
+  if ([47,70,71,72,74,91].includes(i)) return "tech-games";
+  if ([49,50,51,52,53,54,55,56,57,65,66,79,80,81,90,94,95,96,97].includes(i)) return "arts";
+  if ([58,59,60,61,62,63,64,73,78,87].includes(i)) return "digital";
+  return "school-life";
+}
+const topicOf = (i: number) => i >= 100 && i < questions.length ? 100 + Math.floor((i - 100) / 6) : i;
+export const IB_QUESTION_GAP = 2;
+function canAsk(i: number, previous: number[]): boolean {
+  return questionCategory(i) !== "ib" || !previous.slice(-IB_QUESTION_GAP).some(x => questionCategory(x) === "ib");
+}
+function diversityPenalty(i: number, previous: number[]): number {
+  const cat = questionCategory(i);
+  const recent = previous.slice(-5);
+  return recent.reduce((n,x,k) => n + (questionCategory(x) === cat ? (k+1) : 0) +
+    (topicOf(x) === topicOf(i) ? 10 : 0), 0);
+}
+function randomRank(i: number, seed: number, turn: number): number {
+  let n = (seed ^ Math.imul(i + 1, 0x9e3779b1) ^ Math.imul(turn + 1, 0x85ebca6b)) >>> 0;
+  n = Math.imul(n ^ (n >>> 16), 0x7feb352d) >>> 0;
+  n = Math.imul(n ^ (n >>> 15), 0x846ca68b) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+export function mixQuestionOrder(indices: number[], previous: number[] = [], seed = Math.floor(Math.random() * 4294967296)): number[] {
+  const remaining = [...new Set(indices)];
+  const mixed: number[] = [];
+  while (remaining.length) {
+    const seen = [...previous, ...mixed];
+    const ib = remaining.filter(i => questionCategory(i) === "ib");
+    const others = remaining.filter(i => questionCategory(i) !== "ib");
+    // Reserve enough non-IB questions to separate all course questions.
+    const allowed = ib.length > 0 && canAsk(ib[0], seen);
+    const chooseIb = allowed && (!others.length || others.length <= IB_QUESTION_GAP * ib.length ||
+      randomRank(1007, seed, seen.length) < ib.length / remaining.length);
+    const pool = chooseIb ? ib : others.length ? others : ib;
+    pool.sort((a,b) => diversityPenalty(a,seen) - diversityPenalty(b,seen) ||
+      randomRank(b,seed,seen.length) - randomRank(a,seed,seen.length));
+    const pick = pool[0];
+    mixed.push(pick);
+    remaining.splice(remaining.indexOf(pick),1);
+  }
+  return mixed;
+}
+
+export function initialProfileOrder(values: number[], seed = Math.floor(Math.random() * 4294967296)): number[] {
   const base = Array.from({ length: PROFILE_BASE }, (_, i) => i);
   const old = values.flatMap((v, i) =>
     i >= PROFILE_BASE && i < questions.length && v >= 0 && v <= 4 ? [i] : [],
   );
-  return [...base, ...old].slice(0, PROFILE_LIMIT);
+  return mixQuestionOrder([...base, ...old].slice(0, PROFILE_LIMIT), [], seed);
 }
 
 // All users share a common baseline; the final questions are selected in
@@ -1101,7 +1152,7 @@ export function nextProfileQuestions(pool: Person[], values: number[], selected:
   take(fresh, count);
   take(known, count);
   take([...known, ...fresh], count, false);
-  return picked;
+  return mixQuestionOrder(picked, selected, seed);
 }
 
 // Tie breakers are derived only from the public game name, never the account name.
@@ -1140,7 +1191,7 @@ export type Step =
   | { guess: string[]; remaining: number; index?: never };
 // A neutral answer carries no evidence. Ask the question with the greatest
 // weighted variance among likely candidates, discounting unknown attributes.
-export function decide(pool: Person[], history: Turn[], rejected: Rejection[] = []): Step {
+export function decide(pool: Person[], history: Turn[], rejected: Rejection[] = [], seed = 0): Step {
   const excluded = new Set(rejected.map(r => r.name));
   const candidates = pool.filter(p => !excluded.has(p.name));
   if (!candidates.length) return { remaining: 0, guess: [] };
@@ -1159,11 +1210,12 @@ export function decide(pool: Person[], history: Turn[], rejected: Rejection[] = 
   const weights = ranked.map((r) => Math.exp(ranked[0].loss - r.loss));
   const sum = weights.reduce((x, y) => x + y, 0);
   const remaining = weights.filter((w) => w > 0.08).length;
-  let index = -1,
-    best = 1e-8;
-  const asked = new Set(history.map((h) => h.index));
-  gameQuestions.forEach((_, i) => {
-    if (asked.has(i)) return;
+  const previous = history.map(h => h.index);
+  const asked = new Set(previous);
+  const eligible = gameQuestions.map((_,i) => i).filter(i => !asked.has(i) && canAsk(i,previous));
+  const recentCategory = previous.length ? questionCategory(previous[previous.length-1]) : "";
+  const rankedQuestions: {index:number; score:number}[] = [];
+  for (const i of eligible) {
     let a = 0,
       b = 0,
       n = 0;
@@ -1178,16 +1230,29 @@ export function decide(pool: Person[], history: Turn[], rejected: Rejection[] = 
     const spread = n
       ? ((b - (a * a) / n) / sum) * (i < questions.length ? 1 : 0.025)
       : 0;
-    if (spread > best) {
-      best = spread;
-      index = i;
-    }
-  });
+    if (spread > 1e-8) rankedQuestions.push({index:i,score:spread});
+  }
+  // Prefer a different category when it still provides useful information.
+  // Randomize between comparably useful choices, never between arbitrary guesses.
+  const best = Math.max(0,...rankedQuestions.map(q => q.score));
+  const comparable = rankedQuestions.filter(q => q.score >= best * 0.6);
+  const diverse = comparable.filter(q => questionCategory(q.index) !== recentCategory);
+  const choicesByScore = diverse.length ? diverse : comparable;
+  choicesByScore.sort((a,b) => diversityPenalty(a.index,previous) - diversityPenalty(b.index,previous) ||
+    (b.score / best + randomRank(b.index,seed,history.length)*0.45) -
+    (a.score / best + randomRank(a.index,seed,history.length)*0.45));
+  const index = choicesByScore[0]?.index ?? -1;
+  function pickMixed(indices: number[]): number {
+    const different = indices.filter(i => questionCategory(i) !== recentCategory);
+    const pool = different.length ? different : indices;
+    return pool.sort((a,b) => diversityPenalty(a,previous) - diversityPenalty(b,previous) ||
+      randomRank(b,seed,history.length) - randomRank(a,seed,history.length))[0] ?? -1;
+  }
   const top = ranked[0].p;
   const known = evidenceCount(top, history);
   const unique = ranked.length === 1 || ranked[1].loss - ranked[0].loss > 0.001;
-  const unknown = questions.findIndex((_, i) => !asked.has(i) &&
-    ranked.some(({p}) => (p.answers[i] ?? UNANSWERED) === UNANSWERED));
+  const unknown = pickMixed(eligible.filter(i => i < questions.length &&
+    ranked.some(({p}) => (p.answers[i] ?? UNANSWERED) === UNANSWERED)));
   // Explore real unknown attributes occasionally and after a rejected guess.
   // Never count unknown answers as evidence for or against anyone.
   if (history.length < MAX_GAME_TURNS && unknown >= 0 &&
@@ -1201,7 +1266,7 @@ export function decide(pool: Person[], history: Turn[], rejected: Rejection[] = 
   if (history.length >= MAX_GAME_TURNS) return { remaining, guess: [] };
   if (index >= 0) return { index, remaining };
   // Ask for more actual known matches before exploring unrecorded questions.
-  const unaskedKnown = gameQuestions.findIndex((_, i) => !asked.has(i) && responseFor(top, i) !== 2);
+  const unaskedKnown = pickMixed(eligible.filter(i => responseFor(top, i) !== 2));
   if (unaskedKnown >= 0) return { index: unaskedKnown, remaining };
   if (unknown >= 0) return { index: unknown, remaining };
   return { remaining, guess: [] };
