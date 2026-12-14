@@ -1,4 +1,4 @@
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { InvitePlayer } from './ActivityInvites';
 import { isActivity } from '../utils/activityInvites';
 import React, { useState, useEffect, lazy, Suspense } from 'react';
@@ -23,6 +23,7 @@ import StrikeBoundary from './games/kapsstrike/StrikeBoundary';
 import './games/kapsstrike/kapsstrike.css';
 const GeceNobetiGame = lazy(() => import('./games/gece-nobeti/GeceNobetiGame'));
 const KapsStrikeGame = lazy(() => import('./games/kapsstrike/KapsStrikeGame'));
+const Kapinator = lazy(() => import("./Kapinator"));
 const KapsCraftGame = lazy(() => import('./games/kapscraft/KapsCraftGame'));
 const HaxBallGame = lazy(() => import('./games/haxball/HaxBallGame'));
 const KapChessApp = lazy(() => import('./games/kapchess/KapChessApp'));
@@ -62,12 +63,14 @@ interface LeaderboardUser {
 }
 
 type GameCategory = 'all' | 'cards' | 'arcade' | 'strategy' | 'active_lobbies';
-type SelectedGameType = 'hub' | 'okey' | 'okey101' | 'uno' | 'drawguess' | 'blackjack' | 'batak' | 'poker' | 'battleroyale' | 'party' | 'billiards' | 'kapstorial' | 'dungeon' | 'kapsstrike' | 'kapscraft' | 'haxball' | 'kapchess' | 'gece-nobeti';
+type SelectedGameType = 'kapinator' | 'hub' | 'okey' | 'okey101' | 'uno' | 'drawguess' | 'blackjack' | 'batak' | 'poker' | 'battleroyale' | 'party' | 'billiards' | 'kapstorial' | 'dungeon' | 'kapsstrike' | 'kapscraft' | 'haxball' | 'kapchess' | 'gece-nobeti';
 
 export default function Games(props: GamesProps) {
   const location = useLocation();
+  const navigate = useNavigate();
   const gameFromUrl = (search: string): SelectedGameType | undefined => {
     const value = new URLSearchParams(search).get('oyun');
+    if(value==='kapinator') return value;
     return isActivity(value) && value !== 'ayvalik-games' && value !== 'ayvalik-rooms' ? value : undefined;
   };
   const [selectedGame, setSelectedGame] = useState<SelectedGameType>(() => gameFromUrl(location.search) ?? 'hub');
@@ -75,6 +78,7 @@ export default function Games(props: GamesProps) {
     if (location.pathname !== '/oyunlar') return;
     const game = gameFromUrl(location.search);
     if (game) setSelectedGame(game);
+    else setSelectedGame(current=>current==="kapinator" ? "hub" : current);
   }, [location.key, location.pathname, location.search]);
 
   useEffect(() => {
@@ -82,8 +86,12 @@ export default function Games(props: GamesProps) {
   }, [selectedGame, props.onActiveGameChange]);
 
   return <>
-    <GamesContent {...props} selectedGame={selectedGame} setSelectedGame={setSelectedGame} />
-    {selectedGame !== 'hub' && selectedGame !== 'haxball' && selectedGame !== 'kapchess' && <div className="absolute bottom-16 left-3 z-40 max-w-[calc(100%-1.5rem)] rounded-xl bg-white p-1 text-slate-900 shadow dark:bg-slate-950 dark:text-white">
+    <GamesContent {...props} selectedGame={selectedGame} setSelectedGame={game=>{
+      if(game==="kapinator") navigate("/oyunlar?oyun=kapinator");
+      else if(selectedGame==="kapinator" && location.pathname==="/oyunlar") navigate("/oyunlar",{replace:true});
+      setSelectedGame(game);
+    }} />
+    {selectedGame !== 'hub' && selectedGame !== 'kapinator' && selectedGame !== 'haxball' && selectedGame !== 'kapchess' && <div className="absolute bottom-16 left-3 z-40 max-w-[calc(100%-1.5rem)] rounded-xl bg-white p-1 text-slate-900 shadow dark:bg-slate-950 dark:text-white">
       <InvitePlayer key={selectedGame} socket={props.socket} activity={selectedGame} userId={props.currentUserId} />
     </div>}
   </>;
@@ -513,6 +521,10 @@ function GamesContent({
     );
   }
 
+  if (selectedGame === 'kapinator') return <Suspense fallback={<div role="status" className="p-8">Uğur hazırlanıyor…</div>}>
+    <Kapinator key={currentUserId} onBack={()=>setSelectedGame('hub')}/>
+  </Suspense>;
+
   if (selectedGame === 'kapscraft') {
     return (
       <Suspense fallback={<div role="status" className="p-8 text-center font-bold text-emerald-400">KapsCraft 3D dünyası yükleniyor...</div>}>
@@ -588,6 +600,14 @@ function GamesContent({
 
   // Games definition list
   const allGames = [
+    {
+      id:'kapinator',title:'Kapinatör',subtitle:'Uğur aklındaki arkadaşını bulabilecek mi?',
+      category:['strategy','arcade'],badge:'YENİ',badgeColor:'bg-violet-100 text-violet-900',
+      gradient:'from-indigo-500 via-violet-600 to-amber-400',icon:'🔮',capacity:'Tek oyuncu',activeRooms:0,
+      features:['Yanıtlarına göre değişen sorular','Gönüllü tanıtım ve örnek kişilerle deneme'],
+      preview:<div className="w-full rounded-xl bg-indigo-950 text-amber-200 font-bold text-center p-4">✦  Aklından birini tut  ✦</div>,
+      actionPrimary:'Uğur’la oyna',onClick:()=>setSelectedGame('kapinator')
+    },
     {
       id: 'kapchess',
       title: 'KapChess',

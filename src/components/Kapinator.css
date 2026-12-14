@@ -1,0 +1,256 @@
+.kp {
+  width: 100%;
+  height: 100%;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background:
+    radial-gradient(ellipse at 18% 38%, #332661, transparent 58%), #100e24;
+  color: #fbfaff;
+  font-family: inherit;
+  padding: clamp(12px, 3vw, 40px);
+  container-type: inline-size;
+}
+.kp * {
+  box-sizing: border-box;
+}
+.kp-wrap {
+  max-width: 950px;
+  margin: auto;
+  padding-bottom: 50px;
+}
+.kp header,
+.kp header b,
+.kp button,
+.kp-tag,
+.kp aside {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.kp header {
+  justify-content: space-between;
+  margin-bottom: clamp(16px, 5vh, 50px);
+}
+.kp header b,
+.kp small,
+.kp-tag {
+  color: #ffd681;
+}
+.kp main {
+  display: grid;
+  grid-template-columns: 38% minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.kp aside {
+  position: sticky;
+  top: 24px;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  padding: 35px 0;
+}
+.kp aside strong {
+  display: block;
+  font-size: 26px;
+}
+.kp small,
+.kp-tag {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+}
+.kp-orbit {
+  width: 85%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(
+    circle at 50% 35%,
+    #b0a4ff,
+    #6d52cd 54%,
+    #382775 55%,
+    #332263 66%,
+    #9180d9 66.5%,
+    transparent 67%
+  );
+  position: relative;
+}
+.kp-orbit:after,
+.kp-orbit:before {
+  content: "✦";
+  position: absolute;
+  color: #ffdd91;
+  top: 15%;
+  right: 10%;
+  font-size: 32px;
+}
+.kp-orbit:before {
+  top: 64%;
+  left: 5%;
+  right: auto;
+  font-size: 22px;
+}
+.kp-face {
+  width: 73%;
+  height: 86%;
+  filter: drop-shadow(0 12px 8px #15093066);
+}
+.kp section {
+  padding: clamp(18px, 4cqw, 38px);
+  background: #201c3aeb;
+  border: 1px solid #494064;
+  border-radius: 26px;
+  box-shadow: 0 20px 60px #06061640;
+  min-width: 0;
+}
+.kp h1,
+.kp h2 {
+  font-weight: 800;
+  font-size: clamp(23px, 4cqw, 36px);
+  line-height: 1.16;
+  letter-spacing: -0.03em;
+  margin: 15px 0;
+  overflow-wrap: anywhere;
+}
+.kp h2 {
+  color: #c4b8ff;
+}
+.kp p,
+.kp label,
+.kp li {
+  color: #c5c1dc;
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 14px 0;
+}
+.kp [role="alert"] {
+  color: #ffb6b6;
+}
+.kp button,
+.kp input:not([type="checkbox"]) {
+  background: #332c55;
+  color: #faf8ff;
+  border: 1px solid #514873;
+  border-radius: 14px;
+  min-height: 46px;
+  padding: 12px 16px;
+  font-weight: 700;
+  font-size: 14px;
+  justify-content: center;
+  cursor: pointer;
+}
+.kp section button,
+.kp input:not([type="checkbox"]) {
+  width: 100%;
+  margin-top: 10px;
+}
+.kp button:hover,
+.kp button[aria-pressed="true"] {
+  border-color: #d6c9ff;
+  background: #493c78;
+}
+.kp button:disabled {
+  opacity: 0.52;
+  cursor: wait;
+}
+.kp button.kp-primary {
+  background: #ffda8b;
+  color: #271a34;
+  border-color: #ffe8b7;
+}
+.kp button.kp-primary:hover {
+  background: #ffe5af;
+}
+.kp button.kp-quiet,
+.kp header button {
+  background: transparent;
+  color: #cec7ec;
+  border-color: #494064;
+}
+.kp .kp-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.kp-check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: #ffc976;
+}
+.kp input:not([type="checkbox"]) {
+  cursor: text;
+}
+.kp progress {
+  height: 6px;
+  accent-color: #ffda8b;
+  width: 100%;
+  margin-top: 16px;
+}
+.kp summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 700;
+  font-size: 14px;
+}
+.kp details {
+  border-top: 1px solid #443e60;
+  margin-top: 16px;
+}
+.kp-samples,
+.kp-answers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 9px;
+}
+.kp-samples details {
+  margin: 0;
+}
+.kp-samples details[open] {
+  grid-column: 1/-1;
+}
+.kp-samples li {
+  margin: 5px 0;
+}
+.kp-answers button:first-child {
+  color: #a1fad3;
+  background: #17443f;
+}
+.kp-answers button:nth-child(2) {
+  color: #ffc4d2;
+  background: #502a46;
+}
+.kp-answers button:last-child {
+  grid-column: 1/-1;
+}
+@container (max-width:650px) {
+  .kp main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kp aside {
+    position: static;
+    flex-direction: row;
+    padding: 0;
+  }
+  .kp header {
+    margin-bottom: 10px;
+  }
+  .kp header button {
+    padding: 8px;
+    font-size: 12px;
+  }
+  .kp-orbit {
+    width: 100px;
+  }
+  .kp-orbit:after,
+  .kp-orbit:before {
+    font-size: 14px;
+  }
+  .kp section {
+    border-radius: 18px;
+  }
+}
