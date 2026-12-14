@@ -1,3 +1,4 @@
+import { registerKapinator } from "./src/server/kapinator";
 import { MediaStorage, persistUploadedFile } from './src/server/mediaStorage';
 import { createMediaStream, isMediaPath } from './src/server/mediaStream';
 import { registerMinecraft } from "./src/server/minecraft/controller";
@@ -1300,6 +1301,7 @@ async function startServer() {
 
   // Global Gateway Ban Interceptor (Physical Hardware / Fingerprint Ban ONLY - NEVER CHECKS IP)
   app.use(checkDeviceBan);
+  registerKapinator(app, client, authenticateToken);
   function checkDeviceBan(req: express.Request, res: express.Response, next: express.NextFunction) {
     // Whitelist static uploads and non-API paths
     if (req.path.startsWith("/uploads/") || req.path === "/favicon.ico" || req.path === "/api/health") {

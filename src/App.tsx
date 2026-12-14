@@ -1,3 +1,4 @@
+import PageMenu from "./components/PageMenu";
 import MinecraftStatus from "./components/MinecraftStatus";
 import { recordDeletion, recordClear } from "./utils/contentDeletion";
 import { removeFromGlobalCache, clearGlobalCache } from "./utils/globalChatCache";
@@ -1459,6 +1460,213 @@ export default function App() {
     );
   }
 
+  const renderPages=(collapsed:boolean,tablet=false)=>(
+    <PageMenu key={currentUserId} userId={currentUserId} collapsed={collapsed} tablet={tablet}>
+      <NavItem 
+              to="/ib-m27-sinavlari"
+              collapsed={collapsed}
+              icon={<GraduationCap size={18} className="text-amber-500" />} 
+              label="IB M27 Sınavları" 
+              active={activeTab === 'ib-m27'} 
+              extraBadge={
+                <span className="text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 tabular-nums">
+                  M27
+                </span>
+              }
+              onClick={() => handleTabChange('ib-m27')} 
+            />
+      <NavItem
+                to="/yilbasi-cekilisi"
+                collapsed={collapsed}
+                icon={<Gift size={18} className="text-amber-500" />}
+                label="Yılbaşı Çekilişi 2026"
+                active={activeTab === 'new-year-draw'}
+                extraBadge={
+                  <span className="text-[10px] font-mono font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">
+                    2026
+                  </span>
+                }
+                onClick={() => handleTabChange('new-year-draw')}
+              />
+      <NavItem 
+              to="/"
+              collapsed={collapsed}
+              icon={<Home size={18} />} 
+              label="Ana Sayfa" 
+              active={activeTab === 'dashboard'} 
+              onClick={() => handleTabChange('dashboard')} 
+            />
+      <NavItem to="/kapsmc" collapsed={collapsed} icon={<Gamepad2 size={18} className="text-lime-500" />} label="KapsMC Sunucu" active={activeTab === 'minecraft'} onClick={() => handleTabChange('minecraft')} />
+      {isEmirgan && (<NavItem 
+                to="/emirgan"
+                collapsed={collapsed}
+                icon={<Crown size={18} className="text-amber-500" />} 
+                label="Emirgan Panel" 
+                active={activeTab === 'admin'} 
+                badge={pendingApprovalsCount} 
+                onClick={() => handleTabChange('admin')} 
+              />)}
+      <NavItem 
+              to="/duyurular"
+              collapsed={collapsed}
+              icon={<Megaphone size={18} />} 
+              label="Duyurular" 
+              active={activeTab === 'announcements'} 
+              dotBadge={hasUnreadAnnouncement} 
+              onClick={() => handleTabChange('announcements')} 
+            />
+      <NavItem 
+              to="/ajanda"
+              collapsed={collapsed}
+              icon={<CalendarDays size={18} />} 
+              label="Ajanda" 
+              active={activeTab === 'agenda'} 
+              onClick={() => handleTabChange('agenda')} 
+            />
+      <NavItem 
+              to="/bildirimler" 
+              collapsed={collapsed}
+              icon={<Bell size={18} />} 
+              label="Bildirimler" 
+              active={activeTab === 'notifications'} 
+              badge={unreadNotificationsCount} 
+              onClick={() => handleTabChange('notifications')} 
+            />
+      <NavItem 
+              to="/dersler" 
+              collapsed={collapsed}
+              icon={<Folder size={18} />} 
+              label="Ders Klasörleri" 
+              active={activeTab === 'folders' || activeTab === 'subject'} 
+              onClick={() => handleTabChange('folders')} 
+            />
+      <NavItem 
+              to="/ib-hesaplayici"
+              collapsed={collapsed}
+              icon={<Calculator size={18} />} 
+              label="KapsCulator (IB)" 
+              active={activeTab === 'ib-calculator'} 
+              onClick={() => handleTabChange('ib-calculator')} 
+            />
+      <NavItem
+              to={APP_ROUTES.kapsAppAi.path}
+              collapsed={collapsed}
+              icon={<Sparkles size={18} className="text-indigo-500" />}
+              label="KapsAI"
+              active={activeTab === 'kapsapp-ai'}
+              onClick={() => handleTabChange('kapsapp-ai')}
+            />
+      <NavItem
+              to="/ai-checker"
+              collapsed={collapsed}
+              icon={<BrainCircuit size={18} className="text-indigo-500" />}
+              label="AI Dedektör"
+              active={activeTab === 'ai-checker'}
+              onClick={() => handleTabChange('ai-checker')}
+            />
+      <NavItem 
+              to="/ayvalik-cas"
+              collapsed={collapsed}
+              icon={<Compass size={18} className="text-slate-400" />} 
+              label="Ayvalık CAS Gezisi — Tamamlandı" 
+              active={activeTab === 'ayvalik-cas'} 
+              onClick={() => handleTabChange('ayvalik-cas')} 
+            />
+      <NavItem 
+              to="/hava-durumu"
+              collapsed={collapsed}
+              icon={<CloudSun size={18} />} 
+              label="Hava Durumu" 
+              active={activeTab === 'weather' || activeTab === 'snow-forecast'} 
+              extraBadge={
+                miniWeatherBadge ? (
+                  <span className="text-[11px] font-mono font-bold text-sky-600 dark:text-sky-400 tabular-nums">
+                    {miniWeatherBadge.emoji} {miniWeatherBadge.temp}°
+                  </span>
+                ) : null
+              }
+              onClick={() => handleTabChange('weather')} 
+            />
+      <NavItem 
+              to="/sohbetler" 
+              collapsed={collapsed}
+              icon={<MessageSquare size={18} />} 
+              label="Özel Mesajlar" 
+              active={activeTab === 'chats'} 
+              badge={unreadDmCount} 
+              onClick={() => handleTabChange('chats')} 
+            />
+      <NavItem 
+              to="/genel-sohbet" 
+              collapsed={collapsed}
+              icon={<Globe size={18} />} 
+              label="Genel Sohbet" 
+              active={activeTab === 'global'} 
+              badge={unreadGlobalCount} 
+              onClick={() => handleTabChange('global')} 
+            />
+      <NavItem 
+              to="/sesli-sohbet" 
+              collapsed={collapsed}
+              icon={<Radio size={18} />} 
+              label="Sesli & Görüntülü" 
+              active={activeTab === 'voice'} 
+              onClick={() => handleTabChange('voice')} 
+            />
+      <NavItem 
+              to="/akis" 
+              collapsed={collapsed}
+              icon={<LayoutGrid size={18} />} 
+              label="Sosyal Akış" 
+              active={activeTab === 'feed'} 
+              onClick={() => handleTabChange('feed')} 
+            />
+      <NavItem 
+              to="/arkadaslar" 
+              collapsed={collapsed}
+              icon={<Users size={18} />} 
+              label="Arkadaşlar" 
+              active={activeTab === 'friends'} 
+              onClick={() => handleTabChange('friends')} 
+            />
+      <NavItem 
+              to="/harita" 
+              collapsed={collapsed}
+              icon={<MapPin size={18} />} 
+              label="Canlı Harita" 
+              active={activeTab === 'map'} 
+              onClick={() => handleTabChange('map')} 
+            />
+      <NavItem 
+              to="/oyunlar" 
+              collapsed={collapsed}
+              icon={<Gamepad2 size={18} />} 
+              label="Oyun Merkezi" 
+              active={activeTab === 'games' && resourceParams.get('oyun') !== 'kapinator'}
+              onClick={() => resourceParams.get('oyun') === 'kapinator' ? navigate('/oyunlar') : handleTabChange('games')} 
+            />
+      <NavItem 
+              to="/profil" 
+              collapsed={collapsed}
+              icon={<UserCircle2 size={18} />} 
+              label="Profilim" 
+              active={activeTab === 'profile'} 
+              onClick={() => handleTabChange('profile')} 
+            />
+      <NavItem 
+              to="/ayarlar" 
+              collapsed={collapsed}
+              icon={<SettingsIcon size={18} />} 
+              label="Ayarlar & Temalar" 
+              active={activeTab === 'settings'} 
+              onClick={() => handleTabChange('settings')} 
+            />
+      <NavItem to="/dersler/kaps-german" collapsed={collapsed} icon={<GraduationCap size={18}/>} label="KapsGerman" active={activeTab === "german"} onClick={()=>handleTabChange("german")}/>
+      <NavItem to="/gezi-planlama" collapsed={collapsed} icon={<Compass size={18}/>} label="Gezi Planlama" active={activeTab === "travel"} onClick={()=>handleTabChange("travel")}/>
+      <NavItem to="/oyunlar?oyun=kapinator" collapsed={collapsed} icon={<Sparkles size={18} className="text-violet-500"/>} label="Kapinatör" active={activeTab==="games" && resourceParams.get("oyun")==="kapinator"} onClick={()=>navigate("/oyunlar?oyun=kapinator")}/>
+    </PageMenu>
+  );
+
   return (
     <CallProvider
       socket={socket}
@@ -1595,7 +1803,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* Right Slot: Clean 3-Action Touch Cluster (44px min targets) */}
+          {renderPages(false,true)}
           <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
@@ -1690,259 +1898,17 @@ export default function App() {
           >
             <span className="flex items-center gap-2.5 text-xs font-semibold group-hover:text-slate-800 dark:group-hover:text-slate-200">
               <Search size={15} className="text-slate-400 group-hover:text-blue-500 transition-colors shrink-0" />
-              {!preferences.sidebarCollapsed && <span>Hızlı Ara...</span>}
+              {!preferences.sidebarCollapsed && <span>Tüm uygulamada ara</span>}
             </span>
             {!preferences.sidebarCollapsed && (
               <kbd className="text-[10px] font-mono font-bold text-slate-400 dark:text-slate-500 bg-white dark:bg-slate-900 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700">
-                ⌘K
+                Ctrl K
               </kbd>
             )}
           </button>
         </div>
 
-        {/* Categorized Navigation Scroll Area */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-2 space-y-4">
-          {/* En Üst Özel Bölüm: IB M27 Sınavları */}
-          <div className="space-y-1">
-            <NavItem 
-              to="/ib-m27-sinavlari"
-              collapsed={preferences.sidebarCollapsed}
-              icon={<GraduationCap size={18} className="text-amber-500" />} 
-              label="IB M27 Sınavları" 
-              active={activeTab === 'ib-m27'} 
-              extraBadge={
-                <span className="text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 tabular-nums">
-                  M27
-                </span>
-              }
-              onClick={() => handleTabChange('ib-m27')} 
-            />
-                          <NavItem
-                to="/yilbasi-cekilisi"
-                collapsed={preferences.sidebarCollapsed}
-                icon={<Gift size={18} className="text-amber-500" />}
-                label="Yılbaşı Çekilişi 2026"
-                active={activeTab === 'new-year-draw'}
-                extraBadge={
-                  <span className="text-[10px] font-mono font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">
-                    2026
-                  </span>
-                }
-                onClick={() => handleTabChange('new-year-draw')}
-              />
-          </div>
-
-          {/* Group 1: Çalışma Alanı */}
-          <div className="space-y-1">
-            {!preferences.sidebarCollapsed && (
-              <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                Çalışma Alanı
-              </div>
-            )}
-            <NavItem 
-              to="/"
-              collapsed={preferences.sidebarCollapsed}
-              icon={<Home size={18} />} 
-              label="Ana Sayfa" 
-              active={activeTab === 'dashboard'} 
-              onClick={() => handleTabChange('dashboard')} 
-            />
-            <NavItem to="/kapsmc" collapsed={preferences.sidebarCollapsed} icon={<Gamepad2 size={18} className="text-lime-500" />} label="KapsMC Sunucu" active={activeTab === 'minecraft'} onClick={() => handleTabChange('minecraft')} />
-            {isEmirgan && (
-              <NavItem 
-                to="/emirgan"
-                collapsed={preferences.sidebarCollapsed}
-                icon={<Crown size={18} className="text-amber-500" />} 
-                label="Emirgan Panel" 
-                active={activeTab === 'admin'} 
-                badge={pendingApprovalsCount} 
-                onClick={() => handleTabChange('admin')} 
-              />
-            )}
-            <NavItem 
-              to="/duyurular"
-              collapsed={preferences.sidebarCollapsed}
-              icon={<Megaphone size={18} />} 
-              label="Duyurular" 
-              active={activeTab === 'announcements'} 
-              dotBadge={hasUnreadAnnouncement} 
-              onClick={() => handleTabChange('announcements')} 
-            />
-            <NavItem 
-              to="/ajanda"
-              collapsed={preferences.sidebarCollapsed}
-              icon={<CalendarDays size={18} />} 
-              label="Ajanda" 
-              active={activeTab === 'agenda'} 
-              onClick={() => handleTabChange('agenda')} 
-            />
-            <NavItem 
-              to="/bildirimler" 
-              collapsed={preferences.sidebarCollapsed}
-              icon={<Bell size={18} />} 
-              label="Bildirimler" 
-              active={activeTab === 'notifications'} 
-              badge={unreadNotificationsCount} 
-              onClick={() => handleTabChange('notifications')} 
-            />
-          </div>
-
-          {/* Group 2: Akademik & Kamp */}
-          <div className="space-y-1">
-            {!preferences.sidebarCollapsed && (
-              <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                Akademik & Kamp
-              </div>
-            )}
-            <NavItem 
-              to="/dersler" 
-              collapsed={preferences.sidebarCollapsed}
-              icon={<Folder size={18} />} 
-              label="Ders Klasörleri" 
-              active={activeTab === 'folders' || activeTab === 'subject'} 
-              onClick={() => handleTabChange('folders')} 
-            />
-            <NavItem 
-              to="/ib-hesaplayici"
-              collapsed={preferences.sidebarCollapsed}
-              icon={<Calculator size={18} />} 
-              label="KapsCulator (IB)" 
-              active={activeTab === 'ib-calculator'} 
-              onClick={() => handleTabChange('ib-calculator')} 
-            />
-            <NavItem
-              to={APP_ROUTES.kapsAppAi.path}
-              collapsed={preferences.sidebarCollapsed}
-              icon={<Sparkles size={18} className="text-indigo-500" />}
-              label="KapsAI"
-              active={activeTab === 'kapsapp-ai'}
-              onClick={() => handleTabChange('kapsapp-ai')}
-            />
-            <NavItem
-              to="/ai-checker"
-              collapsed={preferences.sidebarCollapsed}
-              icon={<BrainCircuit size={18} className="text-indigo-500" />}
-              label="AI Dedektör"
-              active={activeTab === 'ai-checker'}
-              onClick={() => handleTabChange('ai-checker')}
-            />
-            <NavItem 
-              to="/ayvalik-cas"
-              collapsed={preferences.sidebarCollapsed}
-              icon={<Compass size={18} className="text-slate-400" />} 
-              label="Ayvalık CAS Gezisi — Tamamlandı" 
-              active={activeTab === 'ayvalik-cas'} 
-              onClick={() => handleTabChange('ayvalik-cas')} 
-            />
-            <NavItem 
-              to="/hava-durumu"
-              collapsed={preferences.sidebarCollapsed}
-              icon={<CloudSun size={18} />} 
-              label="Hava Durumu" 
-              active={activeTab === 'weather' || activeTab === 'snow-forecast'} 
-              extraBadge={
-                miniWeatherBadge ? (
-                  <span className="text-[11px] font-mono font-bold text-sky-600 dark:text-sky-400 tabular-nums">
-                    {miniWeatherBadge.emoji} {miniWeatherBadge.temp}°
-                  </span>
-                ) : null
-              }
-              onClick={() => handleTabChange('weather')} 
-            />
-          </div>
-
-          {/* Group 3: İletişim & Sosyal */}
-          <div className="space-y-1">
-            {!preferences.sidebarCollapsed && (
-              <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                İletişim & Sosyal
-              </div>
-            )}
-            <NavItem 
-              to="/sohbetler" 
-              collapsed={preferences.sidebarCollapsed}
-              icon={<MessageSquare size={18} />} 
-              label="Özel Mesajlar" 
-              active={activeTab === 'chats'} 
-              badge={unreadDmCount} 
-              onClick={() => handleTabChange('chats')} 
-            />
-            <NavItem 
-              to="/genel-sohbet" 
-              collapsed={preferences.sidebarCollapsed}
-              icon={<Globe size={18} />} 
-              label="Genel Sohbet" 
-              active={activeTab === 'global'} 
-              badge={unreadGlobalCount} 
-              onClick={() => handleTabChange('global')} 
-            />
-            <NavItem 
-              to="/sesli-sohbet" 
-              collapsed={preferences.sidebarCollapsed}
-              icon={<Radio size={18} />} 
-              label="Sesli & Görüntülü" 
-              active={activeTab === 'voice'} 
-              onClick={() => handleTabChange('voice')} 
-            />
-            <NavItem 
-              to="/akis" 
-              collapsed={preferences.sidebarCollapsed}
-              icon={<LayoutGrid size={18} />} 
-              label="Sosyal Akış" 
-              active={activeTab === 'feed'} 
-              onClick={() => handleTabChange('feed')} 
-            />
-            <NavItem 
-              to="/arkadaslar" 
-              collapsed={preferences.sidebarCollapsed}
-              icon={<Users size={18} />} 
-              label="Arkadaşlar" 
-              active={activeTab === 'friends'} 
-              onClick={() => handleTabChange('friends')} 
-            />
-            <NavItem 
-              to="/harita" 
-              collapsed={preferences.sidebarCollapsed}
-              icon={<MapPin size={18} />} 
-              label="Canlı Harita" 
-              active={activeTab === 'map'} 
-              onClick={() => handleTabChange('map')} 
-            />
-            <NavItem 
-              to="/oyunlar" 
-              collapsed={preferences.sidebarCollapsed}
-              icon={<Gamepad2 size={18} />} 
-              label="Oyun Merkezi" 
-              active={activeTab === 'games'} 
-              onClick={() => handleTabChange('games')} 
-            />
-          </div>
-
-          {/* Group 4: Hesap & Sistem */}
-          <div className="space-y-1 pt-1 border-t border-slate-200/60 dark:border-slate-800/60">
-            {!preferences.sidebarCollapsed && (
-              <div className="px-2.5 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                Sistem
-              </div>
-            )}
-            <NavItem 
-              to="/profil" 
-              collapsed={preferences.sidebarCollapsed}
-              icon={<UserCircle2 size={18} />} 
-              label="Profilim" 
-              active={activeTab === 'profile'} 
-              onClick={() => handleTabChange('profile')} 
-            />
-            <NavItem 
-              to="/ayarlar" 
-              collapsed={preferences.sidebarCollapsed}
-              icon={<SettingsIcon size={18} />} 
-              label="Ayarlar & Temalar" 
-              active={activeTab === 'settings'} 
-              onClick={() => handleTabChange('settings')} 
-            />
-          </div>
-        </div>
+        {renderPages(!!preferences.sidebarCollapsed)}
 
         {/* Sidebar Footer Controls */}
         <div className="p-3 border-t border-slate-200/80 dark:border-slate-800/80 space-y-1.5">
@@ -2533,7 +2499,8 @@ function NavItem({
         className={commonClass}
         title={label}
         aria-label={label}
-        aria-describedby={tooltipId}
+        aria-current={active?"page":undefined}
+        aria-describedby={collapsed?tooltipId:undefined}
       >
         {content}
       </Link>
