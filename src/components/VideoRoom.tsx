@@ -1,3 +1,4 @@
+import './VideoRoom.css';
 import UserProfileLink from "./UserProfileLink";
 import type { ScreenShareFps } from '../utils/webrtcConfig';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
@@ -77,7 +78,7 @@ export const VideoTile = React.memo(({
   isScreenAudioEnabled = false,
   isSpotlight = false,
   aspectRatioMode = 'auto',
-  fitMode = 'cover',
+  fitMode = 'contain',
   userVolume,
   onVolumeChange,
   onKick,
@@ -431,6 +432,8 @@ interface VideoRoomViewProps {
   isDeafened: boolean;
   isSpeakingLocal: boolean;
   mediaPermissionError: string | null;
+  isScreenSharePaused?: boolean;
+  screenShareNotice?: string | null;
   socket?: Socket | null;
   resolution?: CameraResolutionMode;
   noiseSuppressionLevel?: NoiseSuppressionMode;
@@ -476,7 +479,7 @@ export function VideoRoomView({
   isScreenShareSupported = true,
   isDeafened,
   isSpeakingLocal,
-  mediaPermissionError,
+  mediaPermissionError, isScreenSharePaused = false, screenShareNotice = null,
   socket,
   resolution = 'auto',
   noiseSuppressionLevel = 'high',
@@ -554,7 +557,7 @@ export function VideoRoomView({
     return (localStorage.getItem('kapsapp_video_aspect_mode') as VideoAspectRatioMode) || 'auto';
   });
   const [fitMode, setFitMode] = useState<VideoFitMode>(() => {
-    return (localStorage.getItem('kapsapp_video_fit_mode') as VideoFitMode) || 'cover';
+    return (localStorage.getItem('kapsapp_video_fit_mode') as VideoFitMode) || 'contain';
   });
 
   const handleAspectRatioChange = (mode: VideoAspectRatioMode) => {
@@ -666,10 +669,10 @@ export function VideoRoomView({
   }, [startSharingProcess]);
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 h-full max-h-[100dvh] w-full overflow-hidden relative bg-slate-950">
+    <div className="voice-room-shell flex-1 flex flex-col min-h-0 h-full max-h-[100dvh] w-full overflow-hidden relative bg-slate-950">
       
       {/* Top Header Bar */}
-      <div className="px-4 sm:px-6 py-2.5 sm:py-3 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 flex items-center justify-between gap-4 shrink-0 shadow-sm z-20">
+      <div className="voice-room-header px-4 sm:px-6 py-2.5 sm:py-3 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 flex items-center justify-between gap-4 shrink-0 shadow-sm z-20">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-500/10 border border-blue-500/30 text-blue-400 flex items-center justify-center shrink-0">
             <Radio size={18} className="animate-pulse" />
@@ -705,7 +708,7 @@ export function VideoRoomView({
         </div>
 
         {/* Header Actions: Quick Aspect, Settings, Invite User & Leave Room */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="voice-room-header-actions flex items-center gap-1.5 sm:gap-2 shrink-0">
           
           {/* Quick Aspect Ratio Toggle */}
           <button
@@ -767,6 +770,11 @@ export function VideoRoomView({
         </div>
       )}
 
+      {(isScreenSharePaused || screenShareNotice) && <div role="status" className="mx-3 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+        <span>{isScreenSharePaused ? 'Telefon ekran paylaşımını duraklattı. Devam etmek için uygulamaya dönün.' : screenShareNotice}</span>
+        {!isScreenSharing && <button type="button" onClick={handleScreenShareClick} className="min-h-11 rounded-lg bg-white/10 px-3 font-semibold">Paylaşımı yeniden başlat</button>}
+      </div>}
+
       {/* Video Content Area */}
       <div className="flex-1 min-h-0 overflow-y-auto p-2 sm:p-3 pb-24 sm:pb-28 flex flex-col justify-center items-center touch-pan-y overscroll-y-contain w-full h-full">
         
@@ -812,14 +820,14 @@ export function VideoRoomView({
 
             {/* Other Participants Strip Below */}
             {participants.length > 1 && (
-              <div className="w-full grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2 shrink-0 max-h-[120px] sm:max-h-[140px]">
+              <div className="w-full flex gap-2 shrink-0 overflow-x-auto pb-2 snap-x" aria-label="Katılımcı kameraları">
                 {participants
                   .map((participant) => {
                     const isSelf = participant.id === currentUserId;
                     const stream = isSelf ? localStream : (remoteStreams.get(participant.socketId) || null);
 
                     return (
-                      <div key={participant.id} className="w-full h-[110px] sm:h-[130px]">
+                      <div key={participant.id} className="w-[160px] sm:w-[190px] h-[110px] sm:h-[130px] shrink-0 snap-start">
                         <VideoTile
                           participant={participant}
                           isSelf={isSelf}
@@ -845,8 +853,8 @@ export function VideoRoomView({
           </div>
         ) : (
           /* Normal Dynamic Screen-Filling Smart Grid */
-          <div className="w-full h-full flex-1 flex flex-col justify-center items-center">
-            <div className={getGridClasses(count)}>
+          <div className={`w-full flex flex-col items-center ${count > 4 ? 'h-auto min-h-full justify-start' : 'h-full flex-1 justify-center'}`}>
+            <div className={`voice-room-grid ${getGridClasses(count)}`}>
               {participants.map((participant) => {
                 const isSelf = participant.id === currentUserId;
                 const isScreenShareTile = isSelf ? isScreenSharing : Boolean(participant.isScreenSharing);
@@ -882,15 +890,15 @@ export function VideoRoomView({
       </div>
 
       {/* Floating Bottom Control Dock */}
-      <div className="absolute bottom-4 left-0 right-0 px-2 sm:px-4 flex justify-center z-40 pointer-events-none pb-safe">
+      <div className="voice-room-dock absolute bottom-4 left-0 right-0 px-2 sm:px-4 flex justify-center z-40 pointer-events-none pb-safe">
         <div className="relative pointer-events-auto touch-manipulation z-50 w-full max-w-2xl px-2">
-          <div className="bg-slate-900/95 backdrop-blur-xl px-2.5 sm:px-5 py-2 sm:py-3 rounded-2xl border border-slate-800 shadow-2xl flex items-center gap-1.5 sm:gap-3 overflow-x-auto no-scrollbar scroll-smooth justify-start sm:justify-around w-full">
+          <div className="voice-room-controls bg-slate-900/95 backdrop-blur-xl px-2.5 sm:px-5 py-2 sm:py-3 rounded-2xl border border-slate-800 shadow-2xl flex items-center gap-1.5 sm:gap-3 overflow-x-auto no-scrollbar scroll-smooth justify-start sm:justify-around w-full">
             
             {/* Mic Button */}
             <button
               onClick={onToggleMute}
               title={isMuted ? 'Mikrofonu Aç' : 'Mikrofonu Kapat'}
-              className={`min-w-[42px] min-h-[42px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer touch-manipulation shrink-0 ${
+              className={`min-w-[44px] min-h-[44px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer touch-manipulation shrink-0 ${
                 isMuted
                   ? 'bg-rose-600 hover:bg-rose-500 text-white ring-2 ring-rose-500/30'
                   : isSpeakingLocal
@@ -907,7 +915,7 @@ export function VideoRoomView({
               title={`Gürültü Engelleme: ${
                 noiseSuppressionLevel === 'high' ? 'Yüksek (AI Filtre)' : noiseSuppressionLevel === 'standard' ? 'Standart' : 'Kapalı'
               } (Değiştirmek için tıkla)`}
-              className={`min-w-[42px] min-h-[42px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex flex-col items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer touch-manipulation shrink-0 ${
+              className={`min-w-[44px] min-h-[44px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex flex-col items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer touch-manipulation shrink-0 ${
                 noiseSuppressionLevel === 'high'
                   ? 'bg-amber-500/20 text-amber-400 border border-amber-500/50 ring-2 ring-amber-500/30'
                   : noiseSuppressionLevel === 'standard'
@@ -931,7 +939,7 @@ export function VideoRoomView({
             <button
               onClick={onToggleVideo}
               title={isVideoOff ? 'Kamerayı Aç' : 'Kamerayı Kapat'}
-              className={`min-w-[42px] min-h-[42px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer touch-manipulation shrink-0 ${
+              className={`min-w-[44px] min-h-[44px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer touch-manipulation shrink-0 ${
                 isVideoOff
                   ? 'bg-rose-600 hover:bg-rose-500 text-white ring-2 ring-rose-500/30'
                   : 'bg-blue-600 hover:bg-blue-500 text-white ring-2 ring-blue-500/30'
@@ -945,7 +953,7 @@ export function VideoRoomView({
               <button
                 onClick={onToggleCameraFacingMode}
                 title={`Kamera Yönü: ${cameraFacingMode === 'user' ? 'Ön Kamera' : 'Arka Kamera'}`}
-                className={`min-w-[42px] min-h-[42px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex flex-col items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer touch-manipulation shrink-0 ${
+                className={`min-w-[44px] min-h-[44px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex flex-col items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer touch-manipulation shrink-0 ${
                   cameraFacingMode === 'environment'
                     ? 'bg-amber-600/20 text-amber-400 border border-amber-500/50 ring-1 ring-amber-500/30'
                     : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
@@ -963,7 +971,7 @@ export function VideoRoomView({
               <button
                 onClick={onToggleAudioOutput}
                 title={`Ses Çıkışı: ${audioOutputMode === 'speaker' ? 'Hoparlör (Speaker)' : 'Ahize (Earpiece)'}`}
-                className={`min-w-[42px] min-h-[42px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex flex-col items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer touch-manipulation shrink-0 ${
+                className={`min-w-[44px] min-h-[44px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex flex-col items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer touch-manipulation shrink-0 ${
                   audioOutputMode === 'speaker'
                     ? 'bg-blue-600/20 text-blue-400 border border-blue-500/40 ring-1 ring-blue-500/30'
                     : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
@@ -980,7 +988,7 @@ export function VideoRoomView({
             <button
               onClick={cycleAspectRatio}
               title={`Kamera Görünüm Oranı: ${aspectRatioMode.toUpperCase()} (Tıkla: Değiştir)`}
-              className={`min-w-[42px] min-h-[42px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex flex-col items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer touch-manipulation shrink-0 ${
+              className={`min-w-[44px] min-h-[44px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex flex-col items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer touch-manipulation shrink-0 ${
                 aspectRatioMode !== 'auto'
                   ? 'bg-blue-600/20 text-blue-400 border border-blue-500/40 ring-1 ring-blue-500/30'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
@@ -1004,7 +1012,7 @@ export function VideoRoomView({
               onClick={handleScreenShareClick}
               disabled={isStartingShare}
               title={isScreenSharing ? 'Ekran Paylaşımını Durdur' : 'Ekranını Paylaş'}
-              className={`min-w-[42px] min-h-[42px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer relative z-50 pointer-events-auto touch-manipulation select-none shrink-0 ${
+              className={`min-w-[44px] min-h-[44px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer relative z-50 pointer-events-auto touch-manipulation select-none shrink-0 ${
                 isScreenSharing
                   ? 'bg-emerald-600 hover:bg-emerald-500 text-white ring-4 ring-emerald-500/40 animate-pulse'
                   : isStartingShare
@@ -1026,7 +1034,7 @@ export function VideoRoomView({
             <button
               onClick={() => setShowSettingsModal(true)}
               title="Kamera Çözünürlüğü ve Gelişmiş Ayarlar"
-              className="min-w-[42px] min-h-[42px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer shrink-0"
+              className="min-w-[44px] min-h-[44px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer shrink-0"
             >
               <Sliders size={19} />
             </button>
@@ -1035,7 +1043,7 @@ export function VideoRoomView({
             <button
               onClick={onToggleDeafen}
               title={isDeafened ? 'Sesi Aç' : 'Kulaklığı Kapat (Sağırlaştır)'}
-              className={`min-w-[42px] min-h-[42px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer shrink-0 ${
+              className={`min-w-[44px] min-h-[44px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer shrink-0 ${
                 isDeafened
                   ? 'bg-amber-600 hover:bg-amber-500 text-white ring-2 ring-amber-500/30'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
@@ -1048,7 +1056,8 @@ export function VideoRoomView({
             <button
               onClick={onLeaveRoom}
               title="Odadan Ayrıl"
-              className="min-w-[42px] min-h-[42px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer shrink-0"
+              aria-label="Odadan Ayrıl"
+              className="min-w-[44px] min-h-[44px] sm:min-w-[46px] sm:min-h-[46px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer shrink-0"
             >
               <PhoneOff size={19} />
             </button>

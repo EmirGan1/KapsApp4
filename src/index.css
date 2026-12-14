@@ -591,3 +591,12 @@ html[data-chat-keyboard] .kaps-chat-bottom-nav { display: none !important; }
 }
 
 
+
+/* Landscape cutouts reserve horizontal space once for the whole mobile shell. */
+@media (max-width: 1023px) {
+  .app-shell.kapsapp-viewport {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  .app-content { overscroll-behavior-y: contain; }
+}

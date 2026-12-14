@@ -1,315 +1,109 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useCall } from '../context/CallContext';
-import { Mic, MicOff, Volume2, VolumeX, Volume1, Video, VideoOff, PhoneOff, Maximize2, Minimize2 } from 'lucide-react';
+import { Mic, MicOff, Volume2, VolumeX, Video, VideoOff, PhoneOff, Maximize2, Minimize2, SwitchCamera, Scan, Shrink, Radio } from 'lucide-react';
 import Avatar from './Avatar';
+import VideoCell from './VideoCell';
 import CallAudioOutput from './CallAudioOutput';
+import './ActiveCallPanel.css';
 
-const ActiveCallPanel: React.FC = () => {
-  const {
-    callState,
-    currentCall,
-    isMuted,
-    isDeafened,
-    isSpeakingLocal,
-    isSpeakingRemote,
-    formattedDuration,
-    isMinimized,
-    setIsMinimized,
-    endCall,
-    toggleMute,
-    toggleDeafen,
-    isCameraOn,
-    toggleCamera,
-    audioOutputMode,
-    toggleAudioOutput,
-    localStream,
-    remoteStream,
-  } = useCall();
+// replaceTrack(null) mutes the remote track without removing it from its stream.
+function useLiveVideo(stream: MediaStream | null) {
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    const update = () => setLive(Boolean(stream?.getVideoTracks().some(t => t.readyState === 'live' && t.enabled && !t.muted)));
+    const tracks = stream?.getVideoTracks() || [];
+    update();
+    tracks.forEach(track => ['mute', 'unmute', 'ended'].forEach(event => track.addEventListener(event, update)));
+    stream?.addEventListener('addtrack', update);
+    stream?.addEventListener('removetrack', update);
+    return () => {
+      tracks.forEach(track => ['mute', 'unmute', 'ended'].forEach(event => track.removeEventListener(event, update)));
+      stream?.removeEventListener('addtrack', update);
+      stream?.removeEventListener('removetrack', update);
+    };
+  }, [stream]);
+  return live;
+}
 
-  if (callState === 'idle' || callState === 'incoming_ringing' || !currentCall) {
-    return null;
-  }
-
+type Call = ReturnType<typeof useCall>;
+export function ActiveCallView({ call, audioOutput }: { call: Call; audioOutput?: React.ReactNode }) {
+  const { callState, currentCall, isMuted, isDeafened, isSpeakingLocal, isSpeakingRemote,
+    formattedDuration, isMinimized, setIsMinimized, endCall, toggleMute, toggleDeafen,
+    isCameraOn, toggleCamera, switchCamera, isCameraBusy, cameraFacingMode, localStream, remoteStream, remoteCameraEnabled } = call;
+  const [fit, setFit] = useState<'contain' | 'cover'>('contain');
+  const hasLiveRemoteVideo = useLiveVideo(remoteStream);
+  const remoteVideo = remoteCameraEnabled !== false && hasLiveRemoteVideo;
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => setFit('contain'), [currentCall?.callId]);
+  const active = callState !== 'idle' && callState !== 'incoming_ringing' && Boolean(currentCall);
+  useEffect(() => {
+    if (!active || isMinimized) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    panel.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); setIsMinimized(true); }
+      if (event.key !== 'Tab') return;
+      const items = Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled), select, [tabindex="0"]') || []).filter(el => el.getClientRects().length > 0);
+      const first = items[0], last = items[items.length - 1];
+      if (!first) return;
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel.current)) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', onKey); previous?.focus(); };
+  }, [active, isMinimized, setIsMinimized]);
+  if (!active || !currentCall) return null;
+  const connected = callState === 'connected';
+  const video = remoteVideo || isCameraOn;
+  const status = callState === 'outgoing_calling' ? 'Aranıyor…' : connected ? formattedDuration : 'Bağlanıyor…';
   const peer = currentCall.peer;
-  const isConnecting = callState === 'connecting';
-  const isOutgoing = callState === 'outgoing_calling';
-  const isConnected = callState === 'connected';
-
-  // --- MINIMIZED VIEW ---
-  if (isMinimized) {
-    return (
-      <div className="fixed bottom-[calc(68px+env(safe-area-inset-bottom,0px))] lg:bottom-6 right-3 sm:right-4 z-[9999]">
-        <div className="bg-slate-900/95 backdrop-blur-xl border border-emerald-500/40 shadow-2xl rounded-full px-3.5 py-2 flex items-center gap-2.5 text-white">
-          {/* Audio Speaking Avatar */}
-          <div className="relative shrink-0">
-            <div className={`rounded-full transition-all duration-300 ${isSpeakingRemote ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-900' : 'ring-1 ring-slate-700'}`}>
-              <Avatar 
-                name={peer.peerUsername} 
-                url={peer.peerAvatar} 
-                size={8} 
-                color={peer.peerColor || '#10b981'}
-              />
-            </div>
-            {isSpeakingRemote && (
-              <span className="absolute -top-1 -right-1 flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-              </span>
-            )}
-          </div>
-
-          {/* Details & Controls */}
-          <div className="flex flex-col">
-            <span className="text-xs font-bold truncate max-w-[88px]">{peer.peerUsername}</span>
-            <span className="text-[10px] text-emerald-400 font-mono">
-              {isOutgoing ? 'Aranıyor...' : isConnecting ? 'Bağlanıyor...' : formattedDuration}
-            </span>
-          </div>
-
-          {/* Mini Buttons */}
-          <div className="flex items-center gap-1 border-l border-slate-700 pl-2">
-            <button
-              type="button"
-              onClick={toggleMute}
-              className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full hover:bg-slate-800 transition-colors cursor-pointer ${isMuted ? 'text-rose-500 bg-rose-500/10' : 'text-slate-300'}`}
-              title={isMuted ? 'Mikrofonu Aç' : 'Sesi Sessize Al'}
-              aria-label={isMuted ? 'Mikrofonu Aç' : 'Sesi Sessize Al'}
-            >
-              {isMuted ? <MicOff size={15} /> : <Mic size={15} />}
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleDeafen}
-              className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full hover:bg-slate-800 transition-colors cursor-pointer ${isDeafened ? 'text-rose-500 bg-rose-500/10' : 'text-slate-300'}`}
-              title={isDeafened ? 'Hoparlörü Aç' : 'Sesi Kapat'}
-              aria-label={isDeafened ? 'Hoparlörü Aç' : 'Sesi Kapat'}
-            >
-              {isDeafened ? <VolumeX size={15} /> : <Volume2 size={15} />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsMinimized(false)}
-              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer"
-              title="Ekranı Büyüt"
-              aria-label="Ekranı Büyüt"
-            >
-              <Maximize2 size={15} />
-            </button>
-
-            <button
-              type="button"
-              onClick={endCall}
-              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer"
-              title="Aramayı Kapat"
-              aria-label="Aramayı Kapat"
-            >
-              <PhoneOff size={15} />
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // --- EXPANDED OVERLAY VIEW ---
-  return (
-    <>
-      <style>{`
-        @keyframes pulse-ring {
-          0% { transform: scale(0.95); opacity: 0.5; }
-          50% { transform: scale(1.15); opacity: 0.3; }
-          100% { transform: scale(1.3); opacity: 0; }
-        }
-        .animate-pulse-ring {
-          animation: pulse-ring 2s infinite ease-out;
-        }
-        @keyframes wave-flow {
-          0% { transform: scaleY(0.3); }
-          50% { transform: scaleY(1); }
-          100% { transform: scaleY(0.3); }
-        }
-        .wave-bar {
-          animation: wave-flow 1.2s infinite ease-in-out;
-        }
-      `}</style>
-
-      <div className="fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4" style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))', paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}>
-        <div className="bg-slate-900 border border-slate-800 shadow-2xl rounded-3xl w-full max-w-sm max-h-full overflow-y-auto flex flex-col text-white">
-          
-          {/* Header Bar */}
-          <div className="px-6 py-4 flex items-center justify-between border-b border-slate-800/60 bg-slate-950/20">
-            <span className="text-xs font-semibold text-slate-400 flex items-center gap-1.5 uppercase tracking-wider">
-              <span className={`h-2 w-2 rounded-full ${isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500 animate-ping'}`} />
-              {isOutgoing ? 'Arama Yapılıyor' : isConnecting ? 'Bağlantı Kuruluyor' : 'Sesli Görüşme'}
-            </span>
-
-            {/* Minimize button */}
-            <button
-              onClick={() => setIsMinimized(true)}
-              className="p-2 rounded-full hover:bg-slate-800 text-slate-400 hover:text-white transition-all duration-150 active:scale-95"
-              title="Simge Durumuna Küçült"
-            >
-              <Minimize2 size={18} />
-            </button>
-          </div>
-
-          {/* Center Call Panel */}
-          <div className="flex-1 py-10 flex flex-col items-center justify-center relative px-6">
-            {remoteStream?.getVideoTracks().length ? (
-              <video autoPlay muted playsInline ref={element => { if (element && element.srcObject !== remoteStream) element.srcObject = remoteStream; }} className="w-full max-h-52 rounded-xl object-contain mb-4 bg-black" />
-            ) : null}
-            {isCameraOn && localStream?.getVideoTracks().length ? (
-              <video autoPlay muted playsInline ref={element => { if (element && element.srcObject !== localStream) element.srcObject = localStream; }} className="w-24 h-32 object-cover rounded-xl mb-3" />
-            ) : null}
-            
-            {/* Visual Call Pulse */}
-            <div className="relative mb-6">
-              {/* Pulsing ring indicator */}
-              {(isOutgoing || isConnecting || isSpeakingRemote) && (
-                <div className="absolute inset-0 rounded-full bg-emerald-500/20 animate-pulse-ring" />
-              )}
-              {isSpeakingRemote && (
-                <div className="absolute inset-0 rounded-full bg-emerald-400/10 animate-pulse-ring" style={{ animationDelay: '0.6s' }} />
-              )}
-
-              {/* Avatar Frame */}
-              <div className={`relative z-10 rounded-full p-1.5 transition-all duration-300 ${
-                isSpeakingRemote 
-                  ? 'ring-4 ring-emerald-400 ring-offset-4 ring-offset-slate-900 scale-105' 
-                  : 'ring-2 ring-slate-700'
-              }`}>
-                <Avatar 
-                  name={peer.peerUsername} 
-                  url={peer.peerAvatar} 
-                  size={28} 
-                  color={peer.peerColor || '#3b82f6'}
-                />
-              </div>
-
-              {/* Status Dot */}
-              <div className={`absolute bottom-1 right-2 z-20 rounded-full p-2 border-2 border-slate-900 ${
-                isConnected ? 'bg-emerald-500' : 'bg-amber-500 animate-bounce'
-              }`}>
-                {isConnected ? (
-                  <Volume2 size={16} className="text-slate-900 font-bold" />
-                ) : (
-                  <PhoneOff size={16} className="text-slate-900 font-bold" />
-                )}
-              </div>
-            </div>
-
-            {/* Peer Username */}
-            <h3 className="text-2xl font-black text-white text-center mb-1 select-none">
-              {peer.peerUsername}
-            </h3>
-
-            {/* Connecting status detail */}
-            <div className="text-center select-none h-6">
-              {isOutgoing && (
-                <p className="text-slate-400 text-sm animate-pulse">Çalıyor...</p>
-              )}
-              {isConnecting && (
-                <p className="text-slate-400 text-sm flex items-center gap-1.5">
-                  <span className="h-4 w-4 border-2 border-t-transparent border-slate-400 rounded-full animate-spin" />
-                  Ses şifreleniyor...
-                </p>
-              )}
-              {isConnected && (
-                <div className="flex flex-col items-center gap-1">
-                  <span className="text-emerald-400 text-base font-mono font-bold tracking-widest">
-                    {formattedDuration}
-                  </span>
-                  {/* Voice Activity Flowing Waves */}
-                  {isSpeakingRemote && (
-                    <div className="flex items-center gap-0.5 h-3 mt-1 justify-center">
-                      <span className="w-0.5 h-2 bg-emerald-400 rounded wave-bar" style={{ animationDelay: '0.1s' }} />
-                      <span className="w-0.5 h-3 bg-emerald-400 rounded wave-bar" style={{ animationDelay: '0.3s' }} />
-                      <span className="w-0.5 h-1 bg-emerald-400 rounded wave-bar" style={{ animationDelay: '0.5s' }} />
-                      <span className="w-0.5 h-2.5 bg-emerald-400 rounded wave-bar" style={{ animationDelay: '0.2s' }} />
-                      <span className="w-0.5 h-1.5 bg-emerald-400 rounded wave-bar" style={{ animationDelay: '0.4s' }} />
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Muted Warn */}
-            {isMuted && isConnected && (
-              <div className="mt-4 flex items-center gap-1.5 bg-rose-500/10 text-rose-400 px-3 py-1 rounded-full text-xs font-semibold select-none">
-                <MicOff size={12} />
-                Mikrofonunuz Sessizde
-              </div>
-            )}
-          </div>
-
-          {/* Bottom Interactive Dashboard Controller */}
-          <div className="bg-slate-950 p-6 flex flex-col gap-4 border-t border-slate-800/80">
-            {/* Control Panel Grid */}
-            <div className="grid grid-cols-3 gap-2">
-              {/* Mute toggle */}
-              <button
-                onClick={toggleMute}
-                className={`p-4 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all duration-150 border active:scale-95 ${
-                  isMuted 
-                    ? 'bg-rose-500/20 text-rose-400 border-rose-500/30 shadow-lg shadow-rose-500/10' 
-                    : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-850 hover:text-white'
-                }`}
-              >
-                {isMuted ? <MicOff size={22} /> : <Mic size={22} />}
-                <span className="text-[10px] font-bold uppercase tracking-wider">{isMuted ? 'Sessiz' : 'Sustur'}</span>
-              </button>
-
-              {/* Deafen toggle */}
-              <button
-                onClick={toggleDeafen}
-                className={`p-4 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all duration-150 border active:scale-95 ${
-                  isDeafened 
-                    ? 'bg-rose-500/20 text-rose-400 border-rose-500/30 shadow-lg shadow-rose-500/10' 
-                    : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-850 hover:text-white'
-                }`}
-              >
-                {isDeafened ? <VolumeX size={22} /> : <Volume2 size={22} />}
-                <span className="text-[10px] font-bold uppercase tracking-wider">{isDeafened ? 'Sağır' : 'Ses Kapat'}</span>
-              </button>
-
-              <button onClick={() => void toggleCamera()} disabled={!isConnected} className="p-3 rounded-2xl border border-slate-800 bg-slate-900 text-slate-300 disabled:opacity-40 flex flex-col items-center gap-1">
-                {isCameraOn ? <Video size={22} /> : <VideoOff size={22} />}
-                <span className="text-[10px]">Kamera</span>
-              </button>
-              <CallAudioOutput />
-
-              {/* Local Voice Indicator Preview */}
-              <div className={`p-4 rounded-2xl flex flex-col items-center justify-center gap-1.5 border bg-slate-900 text-slate-400 border-slate-800 ${
-                isSpeakingLocal && !isMuted ? 'text-emerald-400 border-emerald-500/20' : ''
-              }`}>
-                <div className="relative">
-                  <Avatar name="Siz" size={6} color="#94a3b8" />
-                  {isSpeakingLocal && !isMuted && (
-                    <span className="absolute inset-0 rounded-full ring-2 ring-emerald-400 animate-ping opacity-60" />
-                  )}
-                </div>
-                <span className="text-[10px] font-bold uppercase tracking-wider">
-                  {isMuted ? 'Kapalı' : isSpeakingLocal ? 'Konuşuyor' : 'Dinliyor'}
-                </span>
-              </div>
-            </div>
-
-            {/* Hangup Red Action Button */}
-            <button
-              onClick={endCall}
-              className="bg-rose-600 hover:bg-rose-500 active:scale-95 text-white font-bold py-4 rounded-2xl shadow-xl shadow-rose-600/30 flex items-center justify-center gap-2 transition-all duration-150"
-            >
-              <PhoneOff size={20} className="fill-current" />
-              <span>Görüşmeyi Sonlandır</span>
-            </button>
-          </div>
-
-        </div>
-      </div>
-    </>
+  const control = (label: string, action: () => void, icon: React.ReactNode, pressed?: boolean, disabled = false) => (
+    <button type="button" className={`call-control ${pressed ? 'is-active' : ''}`} onClick={action} aria-label={label} aria-pressed={pressed} disabled={disabled}>
+      {icon}<span>{label}</span>
+    </button>
   );
-};
-
-export default ActiveCallPanel;
+  if (isMinimized) return createPortal(
+    <aside className="call-mini" aria-label="Devam eden arama">
+      <button type="button" className="call-mini-identity" onClick={() => setIsMinimized(false)} aria-label="Arama ekranını aç">
+        <Avatar name={peer.peerUsername} url={peer.peerAvatar} color={peer.peerColor} size={10} />
+        <span><strong>{peer.peerUsername}</strong><small><i className={isSpeakingRemote ? 'is-speaking' : ''} />{status}</small></span>
+        <Maximize2 size={17} />
+      </button>
+      <button type="button" className="call-mini-button" onClick={toggleMute} disabled={!connected} aria-pressed={isMuted} aria-label={isMuted ? 'Mikrofonu aç' : 'Mikrofonu kapat'}>{isMuted ? <MicOff size={19} /> : <Mic size={19} />}</button>
+      <button type="button" className="call-mini-button call-hangup" onClick={endCall} aria-label="Aramayı bitir"><PhoneOff size={19} /></button>
+    </aside>, document.body);
+  return createPortal(
+    <div className="call-overlay">
+      <div ref={panel} tabIndex={-1} className={`call-window ${video ? 'has-video' : ''}`} role="dialog" aria-modal="true" aria-label={`${peer.peerUsername} ile ${video ? 'görüntülü' : 'sesli'} arama`}>
+        <header className="call-header">
+          <div className="call-brand"><span className="call-brand-icon"><Radio size={18} /></span><span>KapsApp<small>{video ? 'Görüntülü görüşme' : 'Sesli görüşme'}</small></span></div>
+          <div className="call-status" role="status"><i className={connected ? 'is-connected' : ''} />{status}</div>
+          <button type="button" className="call-icon-button" onClick={() => setIsMinimized(true)} aria-label="Aramayı küçült"><Minimize2 size={20} /></button>
+        </header>
+        <main className="call-stage">
+          {remoteVideo ? <div className={`call-remote ${isSpeakingRemote ? 'is-speaking' : ''}`}><VideoCell stream={remoteStream} fitMode={fit} /><span className="call-video-name">{peer.peerUsername}</span></div> :
+            <div className="call-identity"><div className={`call-avatar ${isSpeakingRemote ? 'is-speaking' : ''}`}><Avatar name={peer.peerUsername} url={peer.peerAvatar} color={peer.peerColor || '#6ee7b7'} size={28} /></div><h2>{peer.peerUsername}</h2><p>{connected ? 'Görüşmeniz devam ediyor' : status}</p><div className={`call-wave ${isSpeakingRemote ? 'is-speaking' : ''}`} aria-hidden="true">{[0, 1, 2, 3, 4].map(i => <i key={i} style={{ animationDelay: `${i * 110}ms` }} />)}</div></div>}
+          {isCameraOn && localStream && <div className={`call-self ${remoteVideo ? '' : 'is-solo'}`}><VideoCell stream={localStream} isLocal={cameraFacingMode === 'user'} fitMode="contain" /><span className="call-video-name">Siz {isMuted ? '· Mikrofon kapalı' : ''}</span></div>}
+          {remoteVideo && <button type="button" className="call-fit call-icon-button" onClick={() => setFit(fit === 'contain' ? 'cover' : 'contain')} aria-label={fit === 'contain' ? 'Görüntüyü doldur' : 'Görüntünün tamamını göster'}>{fit === 'contain' ? <Scan size={19} /> : <Shrink size={19} />}</button>}
+        </main>
+        <footer className="call-footer">
+          <div className="call-footer-status"><span className={isSpeakingLocal && !isMuted ? 'is-speaking' : ''}><i />{isMuted ? 'Mikrofonunuz kapalı' : isSpeakingLocal ? 'Konuşuyorsunuz' : 'Mikrofon açık'}</span><span>DM araması</span></div>
+          <div className="call-controls">
+            {control(isMuted ? 'Mikrofonu aç' : 'Mikrofonu kapat', toggleMute, isMuted ? <MicOff /> : <Mic />, isMuted, !connected)}
+            {control(isCameraOn ? 'Kamerayı kapat' : 'Kamerayı aç', () => void toggleCamera(), isCameraOn ? <Video /> : <VideoOff />, isCameraOn, !connected || isCameraBusy)}
+            {isCameraOn && control('Kamerayı çevir', () => void switchCamera(), <SwitchCamera />, undefined, isCameraBusy)}
+            {control(isDeafened ? 'Sesi aç' : 'Sesi kapat', toggleDeafen, isDeafened ? <VolumeX /> : <Volume2 />, isDeafened, !connected)}
+            {audioOutput}
+            <button type="button" className="call-control call-hangup" onClick={endCall} aria-label="Aramayı bitir"><PhoneOff /><span>Bitir</span></button>
+          </div>
+        </footer>
+      </div>
+    </div>, document.body);
+}
+export default function ActiveCallPanel() {
+  const call = useCall();
+  return <ActiveCallView call={call} audioOutput={<CallAudioOutput />} />;
+}
