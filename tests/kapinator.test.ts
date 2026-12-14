@@ -13,6 +13,7 @@ import {
   PROFILE_LIMIT,
   PROFILE_BASE,
   MAX_GAME_TURNS,
+  encodeProfile, decodeProfile, newEvidence,
   type Person,
   responseFor,
   type Turn,
@@ -29,6 +30,9 @@ test("1000 unique questions, legacy indices, adaptive batches and 100-answer lim
   assert.equal(new Set(questions).size, 1000);
   const legacy = normalizeProfileAnswers(Array(20).fill(4));
   assert.equal(legacy[19], 4);
+  assert.equal(decodeProfile(JSON.stringify(Array(20).fill(4)))[19], -1);
+  assert.equal(decodeProfile(encodeProfile(legacy))[19], 4);
+  assert.ok(questions.includes("Bu kişi Mathematics HL dersi alıyor mu?"));
   assert.equal(legacy[20], -1);
   assert.equal(responseFor({ name: "Test", answers: legacy }, 20), 2);
   const selected = initialProfileOrder(legacy);
@@ -78,6 +82,20 @@ test("identical preferences use name hints without extra private data", () => {
     [],
   );
   assert.ok(step.index !== undefined && step.index >= questions.length);
+});
+test("rejected guesses continue and only missing definite answers are learned", () => {
+  const a = {name:"A",answers:fullProfile(4)};
+  const b = {name:"B",answers:fullProfile(0)};
+  const history: Turn[] = [0,1,2].map(index => ({index,value:4}));
+  // Exploration at the fourth turn is intentional; a fresh unknown is learned only on confirmation.
+  history.push({index:100,value:4});
+  const first = decide([a,b],history);
+  assert.deepEqual(first.guess,["A"]);
+  const continued = decide([a,b],history,[{name:"A",at:history.length}]);
+  assert.ok(continued.index !== undefined);
+  assert.ok(!history.some(t => t.index === continued.index));
+  assert.deepEqual(newEvidence(a,history),[{index:100,value:4}]);
+  assert.deepEqual(newEvidence(a,[{index:100,value:2},{index:101,value:3},{index:1,value:0}]),[]);
 });
 test("registration, ownership, activation, isolation, restart and removal", async () => {
   const dir = await mkdtemp(join(tmpdir(), "kapinator-"));
@@ -169,12 +187,22 @@ test("registration, ownership, activation, isolation, restart and removal", asyn
       (
         await (
           await send("play", 3, {
-            history: [0, 1, 2].map((index) => ({ index, value: 4 })),
+            history: [0, 1, 2, 100].map((index) => ({ index, value: 4 })),
           })
         ).json()
       ).guess,
       ["Ece"],
     );
+    const history = [0,1,2,100].map(index => ({index,value:4}));
+    const confirmation = await send("confirm",3,{history,name:"Ece",confirmed:true});
+    assert.equal(confirmation.status,200);
+    assert.equal((await confirmation.json()).queued,1);
+    const target = await (await send("status",1)).json();
+    assert.deepEqual(target.pending,[{index:100,value:4}]);
+    assert.equal(target.answers[100],-1);
+    assert.equal((await send("review",3,{index:100,accept:true})).status,404);
+    assert.equal((await send("review",1,{index:100,accept:true})).status,200);
+    assert.equal((await (await send("status",1)).json()).answers[100],4);
     const reader = createClient({ url: "file:" + join(dir, "test.db") });
     assert.equal(
       (await reader.execute("SELECT * FROM kapinator_profiles")).rows.length,
