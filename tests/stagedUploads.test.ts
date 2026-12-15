@@ -97,7 +97,7 @@ test('only authenticated Emirgan can reserve files up to 20 GiB, including arbit
     return null;
   };
   const productionAdapter = new Function('authenticateToken', `return (${registration[1]})`)(authenticate);
-  registerStagedUploads(app, path.join(temp, 'uploads'), productionAdapter);
+  registerStagedUploads(app, path.join(temp, 'uploads'), productionAdapter, undefined, { freeBytes: async () => 50 * 1024 ** 3 });
   const server = app.listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as any).port}/api/upload/staged`;

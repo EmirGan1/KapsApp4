@@ -1,3 +1,5 @@
+import { currentUploadFileLimit, EMIRGAN_UPLOAD_FILE_BYTES } from "./uploadLimits";
+
 /**
  * High-performance client-side image compressor using HTML5 Canvas.
  * Automatically downscales images (max 1920x1080), fixes EXIF orientation,
@@ -34,6 +36,9 @@ export async function compressImage(
       compressedSize: safeSize,
     };
   };
+
+  // Preserve the original bytes, resolution, alpha and metadata for Emirgan.
+  if (currentUploadFileLimit() === EMIRGAN_UPLOAD_FILE_BYTES) return createSafeFallback(file);
 
   // If not a standard compressed image type (e.g. video, audio, pdf, heic, heif, svg, gif)
   if (

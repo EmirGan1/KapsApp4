@@ -1,3 +1,4 @@
+import { mediaDownloadUrl } from "../utils/mediaDownload";
 import { uploadFile as uploadMessageFile } from "../utils/uploadFile";
 import { currentUploadFileLimit, uploadLimitMessage } from "../utils/uploadLimits";
 import ViewportVideo from "./ViewportVideo";
@@ -58,6 +59,7 @@ export default function GlobalChat({
 
   const [replyTo, setReplyTo] = useState<any>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [typingUsers, setTypingUsers] = useState<number[]>([]);
   const typingTimersRef = useRef<Map<number, NodeJS.Timeout>>(new Map());
   const lastTypingSentRef = useRef<number>(0);
@@ -349,7 +351,8 @@ export default function GlobalChat({
         return;
       }
       uploadLock.current = true;
-      setIsUploading(true);
+      setUploadProgress(0);
+    setIsUploading(true);
       try {
         let fileToUpload = rawFile;
         if (rawFile.size <= 20 * 1024 * 1024 && rawFile.type && rawFile.type.startsWith("image/")) {
@@ -359,7 +362,7 @@ export default function GlobalChat({
 
         const formData = new FormData();
         formData.append("file", fileToUpload);
-        const data = await uploadMessageFile("/api/upload", formData, getAuthHeaders());
+        const data = await uploadMessageFile("/api/upload", formData, getAuthHeaders(), setUploadProgress);
         if (data.url) {
           socket.emit("send_global_message", {
             type: data.media_type,
@@ -671,7 +674,7 @@ export default function GlobalChat({
                     {/* File Attachment */}
                     {msg.type === "file" && (
                       <a
-                        href={msg.content}
+                        href={mediaDownloadUrl(msg.content, msg.file_name || "dosya")}
                         download={msg.file_name || "dosya"}
                         target="_blank"
                         rel="noreferrer"
@@ -912,7 +915,7 @@ export default function GlobalChat({
               {isUploading ? (
                 <div className="flex items-center gap-2 text-xs text-blue-600 dark:text-blue-400 py-1 font-medium">
                   <Loader2 size={16} className="animate-spin shrink-0" />
-                  <span className="truncate">Yükleniyor...</span>
+                  <span className="truncate" role="progressbar" aria-label="Dosya yükleniyor" aria-valuemin={0} aria-valuemax={100} aria-valuenow={uploadProgress}>Yükleniyor… %{uploadProgress}</span>
                 </div>
               ) : (
                 <MentionInput kind="global"

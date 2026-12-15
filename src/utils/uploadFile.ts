@@ -38,7 +38,7 @@ export async function uploadFile(
     for (let offset = 0; offset < file.size; offset += UPLOAD_CHUNK_BYTES) {
       const end = Math.min(file.size, offset + UPLOAD_CHUNK_BYTES);
       await request(session + "?offset=" + offset, { method: "PUT", headers: chunkHeaders, body: file.slice(offset, end) });
-      onProgress?.(Math.min(99, Math.floor(end * 100 / file.size)));
+      onProgress?.(Math.min(99.99, Math.floor(end * 10000 / file.size) / 100));
     }
     const fields = Object.fromEntries([...form].filter(([, value]) => typeof value === "string"));
     const response = await request(getApiUrl(endpoint), {

@@ -1,3 +1,4 @@
+import { mediaDownloadUrl } from "../utils/mediaDownload";
 import { uploadFile as uploadMessageFile } from "../utils/uploadFile";
 import { currentUploadFileLimit, uploadLimitMessage } from "../utils/uploadLimits";
 import ViewportVideo from "./ViewportVideo";
@@ -74,6 +75,7 @@ export default function Chats({
   const [activeTab, setActiveTab] = useState<"friends" | "groups">("friends");
   const [activeChat, setActiveChat] = useState<Friend | Group | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
   const { startCall, callState, currentCall, setIsMinimized } = useCall();
 
@@ -778,6 +780,7 @@ export default function Chats({
       return;
     }
     uploadLock.current = true;
+    setUploadProgress(0);
     setIsUploading(true);
     try {
       let fileToUpload = rawFile;
@@ -787,7 +790,7 @@ export default function Chats({
       }
       const formData = new FormData();
       formData.append("file", fileToUpload);
-      const data = await uploadMessageFile("/api/upload", formData, getAuthHeaders());
+      const data = await uploadMessageFile("/api/upload", formData, getAuthHeaders(), setUploadProgress);
       if (data.url) {
         const payload = {
           type: data.media_type,
@@ -1318,7 +1321,7 @@ export default function Chats({
                         )}
                         {msg.type === 'file' && (
                           <a 
-                            href={msg.content} 
+                            href={mediaDownloadUrl(msg.content, msg.file_name || "dosya")}
                             download={msg.file_name || "dosya"} 
                             target="_blank" 
                             rel="noreferrer"
@@ -1550,7 +1553,7 @@ export default function Chats({
                   {isUploading ? (
                     <div className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-blue-400 dark:border-blue-500 py-2 px-3.5 rounded-2xl shadow-2xs text-sm text-blue-600 dark:text-blue-400 font-medium flex items-center gap-2">
                       <Loader2 size={16} className="animate-spin shrink-0" />
-                      <span className="truncate">Yükleniyor...</span>
+                      <span className="truncate" role="progressbar" aria-label="Dosya yükleniyor" aria-valuemin={0} aria-valuemax={100} aria-valuenow={uploadProgress}>Yükleniyor… %{uploadProgress}</span>
                     </div>
                   ) : (
                     <form onSubmit={handleSendText}>

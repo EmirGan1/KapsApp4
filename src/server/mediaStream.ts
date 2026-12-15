@@ -19,7 +19,11 @@ export function createMediaStream(uploadsDir: string, restore: (filename: string
       }
       res.type(contentType(filename));
       res.removeHeader('Pragma'); res.removeHeader('Expires');
-      res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+      if (typeof req.query.download === 'string') {
+        const originalName = path.basename(req.query.download.replaceAll('\\', '/')).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 255) || filename;
+        res.attachment(originalName);
+        res.setHeader('Cache-Control', 'private, no-store, no-transform');
+      } else res.setHeader('Cache-Control', 'public, max-age=604800, immutable, no-transform');
       res.sendFile(location, { acceptRanges: true, cacheControl: false, lastModified: true }, error => {
         if (!error || req.destroyed || res.destroyed) return;
         if (res.headersSent) return void res.destroy(error);

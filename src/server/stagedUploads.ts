@@ -15,10 +15,22 @@ type Session = {
 };
 
 const ttl = 20 * 60 * 1000;
+const DISK_HEADROOM = 512 * 1024 * 1024;
+type StorageOptions = { freeBytes?: (directory: string) => Promise<number> };
 
-export function registerStagedUploads(app: Express, uploadsDir: string, authenticate: (req: Request) => Promise<{ id: unknown; username?: unknown } | null>, base = "/api/upload/staged") {
+export function registerStagedUploads(app: Express, uploadsDir: string, authenticate: (req: Request) => Promise<{ id: unknown; username?: unknown } | null>, base = "/api/upload/staged", options: StorageOptions = {}) {
   const stagingDir = path.join(path.dirname(uploadsDir), ".upload-staging");
   const sessions = new Map<string, Session>();
+  let chunkRequests = 0;
+  // Bound raw-body memory even if clients open many simultaneous PUT requests.
+  const chunkSlot: RequestHandler = (_req, res, next) => {
+    if (chunkRequests >= 8) { res.setHeader('Retry-After', '1'); res.status(429).json({ error: 'Yükleme sunucusu meşgul. Biraz sonra tekrar deneyin.' }); return; }
+    chunkRequests++;
+    let released = false;
+    const release = () => { if (!released) { released = true; chunkRequests--; } };
+    res.once('finish', release); res.once('close', release);
+    next();
+  };
   const location = (id: string) => path.join(stagingDir, id);
   const remove = async (id: string) => {
     await fs.rm(location(id), { force: true });
@@ -71,6 +83,12 @@ export function registerStagedUploads(app: Express, uploadsDir: string, authenti
     sessions.set(id, session);
     try {
       await fs.mkdir(stagingDir, { recursive: true, mode: 0o700 });
+      const free = options.freeBytes ? await options.freeBytes(stagingDir) : await fs.statfs(stagingDir).then(stat => stat.bavail * stat.bsize);
+      const reserved = [...sessions.values()].reduce((total, pending) => total + pending.size - pending.received, 0);
+      if (free - reserved < DISK_HEADROOM) {
+        sessions.delete(id);
+        return res.status(507).json({ error: 'Sunucuda bu dosya için yeterli boş alan yok. Mevcut dosyalar korunuyor.' });
+      }
       await fs.writeFile(location(id), "", { flag: "wx", mode: 0o600 });
       session.busy = false;
       return res.status(201).json({ id });
@@ -80,7 +98,7 @@ export function registerStagedUploads(app: Express, uploadsDir: string, authenti
     }
   });
 
-  app.put(base + "/:id", authorize, express.raw({ type: "application/octet-stream", limit: UPLOAD_CHUNK_BYTES, inflate: false }), async (req, res) => {
+  app.put(base + "/:id", authorize, chunkSlot, express.raw({ type: "application/octet-stream", limit: UPLOAD_CHUNK_BYTES, inflate: false }), async (req, res) => {
     const id = String(req.params.id);
     const session = find(id, res.locals.stagedUploadOwner);
     if (!session) return res.status(404).json({ error: "Yükleme oturumu bulunamadı." });
@@ -96,9 +114,11 @@ export function registerStagedUploads(app: Express, uploadsDir: string, authenti
       session.received += req.body.length;
       session.expires = Date.now() + ttl;
       return res.status(204).end();
-    } catch {
+    } catch (error) {
       session.expires = 0;
-      return res.status(500).json({ error: "Dosya parçası kaydedilemedi." });
+      await remove(id).catch(() => {});
+      const status = (error as NodeJS.ErrnoException).code === 'ENOSPC' ? 507 : 500;
+      return res.status(status).json({ error: status === 507 ? 'Sunucuda yeterli boş alan kalmadı. Yükleme temizlendi.' : 'Dosya parçası kaydedilemedi.' });
     } finally {
       session.busy = false;
     }
