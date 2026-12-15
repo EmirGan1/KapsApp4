@@ -86,11 +86,18 @@ test("a 1 MiB gateway still permits a 1.69 MB MP4 and a 46.65 MB course ZIP, pre
 test('only authenticated Emirgan can reserve files up to 20 GiB, including arbitrary binary types', async () => {
   const temp = await mkdtemp(path.join(tmpdir(), 'kaps-large-upload-'));
   const app = express(); app.use(express.json());
-  registerStagedUploads(app, path.join(temp, 'uploads'), async req => {
+  // Exercise the actual production identity adapter, not a hand-written test copy.
+  // Omitting username here caused production to fall back to the 300 MB limit.
+  const serverSource = await readFile(new URL('../server.ts', import.meta.url), 'utf8');
+  const registration = serverSource.match(/const receiveSingleUpload = registerStagedUploads\(app, uploadsDir, (async req => \{[\s\S]*?\n  \})\);/);
+  assert.ok(registration, 'production staged-upload registration must be present');
+  const authenticate = async (req: express.Request) => {
     if (req.headers.authorization === 'Bearer emirgan') return { id: 1, username: 'Emirgan' };
     if (req.headers.authorization === 'Bearer user') return { id: 2, username: 'normal-user' };
     return null;
-  });
+  };
+  const productionAdapter = new Function('authenticateToken', `return (${registration[1]})`)(authenticate);
+  registerStagedUploads(app, path.join(temp, 'uploads'), productionAdapter);
   const server = app.listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as any).port}/api/upload/staged`;

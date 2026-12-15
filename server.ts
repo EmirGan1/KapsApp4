@@ -1790,7 +1790,7 @@ async function startServer() {
 
   const receiveSingleUpload = registerStagedUploads(app, uploadsDir, async req => {
     const user = await authenticateToken(req);
-    return user ? { id: user.id } : null;
+    return user ? { id: user.id, username: user.username } : null;
   });
   app.post("/api/upload", async (req, res) => {
     const user = await authenticateToken(req);
