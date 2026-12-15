@@ -2,7 +2,7 @@ import express, { type Express, type Request, type RequestHandler, type Response
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { UPLOAD_CHUNK_BYTES, UPLOAD_FILE_BYTES } from "../utils/uploadLimits";
+import { UPLOAD_CHUNK_BYTES, UPLOAD_FILE_BYTES, getUploadFileLimit, uploadLimitMessage } from "../utils/uploadLimits";
 
 type Session = {
   owner: string;
@@ -16,7 +16,7 @@ type Session = {
 
 const ttl = 20 * 60 * 1000;
 
-export function registerStagedUploads(app: Express, uploadsDir: string, authenticate: (req: Request) => Promise<{ id: unknown } | null>, base = "/api/upload/staged") {
+export function registerStagedUploads(app: Express, uploadsDir: string, authenticate: (req: Request) => Promise<{ id: unknown; username?: unknown } | null>, base = "/api/upload/staged") {
   const stagingDir = path.join(path.dirname(uploadsDir), ".upload-staging");
   const sessions = new Map<string, Session>();
   const location = (id: string) => path.join(stagingDir, id);
@@ -46,6 +46,7 @@ export function registerStagedUploads(app: Express, uploadsDir: string, authenti
     const user = await authenticate(req);
     if (!user) return void res.status(401).json({ error: "Oturum gerekli." });
     res.locals.stagedUploadOwner = String(user.id);
+    res.locals.stagedUploadMaxBytes = base === "/api/upload/staged" ? getUploadFileLimit(user.username) : UPLOAD_FILE_BYTES;
     next();
   };
   const find = (id: unknown, owner: string) => {
@@ -60,7 +61,7 @@ export function registerStagedUploads(app: Express, uploadsDir: string, authenti
         typeof mimetype !== "string" || mimetype.length > 127 || !/^[\w.+-]+\/[\w.+-]+$/.test(mimetype)) {
       return res.status(400).json({ error: "Geçersiz dosya bilgisi." });
     }
-    if (size > UPLOAD_FILE_BYTES) return res.status(413).json({ error: "Bir dosya en fazla 300 MB olabilir." });
+    if (size > res.locals.stagedUploadMaxBytes) return res.status(413).json({ error: uploadLimitMessage(res.locals.stagedUploadMaxBytes) });
     const owner = res.locals.stagedUploadOwner;
     if (sessions.size >= 8 || [...sessions.values()].some(session => session.owner === owner)) {
       return res.status(429).json({ error: "Devam eden yükleme tamamlandıktan sonra tekrar dene." });

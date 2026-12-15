@@ -1,3 +1,5 @@
+import { uploadFile as uploadMessageFile } from "../utils/uploadFile";
+import { currentUploadFileLimit, uploadLimitMessage } from "../utils/uploadLimits";
 import ViewportVideo from "./ViewportVideo";
 import { useDeletionArray, deleteContent, recordDeletion, liveRows, wasDeleted } from "../utils/contentDeletion";
 import UserProfileLink, { MentionText } from "./UserProfileLink";
@@ -768,10 +770,10 @@ export default function Chats({
     const fileSizeInMB = (rawFile.size || 0) / (1024 * 1024);
     console.log(`[Upload Debug] Dosya adı: ${rawFile.name}, Tip: ${rawFile.type}, Ham Boyut (Bytes): ${rawFile.size || 0}, MB Karşılığı: ${fileSizeInMB.toFixed(2)} MB`);
     
-    // 2. Kontrolü SADECE MB üzerinden ve 300 sınırıyla yap:
-    if (fileSizeInMB > 300) {
+    // Hesaba özel dosya sınırı; sunucu kimliği ayrıca doğrular.
+    if (rawFile.size > currentUploadFileLimit()) {
       console.error('[HATA NEREDE - Chats.tsx:handleFileUpload] Dosya engellendi! Dosya:', rawFile.name, 'MB:', fileSizeInMB.toFixed(2));
-      alert(`Dosya boyutu çok büyük (Maksimum 300MB). Seçilen Dosya: ${rawFile.name}\nTip: ${rawFile.type || 'Bilinmiyor'}\nBoyut: ${fileSizeInMB.toFixed(2)} MB`);
+      alert(`Dosya boyutu çok büyük (${uploadLimitMessage(currentUploadFileLimit())}). Seçilen Dosya: ${rawFile.name}\nTip: ${rawFile.type || 'Bilinmiyor'}\nBoyut: ${fileSizeInMB.toFixed(2)} MB`);
 
       return;
     }
@@ -779,24 +781,14 @@ export default function Chats({
     setIsUploading(true);
     try {
       let fileToUpload = rawFile;
-      if (rawFile.type && rawFile.type.startsWith("image/")) {
+      if (rawFile.size <= 20 * 1024 * 1024 && rawFile.type && rawFile.type.startsWith("image/")) {
         const compressed = await compressImage(rawFile, { maxWidth: 1920, maxHeight: 1080, quality: 0.85 });
         fileToUpload = compressed.file || rawFile;
       }
       const formData = new FormData();
       formData.append("file", fileToUpload);
-      const res = await fetch(getApiUrl("/api/upload"), { method: "POST", body: formData, credentials: "include", headers: getAuthHeaders() });
-      if (!res.ok) {
-        if (res.status === 413) {
-          alert(await getUploadError(res));
-        } else {
-          const errData = await res.json().catch(() => ({}));
-          alert(`Seçilen Dosya: ${rawFile.name}\nTip: ${rawFile.type || 'Bilinmiyor'}\nBoyut: ${fileSizeInMB.toFixed(2)} MB\nHata: ${errData.error || `Dosya yüklenemedi (${res.status})`}`);
-        }
-        return;
-      }
-      const data = await res.json();
-      if (res.ok && data.url) {
+      const data = await uploadMessageFile("/api/upload", formData, getAuthHeaders());
+      if (data.url) {
         const payload = {
           type: data.media_type,
           content: data.url,

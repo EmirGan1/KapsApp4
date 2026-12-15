@@ -1,6 +1,6 @@
 import { getApiUrl } from "./api";
 import { getUploadError } from "./uploadErrors";
-import { UPLOAD_CHUNK_BYTES, UPLOAD_FILE_BYTES } from "./uploadLimits";
+import { UPLOAD_CHUNK_BYTES, currentUploadFileLimit, uploadLimitMessage } from "./uploadLimits";
 
 export async function uploadFile(
   endpoint: string,
@@ -16,7 +16,8 @@ export async function uploadFile(
     onProgress?.(100);
     return response.json();
   }
-  if (file.size > UPLOAD_FILE_BYTES) throw new Error("Bir dosya en fazla 300 MB olabilir.");
+  const maxBytes = currentUploadFileLimit();
+  if (file.size > maxBytes) throw new Error(uploadLimitMessage(maxBytes));
   const jsonHeaders = new Headers(auth);
   jsonHeaders.set("Content-Type", "application/json");
   const chunkHeaders = new Headers(auth);
