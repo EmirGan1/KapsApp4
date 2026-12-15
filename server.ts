@@ -1225,7 +1225,7 @@ async function startServer() {
   });
   registerTravel(app, client, async req => {
     const user = await authenticateToken(req);
-    return user ? { id: user.id } : null;
+    return user ? { id: user.id, username: user.username } : null;
   }, checkDeviceBan);
   registerUniversity(app, client, async req => { const user = await authenticateToken(req); return user ? { id: user.id } : null; }, checkDeviceBan);
   registerGerman(app, client, async req => { const user = await authenticateToken(req); return user ? { id: user.id } : null; }, checkDeviceBan, { autoSeedCurriculum: process.env.KAPS_GERMAN_AUTO_SEED !== "0" });

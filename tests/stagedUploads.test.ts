@@ -82,3 +82,30 @@ test("a 1 MiB gateway still permits a 1.69 MB MP4 and a 46.65 MB course ZIP, pre
     await rm(temp,{recursive:true,force:true});
   }
 });
+
+test('only authenticated Emirgan can reserve files up to 20 GiB, including arbitrary binary types', async () => {
+  const temp = await mkdtemp(path.join(tmpdir(), 'kaps-large-upload-'));
+  const app = express(); app.use(express.json());
+  registerStagedUploads(app, path.join(temp, 'uploads'), async req => {
+    if (req.headers.authorization === 'Bearer emirgan') return { id: 1, username: 'Emirgan' };
+    if (req.headers.authorization === 'Bearer user') return { id: 2, username: 'normal-user' };
+    return null;
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${(server.address() as any).port}/api/upload/staged`;
+  const start = (token: string, size: number) => fetch(base, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ filename: 'backup.anything', mimetype: 'application/octet-stream', size, username: 'emirgan' }) });
+  try {
+    assert.equal((await start('user', 301 * 1024 * 1024)).status, 413, 'client-provided username cannot raise the quota');
+    assert.equal((await start('missing', 20 * 1024 ** 3)).status, 401);
+    assert.equal((await start('emirgan', 20 * 1024 ** 3 + 1)).status, 413);
+    const accepted = await start('emirgan', 20 * 1024 ** 3);
+    assert.equal(accepted.status, 201);
+    const { id } = await accepted.json();
+    assert.equal((await fetch(`${base}/${id}`, { method: 'DELETE', headers: { authorization: 'Bearer emirgan' } })).status, 204);
+    const normal = await start('user', 300 * 1024 * 1024);
+    assert.equal(normal.status, 201);
+    const normalId = (await normal.json()).id;
+    await fetch(`${base}/${normalId}`, { method: 'DELETE', headers: { authorization: 'Bearer user' } });
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await rm(temp, { recursive: true, force: true }); }
+});

@@ -1,3 +1,4 @@
+import { currentUploadFileLimit, uploadLimitMessage } from "../utils/uploadLimits";
 import { useDeletionArray, deleteContent, recordDeletion, liveRows, wasDeleted } from "../utils/contentDeletion";
 import UserProfileLink from "./UserProfileLink";
 import { MentionTextarea } from "./Mentions";
@@ -356,9 +357,9 @@ export default function Feed({
       console.log(`[Upload Debug] Dosya adı: ${file.name}, Tip: ${file.type}, Ham Boyut (Bytes): ${file.size || 0}, MB Karşılığı: ${fileSizeInMB.toFixed(2)} MB`);
       
       // 2. Kontrolü SADECE MB üzerinden ve 300 sınırıyla yap:
-      if (fileSizeInMB > 300) {
+      if (fileSizeInMB * 1024 * 1024 > currentUploadFileLimit()) {
         console.error('[HATA NEREDE] Dosya engellendi! Dosya:', file.name, 'MB:', fileSizeInMB.toFixed(2));
-        alert(`Dosya boyutu çok büyük (Maksimum 300MB). Seçilen Dosya: ${file.name}\nTip: ${file.type || 'Bilinmiyor'}\nBoyut: ${fileSizeInMB.toFixed(2)} MB`);
+        alert(`Dosya boyutu çok büyük (${uploadLimitMessage(currentUploadFileLimit())}). Seçilen Dosya: ${file.name}\nTip: ${file.type || 'Bilinmiyor'}\nBoyut: ${fileSizeInMB.toFixed(2)} MB`);
         continue;
       }
 
@@ -380,7 +381,7 @@ export default function Feed({
           type: "video",
           name: file.name
         });
-      } else if (isImage) {
+      } else if (isImage && file.size <= 20 * 1024 * 1024) {
         try {
           const compressed = await compressImage(file, { maxWidth: 1920, maxHeight: 1080, quality: 0.85 });
           newItems.push({
@@ -563,15 +564,15 @@ export default function Feed({
     if (!rawFile || !socket) return;
     const fileSizeInMB = (rawFile.size || 0) / (1024 * 1024);
     console.log(`[Upload Debug] Hikaye dosya adı: ${rawFile.name}, Tip: ${rawFile.type}, Ham Boyut (Bytes): ${rawFile.size || 0}, MB Karşılığı: ${fileSizeInMB.toFixed(2)} MB`);
-    if (fileSizeInMB > 300) {
+    if (fileSizeInMB * 1024 * 1024 > currentUploadFileLimit()) {
       console.error('[HATA NEREDE - Feed.tsx:handleStoryUpload] Hikaye dosyası engellendi! Dosya:', rawFile.name, 'MB:', fileSizeInMB.toFixed(2));
-      alert(`Dosya boyutu çok büyük (Maksimum 300MB). Seçilen Dosya: ${rawFile.name}\nTip: ${rawFile.type || 'Bilinmiyor'}\nBoyut: ${fileSizeInMB.toFixed(2)} MB`);
+      alert(`Dosya boyutu çok büyük (${uploadLimitMessage(currentUploadFileLimit())}). Seçilen Dosya: ${rawFile.name}\nTip: ${rawFile.type || 'Bilinmiyor'}\nBoyut: ${fileSizeInMB.toFixed(2)} MB`);
       e.target.value = "";
       return;
     }
     try {
       let fileToUpload = rawFile;
-      if (rawFile.type && rawFile.type.startsWith("image/")) {
+      if (rawFile.size <= 20 * 1024 * 1024 && rawFile.type && rawFile.type.startsWith("image/")) {
         const compressed = await compressImage(rawFile, { maxWidth: 1920, maxHeight: 1080, quality: 0.85 });
         fileToUpload = compressed.file || rawFile;
       }
