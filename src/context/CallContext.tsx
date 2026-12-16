@@ -1,3 +1,4 @@
+import { useCallMediaSession } from '../hooks/useCallMediaSession';
 import { applyAudioOutput } from '../utils/audioOutput';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { Socket } from 'socket.io-client';
@@ -7,7 +8,7 @@ import {
   parseIncomingCallFromPushAlert,
   ParsedIncomingCallPayload,
 } from '../utils/incomingCallPayload';
-import { ICE_SERVERS, AUDIO_CONSTRAINTS } from '../utils/webrtcConfig';
+import { ICE_SERVERS, AUDIO_CONSTRAINTS, applySenderBitrateLimit } from '../utils/webrtcConfig';
 
 export type CallState = 'idle' | 'incoming_ringing' | 'outgoing_calling' | 'connecting' | 'connected' | 'ended';
 
@@ -29,6 +30,7 @@ interface CallContextType {
   currentCall: CurrentCall | null;
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
+  remoteCameraEnabled: boolean | null;
   isMuted: boolean;
   isDeafened: boolean;
   isSpeakingLocal: boolean;
@@ -44,6 +46,9 @@ interface CallContextType {
   toggleDeafen: () => void;
   isCameraOn: boolean;
   toggleCamera: () => Promise<void>;
+  switchCamera: () => Promise<void>;
+  cameraFacingMode: 'user' | 'environment';
+  isCameraBusy: boolean;
   audioOutputMode: 'speaker' | 'earpiece' | 'system' | 'device';
   audioOutputs: MediaDeviceInfo[];
   audioOutputId: string;
@@ -68,10 +73,15 @@ export const CallProvider: React.FC<{
   
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [remoteCameraEnabled, setRemoteCameraEnabled] = useState<boolean | null>(null);
   
   const [isMuted, setIsMuted] = useState(false);
   const [isDeafened, setIsDeafened] = useState(false);
   const [isCameraOn, setIsCameraOn] = useState(false);
+  const [cameraFacingMode, setCameraFacingMode] = useState<'user' | 'environment'>('user');
+  const [isCameraBusy, setIsCameraBusy] = useState(false);
+  const cameraBusyRef = useRef(false);
+  const connectedAtRef = useRef<number | null>(null);
   const [audioOutputMode, setAudioOutputMode] = useState<'speaker' | 'earpiece' | 'system' | 'device'>('system');
   const [audioOutputs, setAudioOutputs] = useState<MediaDeviceInfo[]>([]);
   const [audioOutputId, setAudioOutputId] = useState('');
@@ -159,12 +169,12 @@ export const CallProvider: React.FC<{
   };
 
   const attachRemoteTrack = (event: RTCTrackEvent) => {
-    const stream = event.streams[0] || new MediaStream([event.track]);
-    if (event.track.kind === 'video') {
-      setRemoteStream(stream);
-      return;
-    }
+    const stream = remoteStreamRef.current || new MediaStream();
+    stream.getTracks().filter(track => track.kind === event.track.kind && track.id !== event.track.id).forEach(track => stream.removeTrack(track));
+    if (!stream.getTracks().some(track => track.id === event.track.id)) stream.addTrack(event.track);
     remoteStreamRef.current = stream;
+    setRemoteStream(new MediaStream(stream.getTracks()));
+    if (event.track.kind === 'video') return;
     setupSpeakingDetection(stream, false);
     const audio = ensureRemoteAudio();
     audio.srcObject = new MediaStream([event.track]);
@@ -191,10 +201,18 @@ export const CallProvider: React.FC<{
     const resumeAudio = () => {
       const audio = remoteAudioRef.current;
       if (audio?.paused && audio.srcObject) void audio.play().catch(() => {});
+      for (const context of [localAudioContextRef.current, remoteAudioContextRef.current]) {
+        if (context?.state === 'suspended') void context.resume().catch(() => {});
+      }
     };
+    const onVisibility = () => { if (document.visibilityState === 'visible') resumeAudio(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', resumeAudio);
     window.addEventListener('pointerdown', resumeAudio, { passive: true });
     window.addEventListener('touchstart', resumeAudio, { passive: true });
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', resumeAudio);
       window.removeEventListener('pointerdown', resumeAudio);
       window.removeEventListener('touchstart', resumeAudio);
     };
@@ -204,17 +222,38 @@ export const CallProvider: React.FC<{
   useEffect(() => {
     let timer: any = null;
     if (callState === 'connected') {
-      setCallDuration(0);
-      timer = setInterval(() => {
-        setCallDuration((prev) => prev + 1);
-      }, 1000);
-    } else {
+      connectedAtRef.current ??= Date.now();
+      const updateDuration = () => setCallDuration(Math.floor((Date.now() - connectedAtRef.current!) / 1000));
+      updateDuration();
+      timer = setInterval(updateDuration, 1000);
+    } else if (callState === 'idle') {
+      connectedAtRef.current = null;
       setCallDuration(0);
     }
     return () => {
       if (timer) clearInterval(timer);
     };
   }, [callState]);
+
+  useEffect(() => {
+    if (callState !== 'connected' || !socket || !currentCall) return;
+    let previousBytes = 0;
+    let sampling = false;
+    let disposed = false;
+    const timer = setInterval(async () => {
+      const pc = peerConnectionRef.current;
+      if (!pc || sampling || !socket.connected) return;
+      sampling = true;
+      try {
+        const stats = await pc.getStats();
+        let bytes = 0;
+        stats.forEach(report => { if (report.type === 'inbound-rtp') bytes += report.bytesReceived || 0; });
+        if (!disposed && bytes > previousBytes) socket.emit('direct_call_media_alive', { callId: currentCall.callId });
+        previousBytes = bytes;
+      } catch {} finally { sampling = false; }
+    }, 15_000);
+    return () => { disposed = true; clearInterval(timer); };
+  }, [callState, socket, currentCall]);
 
   const formattedDuration = (() => {
     const hrs = Math.floor(callDuration / 3600);
@@ -259,6 +298,7 @@ export const CallProvider: React.FC<{
     localStreamRef.current = null;
 
     setRemoteStream(null);
+    setRemoteCameraEnabled(null);
     remoteStreamRef.current = null;
 
     if (remoteAudioRef.current) {
@@ -270,6 +310,9 @@ export const CallProvider: React.FC<{
     pendingIceRef.current = [];
     videoSenderRef.current = null;
     setIsCameraOn(false);
+    setIsMuted(false);
+    setIsDeafened(false);
+    setCameraFacingMode('user');
 
     if (peerConnectionRef.current) {
       peerConnectionRef.current.onicecandidate = null;
@@ -473,13 +516,20 @@ export const CallProvider: React.FC<{
     };
     socket.on('direct_call_incoming', incoming);
     const checkPending = () => {
-      if (socket.connected) socket.emit('direct_call_pending');
+      if (socket.connected) {
+        socket.emit('direct_call_pending');
+        if (currentCall && peerConnectionRef.current) socket.emit('direct_call_camera_state', { callId: currentCall.callId, enabled: Boolean(videoSenderRef.current?.track?.readyState === 'live') });
+        if (currentCall && peerConnectionRef.current) socket.emit('direct_call_resume', {
+          callId: currentCall.callId,
+          restart: ['failed', 'disconnected'].includes(peerConnectionRef.current.iceConnectionState),
+        });
+      }
     };
     socket.on('connect', checkPending);
     if (callState === 'idle' && socket.connected) checkPending();
 
     const onVisibility = () => {
-      if (document.visibilityState === 'visible' && callState === 'idle') {
+      if (document.visibilityState === 'visible') {
         checkPending();
       }
     };
@@ -492,6 +542,7 @@ export const CallProvider: React.FC<{
       peerAvatar?: string | null;
       peerColor?: string;
     }) => {
+      if (!currentCall || currentCall.callId !== data.callId || peerConnectionRef.current) return;
       // Receiver accepted the call
       callSoundEngine.stopAll();
       callSoundEngine.playConnectTone();
@@ -529,9 +580,11 @@ export const CallProvider: React.FC<{
           pc.ontrack = attachRemoteTrack;
 
           pc.oniceconnectionstatechange = () => {
-            if (pc.iceConnectionState === 'connected') {
+            if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
               setCallState('connected');
-            } else if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+            } else if (pc.iceConnectionState === 'failed') {
+              socket.emit('direct_call_resume', { callId: data.callId, restart: true });
+            } else if (pc.iceConnectionState === 'closed') {
               cleanupCall();
             }
           };
@@ -553,7 +606,17 @@ export const CallProvider: React.FC<{
 
     socket.on('direct_call_signal_offer', async (data: { callId: string; offer: any }) => {
       // Receiver gets the WebRTC SDP offer from the caller
-      if (!currentCall || currentCall.isCaller) return;
+      if (!currentCall || currentCall.callId !== data.callId || currentCall.isCaller) return;
+      const existing = peerConnectionRef.current;
+      if (existing) {
+        try {
+          await existing.setRemoteDescription(data.offer);
+          await flushIce(existing);
+          await existing.setLocalDescription(await existing.createAnswer());
+          socket.emit('direct_call_signal_answer', { callId: data.callId, answer: existing.localDescription });
+        } catch (error) { console.warn('Arama yeniden bağlanamadı:', error); }
+        return;
+      }
 
       setCallState('connecting');
 
@@ -576,7 +639,7 @@ export const CallProvider: React.FC<{
         peerConnectionRef.current = pc;
 
         stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-        videoSenderRef.current = pc.addTransceiver('video', { direction: 'sendrecv' }).sender;
+
 
         pc.onicecandidate = (event) => {
           if (event.candidate) {
@@ -587,14 +650,18 @@ export const CallProvider: React.FC<{
         pc.ontrack = attachRemoteTrack;
 
         pc.oniceconnectionstatechange = () => {
-          if (pc.iceConnectionState === 'connected') {
+          if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
             setCallState('connected');
-          } else if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+          } else if (pc.iceConnectionState === 'failed') {
+            socket.emit('direct_call_resume', { callId: data.callId, restart: true });
+          } else if (pc.iceConnectionState === 'closed') {
             cleanupCall();
           }
         };
 
         await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
+        const camera = pc.getTransceivers().find(t => t.mid !== null && t.receiver.track.kind === 'video');
+        if (camera) { camera.direction = 'sendrecv'; videoSenderRef.current = camera.sender; }
         await flushIce(pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
@@ -608,9 +675,23 @@ export const CallProvider: React.FC<{
       }
     });
 
+    const restartConnection = async (data: { callId: string }) => {
+      const pc = peerConnectionRef.current;
+      if (!currentCall?.isCaller || currentCall.callId !== data.callId || !pc || pc.signalingState !== 'stable') return;
+      try {
+        await pc.setLocalDescription(await pc.createOffer({ iceRestart: true }));
+        socket.emit('direct_call_signal_offer', { callId: data.callId, offer: pc.localDescription });
+      } catch (error) { console.warn('Arama ICE yenilenemedi:', error); }
+    };
+    socket.on('direct_call_restart', restartConnection);
+    const cameraState = (data: { callId: string; enabled: boolean }) => {
+      if (data.callId === currentCall?.callId) setRemoteCameraEnabled(Boolean(data.enabled));
+    };
+    socket.on('direct_call_camera_state', cameraState);
+
     socket.on('direct_call_signal_answer', async (data: { callId: string; answer: any }) => {
       // Caller gets description answer
-      if (peerConnectionRef.current) {
+      if (currentCall?.callId === data.callId && peerConnectionRef.current?.signalingState === 'have-local-offer') {
         await peerConnectionRef.current.setRemoteDescription(new RTCSessionDescription(data.answer)).catch((e) => {
           console.error("Failed to set remote answer:", e);
         });
@@ -619,7 +700,7 @@ export const CallProvider: React.FC<{
     });
 
     socket.on('direct_call_signal_ice', async (data: { callId: string; candidate: any }) => {
-      if (!data.candidate) return;
+      if (!data.candidate || currentCall?.callId !== data.callId) return;
       const pc = peerConnectionRef.current;
       if (!pc?.remoteDescription) pendingIceRef.current.push(data.candidate);
       else await pc.addIceCandidate(data.candidate).catch(error => console.warn('Arama ICE hatası:', error));
@@ -635,7 +716,8 @@ export const CallProvider: React.FC<{
       cleanupCall();
     });
 
-    socket.on('direct_call_ended', () => {
+    socket.on('direct_call_ended', (data: { callId: string }) => {
+      if (data.callId !== currentCall?.callId) return;
       callSoundEngine.playDisconnectTone();
       cleanupCall();
     });
@@ -643,6 +725,8 @@ export const CallProvider: React.FC<{
     return () => {
       socket.off('direct_call_incoming', incoming);
       socket.off('connect', checkPending);
+      socket.off('direct_call_restart', restartConnection);
+      socket.off('direct_call_camera_state', cameraState);
       socket.off('direct_call_accepted');
       socket.off('direct_call_signal_offer');
       socket.off('direct_call_signal_answer');
@@ -653,6 +737,10 @@ export const CallProvider: React.FC<{
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [socket, callState, currentCall]);
+
+  useEffect(() => {
+    if (callState === 'connected' && currentCall && socket?.connected) socket.emit('direct_call_camera_state', { callId: currentCall.callId, enabled: isCameraOn });
+  }, [socket, callState, currentCall, isCameraOn]);
 
   // Actions
   const startCall = async (targetUserId: number) => {
@@ -698,6 +786,7 @@ export const CallProvider: React.FC<{
       return;
     }
 
+    setCallState('connecting');
     socket.emit('direct_call_accept', { callId: currentCall.callId }, (res: any) => {
       if (res.error) {
         onShowToast?.(res.error, "error");
@@ -746,33 +835,47 @@ export const CallProvider: React.FC<{
     setIsDeafened((prev) => !prev);
   };
 
-  const toggleCamera = async () => {
+  const updateCamera = async (mode: 'user' | 'environment', turnOff = false) => {
     const sender = videoSenderRef.current;
-    if (!sender || callState !== 'connected') return;
-    if (sender.track) {
-      const oldTrack = sender.track;
-      await sender.replaceTrack(null);
-      oldTrack.stop();
-      localStreamRef.current?.removeTrack(oldTrack);
-      setLocalStream(current => current ? new MediaStream(current.getAudioTracks()) : null);
-      setIsCameraOn(false);
-      return;
-    }
+    const pc = peerConnectionRef.current;
+    if (!sender || !pc || callState !== 'connected' || cameraBusyRef.current) return;
+    cameraBusyRef.current = true;
+    setIsCameraBusy(true);
+    const previous = sender.track;
     try {
-      const camera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
-      const track = camera.getVideoTracks()[0];
-      if (!track) throw new Error('Kamera bulunamadı');
-      try { await sender.replaceTrack(track); }
-      catch (error) { track.stop(); throw error; }
-      track.onended = () => { setIsCameraOn(false); };
-      setLocalStream(current => new MediaStream([...(current?.getAudioTracks() || []), track]));
-      localStreamRef.current?.addTrack(track);
-      setIsCameraOn(true);
+      if (turnOff) {
+        await sender.replaceTrack(null);
+        previous?.stop();
+        if (previous) localStreamRef.current?.removeTrack(previous);
+        setIsCameraOn(false);
+      } else {
+        // Mobile cameras often cannot open front and back capture simultaneously.
+        if (previous) { await sender.replaceTrack(null); previous.stop(); localStreamRef.current?.removeTrack(previous); }
+        const camera = await navigator.mediaDevices.getUserMedia({ video: {
+          facingMode: { ideal: mode }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 },
+        } });
+        const track = camera.getVideoTracks()[0];
+        if (!track) throw new Error('Kamera bulunamadı');
+        if (peerConnectionRef.current !== pc || pc.signalingState === 'closed') { camera.getTracks().forEach(t => t.stop()); return; }
+        try { await sender.replaceTrack(track); } catch (error) { track.stop(); throw error; }
+        await applySenderBitrateLimit(sender, 2, '1080p');
+        localStreamRef.current?.addTrack(track);
+        const actualMode = track.getSettings().facingMode;
+        setCameraFacingMode(actualMode === 'user' || actualMode === 'environment' ? actualMode : mode);
+        setIsCameraOn(true);
+        track.onended = () => { if (sender.track === track) setIsCameraOn(false); };
+      }
     } catch (error) {
-      console.warn('Arama kamerası açılamadı:', error);
-      onShowToast?.('Kamera açılamadı. Kamera iznini kontrol edin.', 'error');
+      setIsCameraOn(false);
+      onShowToast?.('Kamera açılamadı. Kamera iznini kontrol edip tekrar deneyin.', 'error');
+    } finally {
+      if (peerConnectionRef.current === pc) setLocalStream(localStreamRef.current ? new MediaStream(localStreamRef.current.getTracks()) : null);
+      cameraBusyRef.current = false;
+      setIsCameraBusy(false);
     }
   };
+  const toggleCamera = () => updateCamera(cameraFacingMode, isCameraOn);
+  const switchCamera = () => updateCamera(cameraFacingMode === 'user' ? 'environment' : 'user');
 
   const toggleAudioOutput = async () => {
     const devices = navigator.mediaDevices as MediaDevices & { selectAudioOutput?: () => Promise<MediaDeviceInfo> };
@@ -793,13 +896,15 @@ export const CallProvider: React.FC<{
     }
   };
 
+  useCallMediaSession({ active: callState === 'connected', title: currentCall?.peer.peerUsername || 'KapsApp araması', muted: isMuted, camera: isCameraOn, toggleMute, toggleCamera: () => void toggleCamera(), hangup: endCall });
+
   return (
     <CallContext.Provider
       value={{
         callState,
         currentCall,
         localStream,
-        remoteStream,
+        remoteStream, remoteCameraEnabled,
         isMuted,
         isDeafened,
         isSpeakingLocal,
@@ -814,7 +919,7 @@ export const CallProvider: React.FC<{
         toggleMute,
         toggleDeafen,
         isCameraOn,
-        toggleCamera,
+        toggleCamera, switchCamera, cameraFacingMode, isCameraBusy,
         audioOutputMode,
         audioOutputs, audioOutputId, audioOutputLabel, selectAudioOutput,
         toggleAudioOutput,

@@ -1,3 +1,4 @@
+import { useCallMediaSession } from '../hooks/useCallMediaSession';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Socket } from 'socket.io-client';
 import { 
@@ -156,7 +157,7 @@ export default function VoiceChat({
     isScreenShareSupported,
     isDeafened,
     isSpeakingLocal,
-    mediaPermissionError,
+    mediaPermissionError, isScreenSharePaused, screenShareNotice,
     resolution,
     noiseSuppressionLevel,
     audioOutputMode,
@@ -233,6 +234,9 @@ export default function VoiceChat({
             }
           : null
       );
+
+      const previous = currentRoomRef.current.participants.find(p => p.id === participant.id);
+      if (previous?.socketId && previous.socketId !== participant.socketId) removePeerConnection(previous.socketId);
 
       // Offer to the new participant
       if (participant.socketId && participant.id !== currentUserId) {
@@ -315,6 +319,22 @@ export default function VoiceChat({
       }
     };
 
+    const restoreRoom = () => {
+      const room = currentRoomRef.current;
+      if (!room) return;
+      socket.emit('join_voice_room', { roomId: room.id }, (res: any) => {
+        if (currentRoomRef.current?.id !== room.id) return;
+        if (res?.success && res.room) {
+          // Existing members offer to our new socket ID; microphone/camera stay live.
+          setCurrentRoom(res.room);
+        } else {
+          cleanupWebRTC();
+          setCurrentRoom(null);
+        }
+      });
+    };
+    socket.on('connect', restoreRoom);
+
     socket.on('voice_rooms_list', handleRoomsList);
     socket.on('voice_room_updated', handleRoomUpdated);
     socket.on('voice_user_joined', handleUserJoined);
@@ -327,6 +347,7 @@ export default function VoiceChat({
 
     return () => {
       window.clearTimeout(safetyTimer);
+      socket.off('connect', restoreRoom);
       socket.off('voice_rooms_list', handleRoomsList);
       socket.off('voice_room_updated', handleRoomUpdated);
       socket.off('voice_user_joined', handleUserJoined);
@@ -410,6 +431,8 @@ export default function VoiceChat({
     setCurrentRoom(null);
   };
 
+  useCallMediaSession({ active: Boolean(currentRoom), title: currentRoom?.name || 'KapsApp ses odası', muted: isMuted, camera: !isVideoOff, toggleMute, toggleCamera: () => void toggleVideo(), hangup: handleLeaveRoom });
+
   // Host Action: Kick
   const handleKickUser = (targetUserId: number) => {
     if (!socket || !currentRoom) return;
@@ -492,6 +515,8 @@ export default function VoiceChat({
           isScreenShareSupported={isScreenShareSupported}
           isDeafened={isDeafened}
           isSpeakingLocal={isSpeakingLocal}
+          isScreenSharePaused={isScreenSharePaused}
+          screenShareNotice={screenShareNotice}
           mediaPermissionError={mediaPermissionError}
           socket={socket}
           roomId={currentRoom.id}

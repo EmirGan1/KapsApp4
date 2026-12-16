@@ -1,3 +1,4 @@
+import { CallReconnectGrace } from './src/server/callReconnectGrace';
 import { registerKapinator } from "./src/server/kapinator";
 import { MediaStorage, persistUploadedFile } from './src/server/mediaStorage';
 import { createMediaStream, isMediaPath } from './src/server/mediaStream';
@@ -5045,6 +5046,7 @@ async function startServer() {
     timeoutTimer?: NodeJS.Timeout | null;
   }
 
+  const directCallGrace = new CallReconnectGrace();
   const directCalls = new Map<string, DirectCallSession>();
   const userActiveCallId = new Map<number, string>(); // userId -> callId
   const pendingVoiceInvites = new Map<number, {
@@ -6195,9 +6197,38 @@ async function startServer() {
       disconnectTimers.delete(userIdNum);
     }
 
+    directCallGrace.cancel(userIdNum);
     onlineUsers.set(userIdNum, socket.id);
     socket.emit("your_id", userIdNum);
     io.emit("online_users", Array.from(onlineUsers.keys()));
+
+    socket.on('direct_call_camera_state', (data: { callId: string; enabled: boolean }) => {
+      const session = directCalls.get(data?.callId);
+      if (!session || session.status !== 'connected') return;
+      if (session.callerId !== userIdNum && session.receiverId !== userIdNum) return;
+      const peerId = session.callerId === userIdNum ? session.receiverId : session.callerId;
+      const target = onlineUsers.get(peerId);
+      if (target) io.to(target).emit('direct_call_camera_state', { callId: session.callId, enabled: data.enabled === true });
+    });
+
+    socket.on('direct_call_media_alive', (data: { callId: string }) => {
+      const session = directCalls.get(data?.callId);
+      if (!session || session.status !== 'connected') return;
+      if (session.callerId !== userIdNum && session.receiverId !== userIdNum) return;
+      // Receiving media proves the background peer is still in the call.
+      directCallGrace.refresh(session.callerId === userIdNum ? session.receiverId : session.callerId);
+    });
+
+    socket.on('direct_call_resume', (data: { callId: string; restart?: boolean }) => {
+      const session = directCalls.get(data?.callId);
+      if (!session) { socket.emit('direct_call_ended', { callId: data?.callId }); return; }
+      if (session.callerId !== userIdNum && session.receiverId !== userIdNum) return;
+      if (session.status !== 'connected') return;
+      if (data.restart) {
+        const callerSocket = onlineUsers.get(session.callerId);
+        if (callerSocket) io.to(callerSocket).emit('direct_call_restart', { callId: session.callId });
+      }
+    });
 
     socket.on("direct_call_pending", () => {
       const callId = userActiveCallId.get(userIdNum);
@@ -9882,6 +9913,15 @@ async function startServer() {
       if (cb) cb({ success: true, room: sanitized });
     });
 
+    socket.on('voice_media_alive', (data: { socketIds?: string[] }) => {
+      const room = voiceRooms.get(socket.data.currentVoiceRoom);
+      if (!room?.participants.has(user.id) || !Array.isArray(data?.socketIds)) return;
+      const alive = new Set(data.socketIds.slice(0, MAX_VOICE_ROOM_PARTICIPANTS));
+      for (const participant of room.participants.values()) {
+        if (participant.id !== user.id && alive.has(participant.socketId)) voiceDisconnectGraceTimers.get(participant.id)?.refresh();
+      }
+    });
+
     socket.on("join_voice_room", (data: { roomId: string }, cb?: (res: any) => void) => {
       const { roomId } = data || {};
       if (!roomId) return cb && cb({ success: false, message: "Geçersiz oda ID." });
@@ -9917,6 +9957,7 @@ async function startServer() {
         voiceDisconnectGraceTimers.delete(user.id);
       }
 
+      const previousParticipant = room.participants.get(user.id);
       const participant: ServerVoiceParticipant = {
         id: user.id,
         username: user.username,
@@ -9924,11 +9965,11 @@ async function startServer() {
         color: user.color,
         socketId: socket.id,
         isHost,
-        isMuted: false,
+        isMuted: previousParticipant?.isMuted ?? false,
         isSpeaking: false,
-        isDeafened: false,
-        isVideoOff: true,
-        joinedAt: new Date().toISOString()
+        isDeafened: previousParticipant?.isDeafened ?? false,
+        isVideoOff: previousParticipant?.isVideoOff ?? true,
+        joinedAt: previousParticipant?.joinedAt || new Date().toISOString()
       };
 
       room.participants.set(user.id, participant);
@@ -10380,6 +10421,8 @@ async function startServer() {
       if (session.receiverId !== userIdNum) {
         return cb && cb({ error: "Bu aramayı kabul etme yetkiniz yok." });
       }
+
+      if (session.status !== 'ringing') return cb?.({ success: true });
 
       // Stop ringing timeout
       if (session.timeoutTimer) {
@@ -11806,24 +11849,26 @@ async function startServer() {
         (socket as any).leaveAll?.();
       } catch (e) {}
 
-      // Direct 1-on-1 Voice Call teardown on disconnect
+      // A signaling timeout must not tear down a still-live WebRTC media call.
+      // A stale socket disconnect must also never end a newer connection's call.
       const activeCallId = userActiveCallId.get(userIdNum);
-      if (activeCallId) {
-        const session = directCalls.get(activeCallId);
-        if (session && !(session.receiverId === userIdNum && session.status === "ringing")) {
-          if (session.timeoutTimer) {
-            clearTimeout(session.timeoutTimer);
-          }
+      if (activeCallId && onlineUsers.get(userIdNum) === socket.id) {
+        directCallGrace.schedule(userIdNum, () => {
+          if (userActiveCallId.get(userIdNum) !== activeCallId) return;
+          const activeSocket = onlineUsers.get(userIdNum);
+          if (activeSocket && io.sockets.sockets.has(activeSocket)) return;
+          const session = directCalls.get(activeCallId);
+          if (!session || session.status === 'ringing') return;
+          if (session.timeoutTimer) clearTimeout(session.timeoutTimer);
           directCalls.delete(activeCallId);
           userActiveCallId.delete(session.callerId);
           userActiveCallId.delete(session.receiverId);
-
+          directCallGrace.cancel(session.callerId);
+          directCallGrace.cancel(session.receiverId);
           const peerId = session.callerId === userIdNum ? session.receiverId : session.callerId;
           const peerSocketId = onlineUsers.get(peerId);
-          if (peerSocketId) {
-            io.to(peerSocketId).emit("direct_call_ended", { callId: activeCallId });
-          }
-        }
+          if (peerSocketId) io.to(peerSocketId).emit('direct_call_ended', { callId: activeCallId });
+        });
       }
 
       const drawGuessRoomId = socket.data.currentDrawGuessRoom;
@@ -11902,7 +11947,7 @@ async function startServer() {
           clearTimeout(existingTimer);
         }
 
-        // 20-second grace period for transient network switches (Wi-Fi/4G handoffs, lockscreen, background tab)
+        // Allow mobile backgrounding and network handoffs without removing the participant.
         const graceTimer = setTimeout(() => {
           voiceDisconnectGraceTimers.delete(user.id);
           const vRoom = voiceRooms.get(voiceRoomId);
@@ -11936,7 +11981,7 @@ async function startServer() {
               emitVoiceRoomsList();
             }
           }
-        }, 20000);
+        }, 120000);
 
         voiceDisconnectGraceTimers.set(user.id, graceTimer);
       }

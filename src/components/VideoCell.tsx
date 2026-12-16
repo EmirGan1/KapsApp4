@@ -25,7 +25,7 @@ export const VideoCell: React.FC<VideoCellProps> = ({
   isScreenSharing = false,
   username,
   className = '',
-  fitMode = 'cover',
+  fitMode = 'contain',
   onVideoPlaying
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -117,7 +117,7 @@ export const VideoCell: React.FC<VideoCellProps> = ({
             : fitMode === 'contain' 
             ? 'object-contain bg-neutral-950' 
             : 'object-cover bg-neutral-950'
-        } ${isLocal && !isScreenSharing ? 'scale-x-[-1]' : ''} ${className}`}
+        } ${isLocal && !isScreenSharing && stream?.getVideoTracks()[0]?.getSettings().facingMode === 'user' ? 'scale-x-[-1]' : ''} ${className}`}
       />
 
       {/* Kullanıcı / Ekran Paylaşımı Rozeti */}

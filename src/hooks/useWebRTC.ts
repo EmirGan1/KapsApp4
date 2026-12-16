@@ -44,6 +44,8 @@ export function useWebRTC({
   const [isDeafened, setIsDeafened] = useState(false);
   const [isSpeakingLocal, setIsSpeakingLocal] = useState(false);
   const [mediaPermissionError, setMediaPermissionError] = useState<string | null>(null);
+  const [isScreenSharePaused, setIsScreenSharePaused] = useState(false);
+  const [screenShareNotice, setScreenShareNotice] = useState<string | null>(null);
 
   // Per-User Volume Control (0% to 200%, default 100%)
   const [userVolumes, setUserVolumes] = useState<Record<number, number>>(() => {
@@ -135,14 +137,25 @@ export function useWebRTC({
   const cameraFacingModeRef = useRef(cameraFacingMode);
   useEffect(() => { cameraFacingModeRef.current = cameraFacingMode; }, [cameraFacingMode]);
 
+  const cameraSwitchBusyRef = useRef(false);
   const toggleCameraFacingMode = useCallback(async () => {
+    if (cameraSwitchBusyRef.current) return;
+    cameraSwitchBusyRef.current = true;
     const nextMode = cameraFacingModeRef.current === 'user' ? 'environment' : 'user';
-    setCameraFacingMode(nextMode);
-    cameraFacingModeRef.current = nextMode;
+    if (isVideoOffRef.current || isScreenSharingRef.current) {
+      setCameraFacingMode(nextMode);
+      cameraFacingModeRef.current = nextMode;
+      cameraSwitchBusyRef.current = false;
+      return;
+    }
 
     if (!isVideoOffRef.current && !isScreenSharingRef.current) {
       try {
         const baseVConstraints = getVideoConstraintsForResolution(resolutionRef.current, participantCountRef.current);
+        const oldTrack = originalCameraTrackRef.current;
+        oldTrack?.stop();
+        if (oldTrack) localStreamRef.current?.removeTrack(oldTrack);
+        originalCameraTrackRef.current = null;
         let freshStream: MediaStream;
         try {
           freshStream = await navigator.mediaDevices.getUserMedia({
@@ -155,10 +168,10 @@ export function useWebRTC({
         }
         const freshTrack = freshStream.getVideoTracks()[0];
         if (freshTrack) {
-          const oldTrack = originalCameraTrackRef.current;
-          if (oldTrack) {
-            try { oldTrack.stop(); } catch (e) {}
-          }
+          const facing = freshTrack.getSettings().facingMode;
+          const actualMode = facing === 'user' || facing === 'environment' ? facing : nextMode;
+          setCameraFacingMode(actualMode);
+          cameraFacingModeRef.current = actualMode;
           originalCameraTrackRef.current = freshTrack;
 
           try {
@@ -190,9 +203,13 @@ export function useWebRTC({
         }
       } catch (err) {
         console.warn('[WebRTC] Toggle camera facing mode error:', err);
-      }
+        setIsVideoOff(true);
+        isVideoOffRef.current = true;
+        if (localStreamRef.current) setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
+        socket?.emit('voice_update_status', { roomId: roomIdRef.current, isVideoOff: true });
+      } finally { cameraSwitchBusyRef.current = false; }
     }
-  }, []);
+  }, [socket]);
 
   const setCameraZoom = useCallback(async (zoomVal: number) => {
     setCameraZoomState(zoomVal);
@@ -262,9 +279,8 @@ export function useWebRTC({
   const silentAudioElRef = useRef<HTMLAudioElement | null>(null);
   const silentKeepAliveOscRef = useRef<any>(null);
 
-  // Background Audio Keep-Alive for iOS Safari and Mobile Devices
-  // Plays an inaudible silent audio loop so iOS CoreAudio treats Safari as an active audio app,
-  // preventing iOS from suspending the WebProcess and killing the screen share when switching apps.
+  // Best-effort playback hints. PWA background capture still follows OS policy;
+  // an ended display track must be reacquired through a new user gesture.
   const startBackgroundKeepAlive = useCallback(() => {
     try {
       if (!silentAudioElRef.current && typeof window !== 'undefined') {
@@ -396,7 +412,9 @@ export function useWebRTC({
   const createAudioFilterPipeline = useCallback((micTrack: MediaStreamTrack): MediaStreamTrack => {
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return micTrack;
+      // Native echo cancellation/noise suppression keeps mobile capture independent
+      // of AudioContext, which the OS may suspend when the app is backgrounded.
+      if (!AudioCtx || isMobileOrTablet()) return micTrack;
 
       if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
         audioContextRef.current = new AudioCtx({ sampleRate: 48000 });
@@ -580,10 +598,15 @@ export function useWebRTC({
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
+        if (audioContextRef.current?.state === 'suspended') void audioContextRef.current.resume().catch(() => {});
+        remoteAudioElementsRef.current.forEach(audio => {
+          if (audio.srcObject) void audio.play().catch(() => {});
+        });
         console.log('[WebRTC] Uygulama ön plana geldi (foreground).');
         if (isScreenSharingRef.current && screenStreamRef.current) {
           const videoTrack = screenStreamRef.current.getVideoTracks()[0];
           if (videoTrack && videoTrack.readyState === 'live') {
+            setIsScreenSharePaused(videoTrack.muted);
             console.log('[WebRTC] Sekmeye geri dönüldü, ekran izi canlı.');
             // Re-acquire wake lock if released by iOS during background
             requestWakeLock();
@@ -627,6 +650,8 @@ export function useWebRTC({
   const cleanupWebRTC = useCallback(() => {
     releaseWakeLock();
     stopBackgroundKeepAlive();
+    setIsScreenSharePaused(false);
+    setScreenShareNotice(null);
     cleanupAudioFilterPipeline();
 
     if (speakingIntervalRef.current) {
@@ -685,6 +710,7 @@ export function useWebRTC({
     remoteScreenIdsRef.current.clear();
     setLocalStream(null);
     setLocalScreenStream(null);
+    isScreenSharingRef.current = false;
     setIsScreenSharing(false);
     setIsScreenAudioEnabled(false);
 
@@ -751,7 +777,7 @@ export function useWebRTC({
         try {
           stream = await navigator.mediaDevices.getUserMedia({
             audio: aConstraints,
-            video: vConstraints
+            video: { ...vConstraints, facingMode: cameraFacingModeRef.current }
           });
           setIsVideoOff(false);
         } catch (videoErr) {
@@ -852,7 +878,7 @@ export function useWebRTC({
   }, [cleanupWebRTC, socket]);
 
   // Create Peer Connection with pre-allocated Video & Audio Transceivers
-  const createPeerConnection = useCallback((remoteSocketId: string, currentLocalStream: MediaStream | null) => {
+  const createPeerConnection = useCallback((remoteSocketId: string, currentLocalStream: MediaStream | null, deferSenders = false) => {
     if (peerConnectionsRef.current.has(remoteSocketId)) {
       return peerConnectionsRef.current.get(remoteSocketId)!;
     }
@@ -860,6 +886,7 @@ export function useWebRTC({
     const pc = new RTCPeerConnection(ICE_SERVERS);
     peerConnectionsRef.current.set(remoteSocketId, pc);
 
+    if (!deferSenders) {
     // 1. Transceivers & Track Configuration
     const audioTrack = mixedAudioTrackRef.current || currentLocalStream?.getAudioTracks()[0] || null;
     const videoTrack = currentLocalStream?.getVideoTracks()[0] || null;
@@ -879,18 +906,16 @@ export function useWebRTC({
       cameraSendersRef.current.set(remoteSocketId, transceiver.sender);
     }
 
-    // Add screen track if currently sharing
-    if (isScreenSharingRef.current && screenStreamRef.current) {
-      const screenTrack = screenStreamRef.current.getVideoTracks()[0];
-      if (screenTrack) {
-        const sender = pc.addTransceiver(screenTrack, {
-          direction: 'sendonly',
-          streams: [screenStreamRef.current],
-          sendEncodings: [getScreenShareProfile(screenTrack)]
-        }).sender;
-        screenSendersRef.current.set(remoteSocketId, sender);
-        applySenderBitrateLimit(sender, participantCountRef.current, 'auto', true);
-      }
+    // Reserve independent camera and screen channels before the first offer.
+    // Camera/share toggles can then replace tracks without simultaneous SDP offers.
+    const screenTrack = isScreenSharingRef.current ? screenStreamRef.current?.getVideoTracks()[0] : null;
+    const screenTransceiver = pc.addTransceiver(screenTrack || 'video', {
+      direction: 'sendrecv',
+      ...(screenTrack && screenStreamRef.current ? { streams: [screenStreamRef.current], sendEncodings: [getScreenShareProfile(screenTrack)] } : {}),
+    });
+    screenSendersRef.current.set(remoteSocketId, screenTransceiver.sender);
+    if (screenTrack) void applySenderBitrateLimit(screenTransceiver.sender, participantCountRef.current, 'auto', true);
+
     }
 
     // 2. ICE Candidate Event
@@ -912,6 +937,8 @@ export function useWebRTC({
       const screenTrackId = remoteScreenTrackIdsRef.current.get(remoteSocketId);
 
       const isScreenTrack = track.kind === 'video' && (
+        event.transceiver === pc.getTransceivers().filter(t => t.mid !== null && t.receiver.track.kind === 'video')[1] ||
+        event.transceiver.sender === screenSendersRef.current.get(remoteSocketId) ||
         (screenTrackId && track.id === screenTrackId) ||
         (screenStreamId && stream.id === screenStreamId) ||
         (track.contentHint === 'detail' || track.contentHint === 'motion') ||
@@ -927,9 +954,7 @@ export function useWebRTC({
         setRemoteStreams((prev) => {
           const next = new Map(prev);
           const current = next.get(streamKey);
-          if (current) {
-            next.set(streamKey, new MediaStream(current.getTracks()));
-          }
+          next.set(streamKey, new MediaStream(current?.getTracks() || [track]));
           return next;
         });
       };
@@ -960,7 +985,7 @@ export function useWebRTC({
           }
           next.set(streamKey, new MediaStream(existing.getTracks()));
         } else {
-          next.set(streamKey, stream);
+          next.set(streamKey, new MediaStream([track]));
         }
         return next;
       });
@@ -1089,7 +1114,7 @@ export function useWebRTC({
       try {
         const vConstraints = getVideoConstraintsForResolution(resolutionRef.current, participantCountRef.current);
         const camStream = await navigator.mediaDevices.getUserMedia({
-          video: vConstraints
+          video: { ...vConstraints, facingMode: cameraFacingModeRef.current }
         });
         const newVideoTrack = camStream.getVideoTracks()[0];
 
@@ -1114,11 +1139,13 @@ export function useWebRTC({
               videoSender = pc.getSenders().find((s) => s.track?.kind === 'video' && s !== screenSendersRef.current.get(sId));
             }
 
+            let needsNegotiation = false;
             if (videoSender) {
               await videoSender.replaceTrack(newVideoTrack).catch(() => {});
               cameraSendersRef.current.set(sId, videoSender);
               applySenderBitrateLimit(videoSender, participantCountRef.current, resolutionRef.current);
             } else {
+              needsNegotiation = true;
               const sender = pc.addTrack(newVideoTrack, localStreamRef.current);
               cameraSendersRef.current.set(sId, sender);
               applySenderBitrateLimit(sender, participantCountRef.current, resolutionRef.current);
@@ -1127,9 +1154,10 @@ export function useWebRTC({
             const transceiver = pc.getTransceivers().find(t => t.sender === videoSender || (t.receiver?.track?.kind === 'video' && t.sender !== screenSendersRef.current.get(sId)));
             if (transceiver && (transceiver.direction === 'recvonly' || transceiver.direction === 'inactive')) {
               transceiver.direction = 'sendrecv';
+              needsNegotiation = true;
             }
 
-            try {
+            if (needsNegotiation) try {
               const rawOffer = await pc.createOffer();
               const tunedSdp = tuneSdpForAudioOpus(rawOffer.sdp || '');
               const offer = {
@@ -1181,7 +1209,7 @@ export function useWebRTC({
   const stopScreenShare = useCallback(async () => {
     screenMixCleanupRef.current?.(); screenMixCleanupRef.current = null;
     const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
-    if (cameraTrack?.readyState === "live") void cameraTrack.applyConstraints(getVideoConstraintsForResolution(resolutionRef.current, participantCountRef.current)).catch(() => {});
+    if (cameraTrack?.readyState === "live") void cameraTrack.applyConstraints({ ...getVideoConstraintsForResolution(resolutionRef.current, participantCountRef.current), facingMode: cameraFacingModeRef.current }).catch(() => {});
     // 1. Stop all screen media tracks (both video & system audio)
     if (screenStreamRef.current) {
       screenStreamRef.current.getTracks().forEach((track) => {
@@ -1201,6 +1229,7 @@ export function useWebRTC({
       mixedAudioTrackRef.current = null;
     }
 
+    isScreenSharingRef.current = false;
     setIsScreenSharing(false);
     setIsScreenAudioEnabled(false);
     stopBackgroundKeepAlive();
@@ -1232,7 +1261,7 @@ export function useWebRTC({
         } else {
           const vConstraints = getVideoConstraintsForResolution(resolutionRef.current, participantCountRef.current);
           const camStream = await navigator.mediaDevices.getUserMedia({
-            video: vConstraints
+            video: { ...vConstraints, facingMode: cameraFacingModeRef.current }
           });
           replacementTrack = camStream.getVideoTracks()[0] || null;
           originalCameraTrackRef.current = replacementTrack;
@@ -1246,26 +1275,9 @@ export function useWebRTC({
       replacementTrack = null;
     }
 
-    // 4. Remove screen tracks from all connections and renegotiate
-    for (const [sId, pc] of peerConnectionsRef.current.entries()) {
-      const screenSender = screenSendersRef.current.get(sId);
-      if (screenSender) {
-        try {
-          pc.removeTrack(screenSender);
-        } catch (e) {}
-        screenSendersRef.current.delete(sId);
-      }
-
-      try {
-        const rawOffer = await pc.createOffer();
-        const tunedSdp = tuneSdpForAudioOpus(rawOffer.sdp || '');
-        const offer = { type: rawOffer.type, sdp: tunedSdp, screenStreamId: null, screenTrackId: null };
-        await pc.setLocalDescription(offer);
-        socket?.emit('voice_offer', { targetSocketId: sId, offer });
-      } catch (renegErr) {
-        console.debug('[WebRTC] Stop screen share renegotiation offer notice:', renegErr);
-      }
-    }
+    setIsScreenSharePaused(false);
+    // Keep the screen channel negotiated so restart never disturbs camera/audio.
+    await Promise.allSettled([...screenSendersRef.current.values()].map(sender => sender.replaceTrack(null)));
 
     // 5. Update local state
     setLocalScreenStream(null);
@@ -1292,6 +1304,11 @@ export function useWebRTC({
   // Start Screen Share with progressive fallback & Web Audio API mixing (Cross-platform Android, iOS, iPad, Tablet & Desktop)
   const startScreenShare = useCallback(async (withAudio = false, targetFps: ScreenShareFps = 30): Promise<boolean> => {
     try {
+      setScreenShareNotice(null);
+      if (!checkCanScreenShare()) {
+        setScreenShareNotice('Bu tarayıcı ekran paylaşımını desteklemiyor. Destekleyen bir tarayıcı veya bilgisayar kullanın.');
+        return false;
+      }
       // 1. Evrensel Kademeli Ekran Yakalama Motoru (requestScreenStream)
       const screenStream = await requestScreenStream(withAudio, targetFps);
 
@@ -1315,6 +1332,7 @@ export function useWebRTC({
       }
 
       screenStreamRef.current = screenStream;
+      isScreenSharingRef.current = true;
 
       // 2. Audio Handling & Mixing (Web Audio API for simultaneous Mic + System Audio)
       const screenAudioTrack = screenStream.getAudioTracks()[0];
@@ -1370,41 +1388,14 @@ export function useWebRTC({
         setIsScreenAudioEnabled(false);
       }
 
-      // 3. Add Screen Track to all active RTCPeerConnections & Renegotiation
-      for (const [sId, pc] of peerConnectionsRef.current.entries()) {
-        try {
-          const sender = pc.addTransceiver(screenVideoTrack, {
-            direction: 'sendonly',
-            streams: [screenStream],
-            sendEncodings: [getScreenShareProfile(screenVideoTrack)]
-          }).sender;
-          screenSendersRef.current.set(sId, sender);
-          applySenderBitrateLimit(sender, participantCountRef.current, 'auto', true);
-        } catch (addTrackErr) {
-          console.warn('[WebRTC] Separate screen transceiver notice, fallback to addTrack:', addTrackErr);
-          try {
-            const sender = pc.addTrack(screenVideoTrack, screenStream);
-            screenSendersRef.current.set(sId, sender);
-            applySenderBitrateLimit(sender, participantCountRef.current, 'auto', true);
-          } catch (e) {}
-        }
-
-        // Taze SDP Offer göndererek karşı tarafta siyah ekran kalmasını önle
-        try {
-          const rawOffer = await pc.createOffer();
-          const tunedSdp = tuneSdpForAudioOpus(rawOffer.sdp || '');
-          const offer = {
-            type: rawOffer.type,
-            sdp: tunedSdp,
-            screenStreamId: screenStreamRef.current?.id || null,
-            screenTrackId: screenVideoTrack.id
-          };
-          await pc.setLocalDescription(offer);
-          socket?.emit('voice_offer', { targetSocketId: sId, offer });
-        } catch (renegErr) {
-          console.debug('[WebRTC] Screen share renegotiation offer notice:', renegErr);
-        }
-      }
+      // The screen channel is reserved on every connection; no SDP glare when
+      // multiple people enable cameras or share simultaneously.
+      await Promise.all([...peerConnectionsRef.current].map(async ([id, pc]) => {
+        const sender = screenSendersRef.current.get(id);
+        if (!sender || pc.signalingState === 'closed') return;
+        await sender.replaceTrack(screenVideoTrack);
+        await applySenderBitrateLimit(sender, participantCountRef.current, 'auto', true);
+      }));
 
       // 4. Update local streams
       setLocalScreenStream(screenStream);
@@ -1412,6 +1403,7 @@ export function useWebRTC({
         setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
       }
 
+      isScreenSharingRef.current = true;
       setIsScreenSharing(true);
 
       // 5. Notify socket room
@@ -1436,15 +1428,15 @@ export function useWebRTC({
       startBackgroundKeepAlive();
       requestWakeLock();
 
-      screenVideoTrack.onended = () => {
-        stopScreenShare();
-      };
+      // A temporarily muted capture track remains attached. The OS may resume it
+      // on foreground; ending capture requires a fresh user-approved picker.
+      screenVideoTrack.onmute = () => setIsScreenSharePaused(true);
       screenVideoTrack.onunmute = () => {
+        setIsScreenSharePaused(false);
         screenSendersRef.current.forEach(sender => { void sender.replaceTrack(screenVideoTrack).catch(() => {}); });
       };
       screenVideoTrack.onended = () => {
-        console.log('[WebRTC] Ekran paylaşımı sonlandırıldı (onended)');
-        stopScreenShare();
+        void stopScreenShare().finally(() => setScreenShareNotice('Telefon veya tarayıcı ekran paylaşımını durdurdu. Devam etmek için yeniden başlatın.'));
       };
 
       if (screenAudioTrack) {
@@ -1455,7 +1447,9 @@ export function useWebRTC({
 
       return true;
     } catch (error: any) {
-      console.warn('[WebRTC] Ekran yakalama hatası (sessiz):', error?.message || error);
+      console.warn('[WebRTC] Ekran yakalama hatası:', error?.message || error);
+      await stopScreenShare();
+      setScreenShareNotice('Ekran paylaşımı başlatılamadı. Tekrar deneyin.');
       return false;
     }
   }, [socket, stopScreenShare]);
@@ -1588,6 +1582,31 @@ export function useWebRTC({
     return () => clearInterval(timer);
   }, []);
 
+  // Keep a background member's room reservation while its P2P media still arrives.
+  useEffect(() => {
+    if (!socket || !roomId) return;
+    const received = new WeakMap<RTCPeerConnection, number>();
+    let sampling = false;
+    let disposed = false;
+    const timer = setInterval(async () => {
+      if (!socket.connected || sampling) return;
+      sampling = true;
+      const alive: string[] = [];
+      try {
+        await Promise.allSettled([...peerConnectionsRef.current].map(async ([id, pc]) => {
+          if (pc.connectionState !== 'connected') return;
+          const stats = await pc.getStats();
+          let bytes = 0;
+          stats.forEach(report => { if (report.type === 'inbound-rtp') bytes += report.bytesReceived || 0; });
+          if (bytes > (received.get(pc) || 0)) alive.push(id);
+          received.set(pc, bytes);
+        }));
+        if (!disposed && alive.length) socket.emit('voice_media_alive', { socketIds: alive });
+      } finally { sampling = false; }
+    }, 15_000);
+    return () => { disposed = true; clearInterval(timer); };
+  }, [socket, roomId]);
+
   // WebRTC Signaling Socket Listeners (handles both initial and renegotiation offers)
   useEffect(() => {
     if (!socket) return;
@@ -1600,7 +1619,7 @@ export function useWebRTC({
       let stream = localStreamRef.current;
       if (!stream) stream = await setupLocalMedia(false);
 
-      const pc = peerConnectionsRef.current.get(data.senderSocketId) || createPeerConnection(data.senderSocketId, stream);
+      const pc = peerConnectionsRef.current.get(data.senderSocketId) || createPeerConnection(data.senderSocketId, stream, true);
 
       try {
         if (pc.signalingState !== 'stable') {
@@ -1625,6 +1644,29 @@ export function useWebRTC({
           });
         }
         await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
+        // Answer on the offered channels. Adding local transceivers before
+        // applying a remote offer leaves them unassociated and produces a
+        // receive-only answer, so the caller never receives the answerer's camera.
+        const negotiated = pc.getTransceivers().filter(t => t.mid !== null);
+        const audio = negotiated.find(t => t.receiver.track.kind === 'audio');
+        const videos = negotiated.filter(t => t.receiver.track.kind === 'video');
+        if (audio) { audio.direction = 'sendrecv'; await audio.sender.replaceTrack(mixedAudioTrackRef.current || stream?.getAudioTracks()[0] || null); }
+        if (videos[0]) {
+          videos[0].direction = 'sendrecv';
+          await videos[0].sender.replaceTrack(stream?.getVideoTracks()[0] || null);
+          cameraSendersRef.current.set(data.senderSocketId, videos[0].sender);
+          void applySenderBitrateLimit(videos[0].sender, participantCountRef.current, resolutionRef.current);
+        }
+        if (videos[1]) {
+          videos[1].direction = 'sendrecv';
+          await videos[1].sender.replaceTrack(isScreenSharingRef.current ? screenStreamRef.current?.getVideoTracks()[0] || null : null);
+          screenSendersRef.current.set(data.senderSocketId, videos[1].sender);
+        }
+        // Discard abandoned local channels after a simultaneous initial offer.
+        for (const extra of pc.getTransceivers().filter(t => t.mid === null)) {
+          await extra.sender.replaceTrack(null);
+          extra.stop();
+        }
         await processQueuedCandidates(data.senderSocketId, pc);
 
         const rawAnswer = await pc.createAnswer();
@@ -1721,7 +1763,7 @@ export function useWebRTC({
 
       if (currentCamTrack && currentCamTrack.readyState === 'live') {
         try {
-          await currentCamTrack.applyConstraints(vConstraints);
+          await currentCamTrack.applyConstraints({ ...vConstraints, facingMode: cameraFacingModeRef.current });
           updatedTrack = currentCamTrack;
         } catch (applyErr) {
           console.warn('[WebRTC] applyConstraints failed, requesting fresh camera stream:', applyErr);
@@ -1734,7 +1776,7 @@ export function useWebRTC({
       if (needsNewTrack) {
         try {
           const freshCamStream = await navigator.mediaDevices.getUserMedia({
-            video: vConstraints
+            video: { ...vConstraints, facingMode: cameraFacingModeRef.current }
           });
           const freshTrack = freshCamStream.getVideoTracks()[0];
           if (freshTrack) {
@@ -1768,17 +1810,7 @@ export function useWebRTC({
             await applySenderBitrateLimit(videoSender, participantCountRef.current, newRes);
           }
 
-          if (needsNewTrack) {
-            try {
-              const rawOffer = await pc.createOffer();
-              const tunedSdp = tuneSdpForAudioOpus(rawOffer.sdp || '');
-              const offer = { type: rawOffer.type, sdp: tunedSdp, screenStreamId: screenStreamRef.current?.id || null };
-              await pc.setLocalDescription(offer);
-              socket?.emit('voice_offer', { targetSocketId: sId, offer });
-            } catch (renegErr) {
-              console.debug('[WebRTC] Resolution renegotiation notice:', renegErr);
-            }
-          }
+
         }
       }
     }
@@ -1837,7 +1869,7 @@ export function useWebRTC({
     isScreenShareSupported,
     isDeafened,
     isSpeakingLocal,
-    mediaPermissionError,
+    mediaPermissionError, isScreenSharePaused, screenShareNotice,
     resolution,
     noiseSuppressionLevel,
     audioOutputMode,

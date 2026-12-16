@@ -1,0 +1,8 @@
+/* Keep room actions reachable on small phones, tablets and rotated screens. */
+.voice-room-dock{bottom:max(12px,env(safe-area-inset-bottom,0px));padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px))}
+.voice-room-controls>button:last-child{position:sticky;right:0;z-index:2;box-shadow:-8px 0 16px #0f172a}
+.voice-room-controls{overscroll-behavior-x:contain;scroll-padding-inline:12px}
+@media(max-width:639px){.voice-room-header{flex-wrap:wrap;gap:10px;padding:12px}.voice-room-header>div:first-child{flex:1 1 100%}.voice-room-header-actions{width:100%;justify-content:flex-end}.voice-room-header-actions button{min-width:44px;min-height:44px}.voice-room-header-actions button:first-child{margin-right:auto}.voice-room-shell{isolation:isolate}}
+@media(max-height:500px) and (orientation:landscape){.voice-room-header{flex-wrap:nowrap;padding:5px 12px;gap:12px}.voice-room-header>div:first-child{flex:1;min-width:0}.voice-room-header-actions{width:auto}.voice-room-dock{bottom:max(6px,env(safe-area-inset-bottom,0px))}}
+
+.voice-room-grid:has(>div:nth-child(5)){height:auto;grid-auto-rows:minmax(150px,1fr);flex:none}

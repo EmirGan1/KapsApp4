@@ -98,24 +98,24 @@ export function getAudioTrackConstraints(mode: NoiseSuppressionMode = 'standard'
  */
 export function getVideoConstraints(participantCount: number = 1): MediaTrackConstraints {
   if (participantCount > 10) {
-    // High-density room (11-20 users): 360p @ 20 FPS ideal
+    // Preserve a detailed source; per-link bitrate adapts to upload capacity.
     return {
-      width: { ideal: 480 },
-      height: { ideal: 270 },
-      frameRate: { ideal: 20, max: 20 },
+      width: { ideal: 960 },
+      height: { ideal: 540 },
+      frameRate: { ideal: 24, max: 24 },
       facingMode: 'user'
     };
   } else if (participantCount > 4) {
-    // Medium room (5-10 users): 480p/360p @ 24 FPS ideal
+    // Medium rooms retain a 720p source instead of being forced to 360p.
     return {
-      width: { ideal: 640 },
-      height: { ideal: 360 },
-      frameRate: { ideal: 24, max: 24 },
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+      frameRate: { ideal: 30, max: 30 },
       facingMode: 'user'
     };
   }
 
-  // Small room (1-4 users): 720p / 480p ideal
+  // Small rooms request Full HD; the camera can choose the closest supported mode.
   return {
     width: { ideal: 1920 },
     height: { ideal: 1080 },
@@ -293,8 +293,8 @@ export function getCameraSendProfile(resolution: CameraResolutionMode = 'auto', 
   if (resolution === '1080p') return { maxBitrate: 4_000_000, maxFramerate: 30 };
   if (resolution === '720p') return { maxBitrate: 2_500_000, maxFramerate: 30 };
   if (resolution === '480p') return { maxBitrate: 1_200_000, maxFramerate: 24 };
-  if (participants > 10) return { maxBitrate: 900_000, maxFramerate: 20 };
-  if (participants > 4) return { maxBitrate: 1_500_000, maxFramerate: 24 };
+  if (participants > 10) return { maxBitrate: 1_200_000, maxFramerate: 24 };
+  if (participants > 4) return { maxBitrate: 2_500_000, maxFramerate: 30 };
   return { maxBitrate: 4_000_000, maxFramerate: 30 };
 }
 
