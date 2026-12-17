@@ -157,6 +157,10 @@ function Atlas({
   game: Game;
 }) {
   const el = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  const tiles = useRef<L.TileLayer>(null);
+  const selectNow = useRef(select);
+  selectNow.current = select;
   const map = useRef<L.Map>(null),
     marker = useRef<L.CircleMarker>(null);
   useEffect(() => {
@@ -165,14 +169,19 @@ function Atlas({
       maxZoom: 18,
       worldCopyJump: true,
     }).setView([20, 0], 1));
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution:
-        '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(m);
+    tiles.current = L.tileLayer(
+      "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      {
+        attribution:
+          '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      },
+    )
+      .on("tileerror", () => setFailed(true))
+      .addTo(m);
     if (select)
       m.on("click", (e) => {
         const p = e.latlng.wrap();
-        select([p.lat, p.lng]);
+        selectNow.current?.([p.lat, p.lng]);
       });
     if (game.answer) {
       const target = game.answer;
@@ -202,11 +211,16 @@ function Atlas({
         .bindTooltip("Gerçek konum", { permanent: true, direction: "top" });
       m.fitBounds(bounds, { padding: [42, 42], maxZoom: 14 });
     }
-    const observer = new ResizeObserver(() => m.invalidateSize());
+    const observer = new ResizeObserver(() => {
+      if (el.current?.clientHeight && el.current.clientWidth)
+        m.invalidateSize({ animate: false });
+    });
     observer.observe(el.current!);
     return () => {
       observer.disconnect();
+      tiles.current?.off("tileerror");
       m.remove();
+      map.current = null;
       marker.current = null;
     };
   }, []);
@@ -214,6 +228,7 @@ function Atlas({
     if (pin && map.current) {
       marker.current?.remove();
       marker.current = L.circleMarker(pin, {
+        interactive: false,
         color: "white",
         weight: 3,
         fillColor: "#6d28d9",
@@ -222,7 +237,27 @@ function Atlas({
       }).addTo(map.current);
     }
   }, [pin]);
-  return <div className="kg-map" ref={el} />;
+  // The shared Leaflet stylesheet sets height:100% !important on its own container.
+  return (
+    <div className="kg-map">
+      <div
+        ref={el}
+        className="kg-canvas"
+        aria-label={game.answer ? "Tur sonucu haritası" : "Tahmin haritası"}
+      />
+      {failed && (
+        <button
+          className="kg-retry"
+          onClick={() => {
+            setFailed(false);
+            tiles.current?.redraw();
+          }}
+        >
+          Haritayı yeniden yükle
+        </button>
+      )}
+    </div>
+  );
 }
 export default function KapsGuesser({
   onExit,
@@ -276,6 +311,7 @@ export default function KapsGuesser({
           expand(false);
           copy(false);
         }
+        if (x.ownPin) select(x.ownPin);
         offset.current = x.now - Date.now();
         tick(x.now);
         setGame(x);
@@ -293,10 +329,12 @@ export default function KapsGuesser({
   }
   useEffect(() => {
     const invite = new URLSearchParams(location.search).get("room");
+    let cancelled = false;
     void run("home").then(() => {
-      if (invite) void run("join", { code: invite });
+      if (!cancelled && invite) void run("join", { code: invite });
     });
     return () => {
+      cancelled = true;
       version.current++;
     };
   }, [location.search]);
@@ -686,19 +724,27 @@ export default function KapsGuesser({
             />
             <button
               className="kg-main"
-              disabled={g.loading || !pin || busy || me?.ready || !remaining}
-              onClick={() => run("guess", { guess: pin, round: g.round })}
+              disabled={
+                busy || me?.ready || (!!pin && (g.loading || !remaining))
+              }
+              onClick={() =>
+                pin
+                  ? run("guess", { guess: pin, round: g.round })
+                  : expand(true)
+              }
             >
-              {g.loading
-                ? "Tur hazırlanıyor…"
-                : me?.ready
-                  ? "Bekleniyor · " +
-                    g.players.filter((p) => p.ready).length +
-                    "/" +
-                    g.players.length
-                  : pin
-                    ? "Tahmini gönder"
-                    : "Haritada işaretle"}
+              {!pin && !me?.ready
+                ? large
+                  ? "Haritada bir noktaya dokun"
+                  : "Haritada işaretle"
+                : g.loading
+                  ? "Tur hazırlanıyor…"
+                  : me?.ready
+                    ? "Bekleniyor · " +
+                      g.players.filter((p) => p.ready).length +
+                      "/" +
+                      g.players.length
+                    : "Tahmini gönder"}
             </button>
           </div>
         </>

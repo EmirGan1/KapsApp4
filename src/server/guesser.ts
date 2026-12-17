@@ -422,7 +422,7 @@ export function registerGuesser(
           guess: r.phase === "play" ? undefined : guess,
         })),
         ...(r.phase === "play"
-          ? { image: place?.image, token }
+          ? { image: place?.image, token, ownPin: p.guess }
           : { answer: place?.point }),
       });
     } catch (e) {

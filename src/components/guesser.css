@@ -210,11 +210,28 @@
   z-index: 3;
 }
 .kg-map {
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
   height: clamp(220px, 39vh, 410px);
   border-radius: 12px;
   isolation: isolate;
   color-scheme: light;
   z-index: 0;
+}
+.kg-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.kg .kg-retry {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1100;
+  padding: 5px 9px;
+  font-size: 12px;
 }
 .kg-dock .kg-map {
   height: min(24vh, 210px);
@@ -223,7 +240,7 @@
   width: min(850px, 92vw);
 }
 .kg-dock.open .kg-map {
-  height: min(54dvh, 600px);
+  height: min(54dvh, 600px, calc(100dvh - 225px - env(safe-area-inset-bottom)));
 }
 .kg-error,
 .kg-message {

@@ -86,7 +86,10 @@ test("rooms, private guesses, server scoring, ranked forfeits and reconnect", as
     .find((x) => x[0] === g.image);
   await call(1, "guess", { guess: [lat, lon], round: 1 });
   await call(1, "guess", { guess: [0, 0], round: 1 }, 400);
-  assert.equal((await call(2, "state")).players[0].guess, undefined);
+  assert.deepEqual((await call(1, "join")).ownPin, [lat, lon]);
+  const peer = await call(2, "state");
+  assert.equal(peer.ownPin, undefined);
+  assert.equal(peer.players[0].guess, undefined);
   const final = await call(2, "guess", { guess: [0, 0], round: 1 });
   assert.equal(final.players[0].total, 5000);
   assert.equal(final.phase, "end");
