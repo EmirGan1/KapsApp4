@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ACTIVITY_NAMES, type Activity, type ActivityInvite } from '../utils/activityInvites';
 import { getApiUrl, getAuthHeaders } from '../utils/api';
 
-export function InvitePlayer({ socket, activity, userId }: { socket: Socket | null; activity: Activity; userId: number }) {
+export function InvitePlayer({ socket, activity, userId, room }: { room?: string; socket: Socket | null; activity: Activity; userId: number }) {
   const [open, setOpen] = useState(false);
   const [users, setUsers] = useState<{ id: number; username: string }[]>([]);
   const [target, setTarget] = useState('');
@@ -13,7 +13,7 @@ export function InvitePlayer({ socket, activity, userId }: { socket: Socket | nu
   const send = () => {
     if (!socket?.connected) { setStatus('Bağlantı yok.'); return; }
     setBusy(true);
-    socket.timeout(5000).emit('activity:invite', { activity, target: Number(target) },
+    socket.timeout(5000).emit('activity:invite', { activity, target: Number(target), room },
       (error: Error | null, result?: { success: boolean; error?: string }) => {
         setBusy(false);
         setStatus(error ? 'Sunucu yanıt vermedi.' : result?.success ? 'Davet gönderildi.' : result?.error ?? 'Davet gönderilemedi.');
@@ -79,7 +79,7 @@ export function IncomingActivityInvites({ socket }: { socket: Socket | null }) {
   return <div className="pointer-events-none fixed right-3 top-3 z-[200] w-[min(22rem,calc(100%-1.5rem))] space-y-2">
     {invites.map(invite => {
       const url = invite.activity === 'ayvalik-games' ? '/ayvalik-cas?' + new URLSearchParams({ section: 'games', room: invite.room ?? '' })
-        : invite.activity === 'ayvalik-rooms' ? '/ayvalik-cas?section=rooms' : '/oyunlar?' + new URLSearchParams({ oyun: invite.activity });
+        : invite.activity === 'ayvalik-rooms' ? '/ayvalik-cas?section=rooms' : '/oyunlar?' + new URLSearchParams({ oyun: invite.activity, ...(invite.activity === 'kapsguesser' && invite.room ? {room:invite.room} : {}) });
       const direct = !!invite.room && ['kapsstrike','ayvalik-games','ayvalik-rooms'].includes(invite.activity);
       return <article key={invite.id} role="status" className="pointer-events-auto rounded-2xl border border-emerald-500 bg-slate-950 p-4 text-white shadow-xl">
         <p><strong>{invite.sender}</strong> seni <strong>{ACTIVITY_NAMES[invite.activity]}</strong> etkinliğine davet etti.{invite.roomName && <> Masa: {invite.roomName}</>}</p>
