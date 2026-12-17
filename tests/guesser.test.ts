@@ -106,3 +106,37 @@ test("rooms, private guesses, server scoring, ranked forfeits and reconnect", as
   assert.equal(home.stats.rating, 1016);
   assert.equal(home.leaders.length, 2);
 });
+
+import {
+  clickHeading,
+  destinations,
+} from "../src/components/guesserNavigation";
+test("street headings, intersections, short routes and fallback steps", () => {
+  const ids = Array.from({ length: 20 }, (_, i) => String(i));
+  const frame = {
+    id: "10",
+    compassAngle: 0,
+    spatialEdges: { cached: true, edges: [] },
+    sequenceEdges: { cached: true, edges: [] },
+  };
+  assert.equal(clickHeading(355, 60, 500, 1000, 600), 355);
+  assert.ok(clickHeading(355, 60, 900, 1000, 600) < 60);
+  assert.deepEqual(destinations(frame, ids, "next", 5), ["15", "13", "11"]);
+  assert.equal(destinations(frame, ids, 180, 5)[0], "5");
+  assert.equal(destinations(frame, ids, "next", 10)[0], "19");
+  assert.deepEqual(destinations({ ...frame, id: "19" }, ids, "next", 5), []);
+  const branch = {
+    source: "10",
+    target: "side",
+    data: { direction: 9, worldMotionAzimuth: 0 },
+  };
+  assert.deepEqual(
+    destinations(
+      { ...frame, spatialEdges: { cached: true, edges: [branch] } },
+      ids,
+      90,
+      5,
+    ),
+    ["side"],
+  );
+});

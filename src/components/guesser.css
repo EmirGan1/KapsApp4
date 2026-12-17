@@ -192,6 +192,13 @@
   isolation: isolate;
 }
 .kg .kg-return {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 14px;
+  padding: 4px;
+  max-width: calc(100% - 20px);
+  flex-wrap: wrap;
   position: absolute;
   left: 12px;
   top: calc(88px + env(safe-area-inset-top));
@@ -313,4 +320,19 @@
   .kg header {
     padding: 3px;
   }
+}
+
+.kg .kg-return button {
+  min-width: 44px;
+  padding: 6px;
+  font-size: 20px;
+}
+.kg .kg-return select {
+  padding: 6px;
+}
+.kg .kg-return span {
+  padding: 4px;
+}
+.kg-message {
+  pointer-events: none;
 }

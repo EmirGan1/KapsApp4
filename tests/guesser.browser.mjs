@@ -27,7 +27,18 @@ createRoot(document.querySelector('#root')).render(<BrowserRouter><K onExit={()=
           namespace: "mock",
         }));
         b.onLoad({ filter: /.*/, namespace: "mock" }, () => ({
-          contents: "export class Viewer {async moveTo(){} remove(){}}",
+          contents: `
+            export const TransitionMode={Instantaneous:1}
+            export class GraphDataProvider {
+              async getSequence(){window.routes=(window.routes||0)+1;return {image_ids:Array.from({length:80},(_,i)=>String(i))}}
+            }
+            export class Viewer {
+              async moveTo(id){window.frameId=id}
+              async getImage(){return {id:window.frameId,sequenceId:"route",compassAngle:0,spatialEdges:{edges:[]},sequenceEdges:{edges:[]}}}
+              async getBearing(){return 0}
+              async getFieldOfView(){return 60}
+              remove(){}
+            }`,
         }));
       },
     },
@@ -62,6 +73,7 @@ try {
       round: 1,
       rounds: 1,
       image: "42",
+      move: width !== 320,
       players: [{ id: 1, name: "A", total: 0 }],
       until: Date.now() + 60000,
     };
@@ -104,6 +116,29 @@ try {
     });
     page.setDefaultTimeout(3500);
     await page.getByText(/Keşfe başla/).click();
+    await page.waitForFunction(() => window.frameId === "42");
+    const street = page.locator(".kg-street");
+    const tap = () => (width < 1000 ? street.tap() : street.click());
+    const assertFrame = async (id) =>
+      page.waitForFunction((n) => window.frameId === n, id);
+    await tap();
+    if (game.move) {
+      await assertFrame("47");
+      await page.getByLabel("Adım uzunluğu").selectOption("10");
+      await page.getByLabel("İleri git").click();
+      await assertFrame("57");
+      await page.getByLabel("Geri ilerle").click();
+      await assertFrame("47");
+      assert.equal(await page.evaluate(() => window.routes), 1);
+      await page.getByLabel("Başlangıca dön").click();
+      await assertFrame("42");
+    } else assert.equal(await page.getByLabel("İleri git").count(), 0);
+    await page.mouse.move(width / 2, height / 2);
+    await page.mouse.down();
+    await page.mouse.move(width / 2 + 70, height / 2);
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => window.frameId), "42");
     await page.getByText("Haritada işaretle").click();
     const map = page.locator(".kg-map");
     await page.waitForTimeout(200);

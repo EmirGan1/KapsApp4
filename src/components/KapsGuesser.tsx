@@ -1,3 +1,4 @@
+import { destinations, clickHeading, type Travel } from "./guesserNavigation";
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import type { Socket } from "socket.io-client";
@@ -91,59 +92,265 @@ function Street({ game: g, onLoad }: { game: Game; onLoad: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [retry, reset] = useState(0),
     [status, set] = useState("Sokak yükleniyor…");
+  const [moving, busy] = useState(false);
+  const [step, speed] = useState(() => {
+    const value = Number(sessionStorage.getItem("kg-step"));
+    return [1, 5, 10].includes(value) ? value : 5;
+  });
+  const stride = useRef(step);
+  const navigate = useRef<(direction: Travel | "home") => void>(null);
+  const gesture = useRef<{
+    x: number;
+    y: number;
+    id: number;
+    time: number;
+  } | null>(null);
   useEffect(() => {
     let disposed = false,
-      viewer: import("mapillary-js").Viewer | undefined;
+      viewer: import("mapillary-js").Viewer | undefined,
+      locked = false;
+    let notice: ReturnType<typeof setTimeout>;
     set("Sokak yükleniyor…");
+    busy(false);
     const timeout = setTimeout(
       () => set("Görüntü gecikti. Başlangıca dönerek tekrar dene."),
       18000,
     );
+    const hint = (message: string) => {
+      if (disposed) return;
+      clearTimeout(notice);
+      set(message);
+      notice = setTimeout(() => set(""), 2500);
+    };
     import("mapillary-js")
-      .then(async ({ Viewer }) => {
+      .then(async ({ Viewer, GraphDataProvider, TransitionMode }) => {
         if (disposed) return;
-        viewer = new Viewer({
+        class Routes extends GraphDataProvider {
+          routes = new Map<
+            string,
+            Promise<import("mapillary-js").SequenceContract>
+          >();
+          override getSequence(id: string) {
+            const cached = this.routes.get(id);
+            if (cached) return cached;
+            if (this.routes.size >= 6)
+              this.routes.delete(this.routes.keys().next().value!);
+            const route = super.getSequence(id).catch((e) => {
+              this.routes.delete(id);
+              throw e;
+            });
+            this.routes.set(id, route);
+            return route;
+          }
+        }
+        const provider = new Routes({ accessToken: g.token });
+        const v = (viewer = new Viewer({
           container: ref.current!,
-          accessToken: g.token,
+          dataProvider: provider,
+          transitionMode: TransitionMode.Instantaneous,
           component: {
             cover: false,
-            direction: g.move,
-            sequence: g.move,
-            keyboard: g.move,
+            direction: false,
+            sequence: false,
+            keyboard: false,
             attribution: true,
           },
-        });
-        await viewer.moveTo(g.image);
-        if (!disposed) {
-          clearTimeout(timeout);
+        }));
+        const initial = await v.moveTo(g.image);
+        if (disposed) return;
+        if (g.move && initial?.sequenceId)
+          void provider.getSequence(initial.sequenceId).catch(() => {});
+        clearTimeout(timeout);
+        set("");
+        onLoad();
+        if (!g.move) return;
+        navigate.current = async (travel) => {
+          if (disposed || locked) return;
+          locked = true;
+          busy(true);
+          clearTimeout(notice);
           set("");
-          onLoad();
-        }
+          try {
+            if (travel === "home") {
+              await v.moveTo(g.image);
+              return;
+            }
+            const frame = await v.getImage();
+            const route = frame.sequenceId
+              ? await provider.getSequence(frame.sequenceId).catch(() => null)
+              : null;
+            if (disposed) return;
+            let direction = travel;
+            if (typeof travel === "number") {
+              const [bearing, fov] = await Promise.all([
+                v.getBearing(),
+                v.getFieldOfView(),
+              ]);
+              const box = ref.current?.getBoundingClientRect();
+              if (!box) return;
+              direction = clickHeading(
+                bearing,
+                fov,
+                travel - box.left,
+                box.width,
+                box.height,
+              );
+            }
+            const targets = destinations(
+              frame,
+              route?.image_ids ?? [],
+              direction,
+              stride.current,
+            );
+            if (!targets.length) {
+              hint("Bu yönde bağlantı yok. Diğer yönü dene.");
+              return;
+            }
+            for (const id of targets) {
+              if (disposed) return;
+              try {
+                await v.moveTo(id);
+                return;
+              } catch {
+                /* Try a closer available frame. */
+              }
+            }
+            hint("Sokak yüklenemedi. Tekrar dene.");
+          } catch {
+            hint("Geçiş yapılamadı. Tekrar dene.");
+          } finally {
+            locked = false;
+            if (!disposed) busy(false);
+          }
+        };
       })
       .catch(() => {
-        if (!disposed) {
-          clearTimeout(timeout);
-          if (!retry) {
-            reset(1);
-            return;
-          }
-          set("Görüntü açılamadı. WebGL ve bağlantını kontrol et.");
+        if (disposed) return;
+        clearTimeout(timeout);
+        if (!retry) {
+          reset(1);
+          return;
         }
+        set("Görüntü açılamadı. WebGL ve bağlantını kontrol et.");
       });
+    const key = (e: KeyboardEvent) => {
+      if (
+        !g.move ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        (e.target as HTMLElement)?.closest(
+          "input,select,textarea,.kg-dock,[contenteditable=true]",
+        )
+      )
+        return;
+      if (["ArrowUp", "ArrowDown", "w", "s"].includes(e.key)) {
+        e.preventDefault();
+        navigate.current?.(
+          e.key === "ArrowUp" || e.key === "w" ? "next" : "prev",
+        );
+      }
+    };
+    window.addEventListener("keydown", key);
     return () => {
       disposed = true;
       clearTimeout(timeout);
+      clearTimeout(notice);
+      navigate.current = null;
+      window.removeEventListener("keydown", key);
       viewer?.remove();
     };
-  }, [g.image, retry]);
+  }, [g.image, g.move, retry]);
   return (
     <>
-      <div className="kg-street" ref={ref} />
-      {status && <div className="kg-message">{status}</div>}
-      <button className="kg-return" onClick={() => reset((n) => n + 1)}>
-        <RotateCcw size={16} />
-        Başlangıca dön
-      </button>
+      <div
+        className="kg-street"
+        ref={ref}
+        onPointerDownCapture={(e) => {
+          gesture.current =
+            g.move &&
+            e.isPrimary &&
+            e.button === 0 &&
+            !(e.target as HTMLElement).closest(
+              "button,a,input,.mapillary-zoom-container,.mapillary-bearing-container,.mapillary-attribution-container",
+            )
+              ? {
+                  x: e.clientX,
+                  y: e.clientY,
+                  id: e.pointerId,
+                  time: e.timeStamp,
+                }
+              : null;
+        }}
+        onPointerMoveCapture={(e) => {
+          const start = gesture.current;
+          if (start && Math.hypot(start.x - e.clientX, start.y - e.clientY) > 8)
+            gesture.current = null;
+        }}
+        onPointerCancelCapture={() => (gesture.current = null)}
+        onPointerUpCapture={(e) => {
+          const start = gesture.current;
+          gesture.current = null;
+          if (
+            start &&
+            e.pointerId === start.id &&
+            e.timeStamp - start.time < 450 &&
+            Math.hypot(start.x - e.clientX, start.y - e.clientY) <= 8
+          )
+            navigate.current?.(e.clientX);
+        }}
+      />
+      {status && (
+        <div className="kg-message" role="status">
+          {status}
+        </div>
+      )}
+      <div className="kg-return">
+        <button
+          aria-label="Başlangıca dön"
+          title="Başlangıca dön"
+          disabled={moving}
+          onClick={() =>
+            navigate.current ? navigate.current("home") : reset((n) => n + 1)
+          }
+        >
+          <RotateCcw size={17} />
+        </button>
+        {g.move && (
+          <>
+            <button
+              disabled={moving}
+              aria-label="Geri ilerle"
+              onClick={() => navigate.current?.("prev")}
+            >
+              ←
+            </button>
+            <button
+              disabled={moving}
+              aria-label="İleri git"
+              onClick={() => navigate.current?.("next")}
+            >
+              →
+            </button>
+            <select
+              aria-label="Adım uzunluğu"
+              value={step}
+              onChange={(e) => {
+                stride.current = +e.target.value;
+                speed(stride.current);
+                sessionStorage.setItem("kg-step", e.target.value);
+              }}
+            >
+              {[1, 5, 10].map((n) => (
+                <option value={n} key={n}>
+                  {n} kare
+                </option>
+              ))}
+            </select>
+            {moving && <span role="status">Geçiliyor…</span>}
+          </>
+        )}
+      </div>
     </>
   );
 }
@@ -351,9 +558,24 @@ export default function KapsGuesser({
           pending = false;
         });
       },
-      g.phase === "lobby" ? 2000 : 1500,
+      g.solo && g.phase === "play" && !g.loading && !error
+        ? Math.max(750, g.until - offset.current - Date.now() + 50)
+        : g.phase === "lobby"
+          ? 2000
+          : 1500,
     );
-    const timer = setInterval(() => tick(Date.now() + offset.current), 250);
+    const timer =
+      g.phase === "lobby"
+        ? undefined
+        : setInterval(() => {
+            const now = Date.now() + offset.current;
+            tick((previous) =>
+              Math.ceil((g.until - previous) / 1000) ===
+              Math.ceil((g.until - now) / 1000)
+                ? previous
+                : now,
+            );
+          }, 250);
     return () => {
       clearInterval(id);
       clearInterval(timer);
