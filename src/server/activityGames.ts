@@ -56,7 +56,7 @@ export function registerActivityGames(io: Server) {
       if (typeof reply === 'function') reply({ success: true, room });
     };
 
-    socket.on('activity:invite', (data: { activity?: unknown; target?: unknown }, reply?: Reply) => {
+    socket.on('activity:invite', (data: { activity?: unknown; target?: unknown; room?: unknown }, reply?: Reply) => {
       const activity = data?.activity;
       const target = Number(data?.target);
       if (!isActivity(activity) || activity === 'ayvalik-rooms' || !Number.isSafeInteger(target) || target <= 0 || target === id) return fail(reply, 'Geçerli bir oyuncu seç.');
@@ -66,7 +66,7 @@ export function registerActivityGames(io: Server) {
       const channel = activityUserRoom(target);
       if (!io.sockets.adapter.rooms.get(channel)?.size) return fail(reply, 'Bu kullanıcı şu anda çevrimdışı.');
       lastInvite.set(id, Date.now());
-      const invite: ActivityInvite = { id: randomUUID(), activity, sender: member.name, room: room?.id };
+      const invite: ActivityInvite = { id: randomUUID(), activity, sender: member.name, room: activity === 'kapsguesser' && typeof data.room === 'string' && /^[A-F0-9]{8}$/.test(data.room) ? data.room : room?.id };
       io.to(channel).emit('activity:invited', invite);
       success(reply);
     });

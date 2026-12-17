@@ -26,6 +26,7 @@ const KapsStrikeGame = lazy(() => import('./games/kapsstrike/KapsStrikeGame'));
 const Kapinator = lazy(() => import("./Kapinator"));
 const KapsCraftGame = lazy(() => import('./games/kapscraft/KapsCraftGame'));
 const HaxBallGame = lazy(() => import('./games/haxball/HaxBallGame'));
+const KapsGuesser = lazy(() => import('./KapsGuesser'));
 const KapChessApp = lazy(() => import('./games/kapchess/KapChessApp'));
 import DungeonGame from './games/dungeon/DungeonGame';
 import KapstorialGame from './games/kapstorial/KapstorialGame';
@@ -63,7 +64,7 @@ interface LeaderboardUser {
 }
 
 type GameCategory = 'all' | 'cards' | 'arcade' | 'strategy' | 'active_lobbies';
-type SelectedGameType = 'kapinator' | 'hub' | 'okey' | 'okey101' | 'uno' | 'drawguess' | 'blackjack' | 'batak' | 'poker' | 'battleroyale' | 'party' | 'billiards' | 'kapstorial' | 'dungeon' | 'kapsstrike' | 'kapscraft' | 'haxball' | 'kapchess' | 'gece-nobeti';
+type SelectedGameType = 'kapsguesser' | 'kapinator' | 'hub' | 'okey' | 'okey101' | 'uno' | 'drawguess' | 'blackjack' | 'batak' | 'poker' | 'battleroyale' | 'party' | 'billiards' | 'kapstorial' | 'dungeon' | 'kapsstrike' | 'kapscraft' | 'haxball' | 'kapchess' | 'gece-nobeti';
 
 export default function Games(props: GamesProps) {
   const location = useLocation();
@@ -78,7 +79,7 @@ export default function Games(props: GamesProps) {
     if (location.pathname !== '/oyunlar') return;
     const game = gameFromUrl(location.search);
     if (game) setSelectedGame(game);
-    else setSelectedGame(current=>current==="kapinator" ? "hub" : current);
+    else setSelectedGame(current=>(current==="kapinator" || current==="kapsguesser") ? "hub" : current);
   }, [location.key, location.pathname, location.search]);
 
   useEffect(() => {
@@ -87,11 +88,12 @@ export default function Games(props: GamesProps) {
 
   return <>
     <GamesContent {...props} selectedGame={selectedGame} setSelectedGame={game=>{
-      if(game==="kapinator") navigate("/oyunlar?oyun=kapinator");
-      else if(selectedGame==="kapinator" && location.pathname==="/oyunlar") navigate("/oyunlar",{replace:true});
+      if(game==="kapsguesser") navigate("/oyunlar?oyun=kapsguesser");
+      else if(game==="kapinator") navigate("/oyunlar?oyun=kapinator");
+      else if((selectedGame==="kapinator" || selectedGame==="kapsguesser") && location.pathname==="/oyunlar") navigate("/oyunlar",{replace:true});
       setSelectedGame(game);
     }} />
-    {selectedGame !== 'hub' && selectedGame !== 'kapinator' && selectedGame !== 'haxball' && selectedGame !== 'kapchess' && <div className="absolute bottom-16 left-3 z-40 max-w-[calc(100%-1.5rem)] rounded-xl bg-white p-1 text-slate-900 shadow dark:bg-slate-950 dark:text-white">
+    {selectedGame !== 'hub' && selectedGame !== 'kapsguesser' && selectedGame !== 'kapinator' && selectedGame !== 'haxball' && selectedGame !== 'kapchess' && <div className="absolute bottom-16 left-3 z-40 max-w-[calc(100%-1.5rem)] rounded-xl bg-white p-1 text-slate-900 shadow dark:bg-slate-950 dark:text-white">
       <InvitePlayer key={selectedGame} socket={props.socket} activity={selectedGame} userId={props.currentUserId} />
     </div>}
   </>;
@@ -521,6 +523,9 @@ function GamesContent({
     );
   }
 
+  if (selectedGame === 'kapsguesser') return <Suspense fallback={<div className="p-8">Atlas hazırlanıyor…</div>}>
+    <KapsGuesser socket={socket} onExit={()=>setSelectedGame('hub')} />
+  </Suspense>;
   if (selectedGame === 'kapinator') return <Suspense fallback={<div role="status" className="p-8">Uğur hazırlanıyor…</div>}>
     <Kapinator key={currentUserId} onBack={()=>setSelectedGame('hub')}/>
   </Suspense>;
@@ -600,6 +605,14 @@ function GamesContent({
 
   // Games definition list
   const allGames = [
+    {
+      id:'kapsguesser',title:'KapsGuesser',subtitle:'Sokakları keşfet, dünyada nerede olduğunu bul.',
+      category:['strategy','arcade'],badge:'YENİ',badgeColor:'bg-lime-300 text-slate-950',
+      gradient:'from-teal-900 via-cyan-900 to-indigo-950',icon:'🌍',capacity:'1–12 oyuncu',activeRooms:0,
+      features:['360° sokak keşfi','Özel odalar ve dereceli maçlar'],
+      preview:<div className="w-full rounded-xl bg-slate-950 p-4 text-center font-black tracking-wider text-lime-300">◎ KAPS GUESSER</div>,
+      actionPrimary:'Keşfe başla',onClick:()=>setSelectedGame('kapsguesser')
+    },
     {
       id:'kapinator',title:'Kapinatör',subtitle:'Uğur aklındaki arkadaşını bulabilecek mi?',
       category:['strategy','arcade'],badge:'YENİ',badgeColor:'bg-violet-100 text-violet-900',

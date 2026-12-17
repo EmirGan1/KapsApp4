@@ -1,0 +1,93 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import { createClient } from "@libsql/client";
+import { registerGuesser, choose, distance } from "../src/server/guesser";
+import atlas from "../src/server/guesserAtlas.json";
+
+test("geodesic distance and exclusions", () => {
+  assert.equal(distance([0, 0], [0, 0]), 0);
+  assert.ok(Math.abs(distance([0, 179], [0, -179]) - 222.39) < 0.1);
+  const pool = ["a", "b", "c", "d"].map((image) => ({
+    image,
+    city: image,
+    point: [1, 2] as [number, number],
+    region: "x",
+  }));
+  for (let i = 0; i < 100; i++)
+    assert.equal(choose(pool, new Set(["a"]), ["b"], ["c"]).image, "d");
+  const ids = atlas.flatMap((row) => (row[2] as any[]).map((x) => x[0]));
+  assert.equal(ids.length, new Set(ids).size);
+});
+test("rooms, private guesses, server scoring, ranked forfeits and reconnect", async (t) => {
+  const db = createClient({ url: "file::memory:" });
+  await db.execute("CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT)");
+  await db.execute("INSERT INTO users VALUES(1,'A'),(2,'B'),(3,'C')");
+  process.env.MAPILLARY_CLIENT_TOKEN = "test";
+  const app = express();
+  app.use(express.json());
+  registerGuesser(app, db, async (req) =>
+    req.headers.user
+      ? { id: Number(req.headers.user), username: "U" + req.headers.user }
+      : null,
+  );
+  const srv = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => srv.once("listening", () => resolve(true)));
+  t.after(() => {
+    srv.close();
+    db.close();
+  });
+  let code = "";
+  async function call(user: number, op: string, params = {}, status = 200) {
+    const resp = await fetch(
+      "http://127.0.0.1:" + (srv.address() as any).port + "/api/guesser",
+      {
+        method: "POST",
+        headers: { user: String(user), "Content-Type": "application/json" },
+        body: JSON.stringify({ op, code, ...params }),
+      },
+    );
+    const x = await resp.json();
+    assert.equal(resp.status, status, JSON.stringify(x));
+    return x;
+  }
+  const settings = {
+    region: "Türkiye",
+    rounds: 1,
+    capacity: 2,
+    seconds: 60,
+    move: true,
+  };
+  code = (await call(1, "create", settings)).code;
+  await call(2, "join");
+  await call(3, "join", {}, 400);
+  await call(2, "start", {}, 400);
+  const g = await call(1, "start");
+  assert.equal(g.image, (await call(2, "state")).image);
+  assert.equal(g.answer, undefined);
+  await call(3, "state", {}, 400);
+  await call(1, "guess", { guess: [91, 0], round: 1 }, 400);
+  assert.equal((await call(1, "loaded", { round: 1 })).loading, true);
+  assert.equal((await call(2, "loaded", { round: 1 })).loading, false);
+  const [_, lon, lat] = atlas
+    .flatMap((row) => row[2] as any[])
+    .find((x) => x[0] === g.image);
+  await call(1, "guess", { guess: [lat, lon], round: 1 });
+  await call(1, "guess", { guess: [0, 0], round: 1 }, 400);
+  assert.equal((await call(2, "state")).players[0].guess, undefined);
+  const final = await call(2, "guess", { guess: [0, 0], round: 1 });
+  assert.equal(final.players[0].total, 5000);
+  assert.equal(final.phase, "end");
+  const solo = await call(1, "create", { ...settings, solo: true });
+  assert.notEqual(solo.image, g.image);
+  code = solo.code;
+  await call(1, "leave");
+  code = (await call(1, "create", { ...settings, ranked: true })).code;
+  await call(2, "join");
+  assert.equal((await call(1, "start")).rounds, 5);
+  await call(2, "leave");
+  assert.equal((await call(1, "state")).phase, "end");
+  const home = await call(1, "home");
+  assert.equal(home.stats.rating, 1016);
+  assert.equal(home.leaders.length, 2);
+});

@@ -1,0 +1,688 @@
+import { useState, useEffect, useRef } from "react";
+import { useLocation } from "react-router-dom";
+import type { Socket } from "socket.io-client";
+import {
+  Compass,
+  Globe2,
+  MapPinned,
+  Trophy,
+  RotateCcw,
+  ArrowLeft,
+  Users,
+  Copy,
+  Timer,
+} from "lucide-react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import "mapillary-js/dist/mapillary.css";
+import { getApiUrl, getAuthHeaders } from "../utils/api";
+import { InvitePlayer } from "./ActivityInvites";
+import "./guesser.css";
+
+type Pin = [number, number];
+type Player = {
+  id: number;
+  name: string;
+  total: number;
+  ready: boolean;
+  guess?: Pin;
+  km?: number;
+  points?: number;
+  left?: boolean;
+  delta?: number;
+};
+type Game = {
+  loading?: boolean;
+  code: string;
+  players: Player[];
+  host: number;
+  me: number;
+  solo: boolean;
+  ranked: boolean;
+  move: boolean;
+  seconds: number;
+  capacity: number;
+  region: string;
+  round: number;
+  rounds: number;
+  phase: "lobby" | "play" | "result" | "end";
+  until: number;
+  now: number;
+  answer?: Pin;
+  image: string;
+  token: string;
+};
+type Stats = { rating: number; games: number; username: string };
+type Home = {
+  counts: Record<string, number>;
+  leaders: Stats[];
+  stats?: Stats;
+  active?: string;
+  configured: boolean;
+};
+const tier = (n: number) =>
+  n >= 1400
+    ? "Efsane"
+    : n >= 1250
+      ? "Usta"
+      : n >= 1150
+        ? "Elmas"
+        : n >= 1050
+          ? "Altın"
+          : n >= 950
+            ? "Gümüş"
+            : "Bronz";
+const regionName = (r: string) =>
+  r === "Kuzey" || r === "Güney" ? r + " Amerika" : r;
+async function api(op: string, data: object = {}) {
+  const response = await fetch(getApiUrl("/api/guesser"), {
+    method: "POST",
+    headers: getAuthHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ op, ...data }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const value = await response.json().catch(() => null);
+  if (!response.ok || !value)
+    throw Error(value?.error || "Oturumunu ve bağlantını kontrol et.");
+  return value;
+}
+function Street({ game: g, onLoad }: { game: Game; onLoad: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [retry, reset] = useState(0),
+    [status, set] = useState("Sokak yükleniyor…");
+  useEffect(() => {
+    let disposed = false,
+      viewer: import("mapillary-js").Viewer | undefined;
+    set("Sokak yükleniyor…");
+    const timeout = setTimeout(
+      () => set("Görüntü gecikti. Başlangıca dönerek tekrar dene."),
+      18000,
+    );
+    import("mapillary-js")
+      .then(async ({ Viewer }) => {
+        if (disposed) return;
+        viewer = new Viewer({
+          container: ref.current!,
+          accessToken: g.token,
+          component: {
+            cover: false,
+            direction: g.move,
+            sequence: g.move,
+            keyboard: g.move,
+            attribution: true,
+          },
+        });
+        await viewer.moveTo(g.image);
+        if (!disposed) {
+          clearTimeout(timeout);
+          set("");
+          onLoad();
+        }
+      })
+      .catch(() => {
+        if (!disposed) {
+          clearTimeout(timeout);
+          if (!retry) {
+            reset(1);
+            return;
+          }
+          set("Görüntü açılamadı. WebGL ve bağlantını kontrol et.");
+        }
+      });
+    return () => {
+      disposed = true;
+      clearTimeout(timeout);
+      viewer?.remove();
+    };
+  }, [g.image, retry]);
+  return (
+    <>
+      <div className="kg-street" ref={ref} />
+      {status && <div className="kg-message">{status}</div>}
+      <button className="kg-return" onClick={() => reset((n) => n + 1)}>
+        <RotateCcw size={16} />
+        Başlangıca dön
+      </button>
+    </>
+  );
+}
+function Atlas({
+  pin,
+  select,
+  game,
+}: {
+  pin?: Pin;
+  select?: (p: Pin) => void;
+  game: Game;
+}) {
+  const el = useRef<HTMLDivElement>(null);
+  const map = useRef<L.Map>(null),
+    marker = useRef<L.CircleMarker>(null);
+  useEffect(() => {
+    const m = (map.current = L.map(el.current!, {
+      minZoom: 1,
+      maxZoom: 18,
+      worldCopyJump: true,
+    }).setView([20, 0], 1));
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution:
+        '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(m);
+    if (select)
+      m.on("click", (e) => {
+        const p = e.latlng.wrap();
+        select([p.lat, p.lng]);
+      });
+    if (game.answer) {
+      const target = game.answer;
+      const bounds = L.latLngBounds([target]);
+      for (const p of game.players)
+        if (p.guess) {
+          const point: Pin = [
+            p.guess[0],
+            p.guess[1] + 360 * Math.round((target[1] - p.guess[1]) / 360),
+          ];
+          const color = p.id === game.me ? "#5b21b6" : "#155e75";
+          L.polyline([point, target], { color, dashArray: "5 6" }).addTo(m);
+          const label = document.createElement("strong");
+          label.textContent = p.name;
+          L.circleMarker(point, { color, fillOpacity: 1, radius: 6 })
+            .addTo(m)
+            .bindTooltip(label);
+          bounds.extend(point);
+        }
+      L.circleMarker(target, {
+        color: "#17251d",
+        fillColor: "#bafa48",
+        fillOpacity: 1,
+        radius: 9,
+      })
+        .addTo(m)
+        .bindTooltip("Gerçek konum", { permanent: true, direction: "top" });
+      m.fitBounds(bounds, { padding: [42, 42], maxZoom: 14 });
+    }
+    const observer = new ResizeObserver(() => m.invalidateSize());
+    observer.observe(el.current!);
+    return () => {
+      observer.disconnect();
+      m.remove();
+      marker.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (pin && map.current) {
+      marker.current?.remove();
+      marker.current = L.circleMarker(pin, {
+        color: "white",
+        weight: 3,
+        fillColor: "#6d28d9",
+        fillOpacity: 1,
+        radius: 9,
+      }).addTo(map.current);
+    }
+  }, [pin]);
+  return <div className="kg-map" ref={el} />;
+}
+export default function KapsGuesser({
+  onExit,
+  socket,
+}: {
+  onExit: () => void;
+  socket: Socket | null;
+}) {
+  const location = useLocation();
+  const [home, setHome] = useState<Home>(),
+    [game, setGame] = useState<Game>(),
+    [error, err] = useState(""),
+    [busy, setBusy] = useState(false);
+  const [mode, modeSet] = useState("Tek kişi"),
+    [region, area] = useState("Dünya"),
+    [rounds, count] = useState(5),
+    [seconds, time] = useState(90),
+    [capacity, size] = useState(4),
+    [move, moving] = useState(true);
+  const [code, type] = useState(""),
+    [pin, select] = useState<Pin>(),
+    [large, expand] = useState(false),
+    [clock, tick] = useState(0),
+    [copied, copy] = useState(false);
+  const loaded = useRef(""),
+    version = useRef(0),
+    offset = useRef(0);
+  const g = game,
+    ranked = mode === "Dereceli",
+    solo = mode === "Tek kişi";
+  async function run(op: string, body: object = {}) {
+    const v = ++version.current;
+    if (op !== "state" && op !== "loaded") {
+      setBusy(true);
+      err("");
+    }
+    try {
+      const x = await api(op, { code: g?.code, ...body });
+      if (version.current !== v) return;
+      if (op === "home") {
+        setHome(x);
+        setGame(undefined);
+      } else if (op === "leave") {
+        setGame(undefined);
+        await run("home");
+      } else {
+        if (x.round !== g?.round || x.code !== g?.code) {
+          select(undefined);
+          expand(false);
+          copy(false);
+        }
+        offset.current = x.now - Date.now();
+        tick(x.now);
+        setGame(x);
+        err("");
+      }
+    } catch (e) {
+      if (version.current === v) {
+        err((e as Error).message);
+        if (op === "state" && (e as Error).message === "Oda bulunamadı.")
+          void run("home");
+      }
+    } finally {
+      if (version.current === v) setBusy(false);
+    }
+  }
+  useEffect(() => {
+    const invite = new URLSearchParams(location.search).get("room");
+    void run("home").then(() => {
+      if (invite) void run("join", { code: invite });
+    });
+    return () => {
+      version.current++;
+    };
+  }, [location.search]);
+  useEffect(() => {
+    if (!g || g.phase === "end" || busy) return;
+    let pending = false;
+    const id = setInterval(
+      () => {
+        if (pending) return;
+        pending = true;
+        void run(g.loading && loaded.current === g.image ? "loaded" : "state", {
+          round: g.round,
+        }).finally(() => {
+          pending = false;
+        });
+      },
+      g.phase === "lobby" ? 2000 : 1500,
+    );
+    const timer = setInterval(() => tick(Date.now() + offset.current), 250);
+    return () => {
+      clearInterval(id);
+      clearInterval(timer);
+    };
+  }, [g, busy, error]);
+  const me = g?.players.find((p) => p.id === g.me);
+  const remaining = Math.max(0, Math.ceil(((g?.until || 0) - clock) / 1000));
+  const scores = g && (
+    <div className="kg-list">
+      {[...g.players]
+        .sort(
+          (a, b) => Number(!!a.left) - Number(!!b.left) || b.total - a.total,
+        )
+        .map((p, i) => (
+          <div key={p.id}>
+            <b>
+              {i + 1}. {p.name}
+              {p.id === g.me ? " · Sen" : ""}
+            </b>
+            <span>
+              {p.left
+                ? "Ayrıldı"
+                : g.phase === "lobby"
+                  ? p.id === g.host
+                    ? "Kurucu"
+                    : "Hazır"
+                  : p.km !== undefined
+                    ? p.km.toLocaleString("tr", { maximumFractionDigits: 2 }) +
+                      " km · +" +
+                      p.points
+                    : "Süre doldu"}
+            </span>
+            {g.phase !== "lobby" && (
+              <strong>
+                {p.total}{" "}
+                {p.delta !== undefined &&
+                  " (" + (p.delta > 0 ? "+" : "") + p.delta + " Elo)"}
+              </strong>
+            )}
+          </div>
+        ))}
+    </div>
+  );
+  const exit = () => {
+    if (g && g.phase !== "end") {
+      if (
+        g.ranked &&
+        g.phase !== "lobby" &&
+        !confirm("Ayrılırsan yenilmiş sayılırsın. Çıkmak istiyor musun?")
+      )
+        return;
+      void run("leave");
+    } else if (g) void run("home");
+    else onExit();
+  };
+  return (
+    <section className={"kg " + (g?.phase === "play" ? "kg-playing" : "")}>
+      <header>
+        <button onClick={exit} disabled={busy} aria-label="Geri">
+          <ArrowLeft size={18} />
+        </button>
+        <b>
+          <Compass /> Kaps<span>Guesser</span>
+        </b>
+        {g && g.phase !== "lobby" && (
+          <strong>
+            {g.round}/{g.rounds} · {me?.total} puan
+          </strong>
+        )}
+        {g?.phase === "play" && (
+          <em className={remaining <= 10 ? "urgent" : ""}>
+            <Timer size={16} />
+            {remaining}s
+          </em>
+        )}
+      </header>
+      {error && (
+        <div role="alert" className="kg-error">
+          {error}{" "}
+          <button onClick={() => (g ? err("") : void run("home"))}>
+            Tamam
+          </button>
+        </div>
+      )}
+      {!g && home && (
+        <main>
+          <article>
+            <small>
+              <Globe2 size={16} /> DÜNYA TURU
+            </small>
+            <h1>
+              Burası <i>neresi?</i>
+            </h1>
+            <p>
+              Sokağı incele, haritada bir nokta seç. Her turda en fazla 5.000
+              puan kazanabilirsin.
+            </p>
+            {!home.configured && (
+              <p>Sunucuda MAPILLARY_CLIENT_TOKEN ayarlanmalı.</p>
+            )}
+            {home.active ? (
+              <button
+                className="kg-main"
+                disabled={busy}
+                onClick={() => run("join", { code: home.active })}
+              >
+                Odana dön · {home.active}
+              </button>
+            ) : (
+              <>
+                <nav>
+                  {["Tek kişi", "Özel oda", "Dereceli"].map((m) => (
+                    <button
+                      key={m}
+                      aria-pressed={mode === m}
+                      onClick={() => modeSet(m)}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </nav>
+                <div className="kg-fields">
+                  {ranked ? (
+                    <p>
+                      Dünya · 5 tur · 90 saniye · Serbest hareket. Maç sonucu
+                      Elo puanını etkiler.
+                    </p>
+                  ) : (
+                    <>
+                      <label>
+                        Bölge
+                        <select
+                          value={region}
+                          onChange={(e) => area(e.target.value)}
+                        >
+                          {Object.keys(home.counts).map((r) => (
+                            <option key={r} value={r}>
+                              {regionName(r)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Tur sayısı
+                        <select
+                          value={rounds}
+                          onChange={(e) => count(+e.target.value)}
+                        >
+                          {[1, 3, 5, 7, 10].map((n) => (
+                            <option key={n}>{n}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Tur süresi
+                        <select
+                          value={seconds}
+                          onChange={(e) => time(+e.target.value)}
+                        >
+                          {[30, 60, 90, 120, 180, 300].map((n) => (
+                            <option key={n} value={n}>
+                              {n} saniye
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Keşif
+                        <select
+                          value={Number(move)}
+                          onChange={(e) => moving(!!+e.target.value)}
+                        >
+                          <option value="1">Sokakta ilerle</option>
+                          <option value="0">Sabit konum</option>
+                        </select>
+                      </label>
+                    </>
+                  )}
+                  {!solo && (
+                    <label>
+                      Oda kapasitesi
+                      <select
+                        value={capacity}
+                        onChange={(e) => size(+e.target.value)}
+                      >
+                        {[2, 4, 6, 8, 12].map((n) => (
+                          <option key={n} value={n}>
+                            {n} kişi
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+                <button
+                  className="kg-main"
+                  disabled={busy || !home.configured}
+                  onClick={() =>
+                    run("create", {
+                      solo,
+                      ranked,
+                      region,
+                      rounds,
+                      seconds,
+                      capacity,
+                      move,
+                    })
+                  }
+                >
+                  {solo ? "Keşfe başla" : "Oda oluştur"} →
+                </button>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void run("join", { code });
+                  }}
+                >
+                  <input
+                    placeholder="Oda kodu"
+                    aria-label="Oda kodu"
+                    maxLength={8}
+                    value={code}
+                    onChange={(e) => type(e.target.value.trim().toUpperCase())}
+                  />
+                  <button disabled={busy || code.length !== 8}>Katıl</button>
+                </form>
+              </>
+            )}
+          </article>
+          <aside>
+            <small>
+              <Trophy size={17} /> DERECELİ LİG
+            </small>
+            <h2>
+              {tier(home.stats?.rating ?? 1000)} · {home.stats?.rating ?? 1000}
+            </h2>
+            <p>{home.stats?.games || 0} maç</p>
+            <div className="kg-list">
+              {home.leaders.map((s, i) => (
+                <div key={s.username}>
+                  <b>
+                    {i + 1}. {s.username}
+                  </b>
+                  <span>{tier(s.rating)}</span>
+                  <strong>{s.rating}</strong>
+                </div>
+              ))}
+            </div>
+            {!home.leaders.length && (
+              <p>İlk dereceli maçı tamamlayarak sıralamayı aç.</p>
+            )}
+          </aside>
+        </main>
+      )}
+      {g?.phase === "lobby" && (
+        <main>
+          <article>
+            <small>
+              <Users size={17} /> {g.ranked ? "DERECELİ" : "ÖZEL ODA"} ·{" "}
+              {g.players.length}/{g.capacity}
+            </small>
+            <h1>{g.code}</h1>
+            <p>
+              {regionName(g.region)} · {g.rounds} tur · {g.seconds} sn ·{" "}
+              {g.move ? "Serbest" : "Sabit"}
+            </p>
+            <button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(
+                    window.location.origin +
+                      "/oyunlar?oyun=kapsguesser&room=" +
+                      g.code,
+                  );
+                  copy(true);
+                } catch {
+                  err("Kopyalanamadı. Oda kodunu paylaşabilirsin.");
+                }
+              }}
+            >
+              <Copy size={16} />
+              {copied ? "Kopyalandı" : "Davet bağlantısını kopyala"}
+            </button>
+            <InvitePlayer
+              activity="kapsguesser"
+              socket={socket}
+              userId={g.me}
+              room={g.code}
+            />
+            {g.me === g.host ? (
+              <button
+                className="kg-main"
+                disabled={busy || (!g.solo && g.players.length < 2)}
+                onClick={() => run("start")}
+              >
+                Maçı başlat
+              </button>
+            ) : (
+              <p>Oda kurucusu bekleniyor…</p>
+            )}
+          </article>
+          <aside>{scores}</aside>
+        </main>
+      )}
+      {g?.phase === "play" && (
+        <>
+          <Street
+            key={g.image}
+            game={g}
+            onLoad={() => {
+              loaded.current = g.image;
+            }}
+          />
+          <div className={"kg-dock " + (large ? "open" : "")}>
+            <button onClick={() => expand(!large)}>
+              <MapPinned size={16} />
+              {large ? "Küçült" : "Haritayı büyüt"}
+            </button>
+            <Atlas
+              key={g.round}
+              game={g}
+              pin={pin}
+              select={me?.ready ? undefined : select}
+            />
+            <button
+              className="kg-main"
+              disabled={g.loading || !pin || busy || me?.ready || !remaining}
+              onClick={() => run("guess", { guess: pin, round: g.round })}
+            >
+              {g.loading
+                ? "Tur hazırlanıyor…"
+                : me?.ready
+                  ? "Bekleniyor · " +
+                    g.players.filter((p) => p.ready).length +
+                    "/" +
+                    g.players.length
+                  : pin
+                    ? "Tahmini gönder"
+                    : "Haritada işaretle"}
+            </button>
+          </div>
+        </>
+      )}
+      {g?.answer && (
+        <main>
+          <article>
+            <small>{g.phase === "end" ? "MAÇ SONUCU" : "TUR SONUCU"}</small>
+            <h2>
+              {me?.km === undefined
+                ? "Tahmin yok"
+                : me.km.toLocaleString("tr", { maximumFractionDigits: 2 }) +
+                  " km · +" +
+                  me.points +
+                  " puan"}
+            </h2>
+            <Atlas game={g} />
+          </article>
+          <aside>
+            <small>PUAN TABLOSU</small>
+            {scores}
+            {g.phase === "end" ? (
+              <button className="kg-main" onClick={() => run("home")}>
+                Yeni oyun
+              </button>
+            ) : (
+              <p>Sonraki tur · {remaining} sn</p>
+            )}
+          </aside>
+        </main>
+      )}
+    </section>
+  );
+}

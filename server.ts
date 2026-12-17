@@ -1,3 +1,4 @@
+import { registerGuesser } from "./src/server/guesser";
 import { registerKapinator } from "./src/server/kapinator";
 import { MediaStorage, persistUploadedFile } from './src/server/mediaStorage';
 import { createMediaStream, isMediaPath } from './src/server/mediaStream';
@@ -1301,6 +1302,7 @@ async function startServer() {
 
   // Global Gateway Ban Interceptor (Physical Hardware / Fingerprint Ban ONLY - NEVER CHECKS IP)
   app.use(checkDeviceBan);
+  registerGuesser(app, client, authenticateToken);
   registerKapinator(app, client, authenticateToken);
   function checkDeviceBan(req: express.Request, res: express.Response, next: express.NextFunction) {
     // Whitelist static uploads and non-API paths
