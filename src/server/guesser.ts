@@ -89,12 +89,22 @@ export function registerGuesser(
       places.filter((p) => r === "Dünya" || p.region === r).length,
     ]),
   );
+  let savedToken = "";
   let init: Promise<unknown> | undefined;
   const table = () =>
     (init ??= db
       .execute(
         'CREATE TABLE IF NOT EXISTS guesser_stats(id INTEGER PRIMARY KEY, rating INTEGER DEFAULT 1000, games INTEGER DEFAULT 0, recent TEXT DEFAULT "[]")',
       )
+      .then(async () => {
+        await db.execute(
+          "CREATE TABLE IF NOT EXISTS guesser_config (id INTEGER PRIMARY KEY, client_token TEXT NOT NULL)",
+        );
+        const row = (
+          await db.execute("SELECT client_token FROM guesser_config WHERE id=1")
+        ).rows[0];
+        savedToken = String(row?.client_token || "");
+      })
       .catch((e) => {
         init = undefined;
         throw e;
@@ -257,8 +267,29 @@ export function registerGuesser(
         me: Player = { id, name: String(u.username), total: 0 };
       const b = req.body || {},
         op = b.op,
-        token = process.env.MAPILLARY_CLIENT_TOKEN?.trim();
+        envToken = process.env.MAPILLARY_CLIENT_TOKEN?.trim(),
+        token = envToken || savedToken,
+        canConfigure =
+          !envToken &&
+          Number(u.is_admin) === 1 &&
+          me.name.toLowerCase() === "emirgan";
       const fail = (error: string) => res.status(400).json({ error });
+      if (op === "configure") {
+        if (!canConfigure)
+          return res.status(403).json({ error: "Bu ayar için yetkin yok." });
+        const key =
+          typeof b.clientToken === "string" ? b.clientToken.trim() : "";
+        if (!/^MLY[|][0-9]{5,24}[|][a-zA-Z0-9_-]{20,128}$/.test(key))
+          return fail(
+            "Mapillary panelinden Access Token değerinin tamamını kopyala.",
+          );
+        await db.execute({
+          sql: "INSERT INTO guesser_config(id,client_token) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET client_token=excluded.client_token",
+          args: [key],
+        });
+        savedToken = key;
+        return res.json({ saved: true });
+      }
       if (op === "home") {
         const leaders = (
           await db.execute(
@@ -277,6 +308,7 @@ export function registerGuesser(
           stats,
           active: active.get(id),
           configured: !!token,
+          canConfigure,
         });
       }
       if (!token) return fail("Sunucuda MAPILLARY_CLIENT_TOKEN ayarlanmalı.");

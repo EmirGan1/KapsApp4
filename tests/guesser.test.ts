@@ -23,12 +23,16 @@ test("rooms, private guesses, server scoring, ranked forfeits and reconnect", as
   const db = createClient({ url: "file::memory:" });
   await db.execute("CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT)");
   await db.execute("INSERT INTO users VALUES(1,'A'),(2,'B'),(3,'C')");
-  process.env.MAPILLARY_CLIENT_TOKEN = "test";
+  delete process.env.MAPILLARY_CLIENT_TOKEN;
   const app = express();
   app.use(express.json());
   registerGuesser(app, db, async (req) =>
     req.headers.user
-      ? { id: Number(req.headers.user), username: "U" + req.headers.user }
+      ? {
+          id: Number(req.headers.user),
+          username: req.headers.user === "1" ? "Emirgan" : "B",
+          is_admin: 1,
+        }
       : null,
   );
   const srv = app.listen(0, "127.0.0.1");
@@ -51,6 +55,14 @@ test("rooms, private guesses, server scoring, ranked forfeits and reconnect", as
     assert.equal(resp.status, status, JSON.stringify(x));
     return x;
   }
+  const clientToken = "MLY|123456|" + "x".repeat(32);
+  assert.equal((await call(1, "home")).configured, false);
+  await call(2, "configure", { clientToken }, 403);
+  await call(1, "configure", { clientToken: "secret" }, 400);
+  await call(1, "configure", { clientToken });
+  const setup = await call(2, "home");
+  assert.equal(setup.configured, true);
+  assert.equal(JSON.stringify(setup).includes(clientToken), false);
   const settings = {
     region: "Türkiye",
     rounds: 1,

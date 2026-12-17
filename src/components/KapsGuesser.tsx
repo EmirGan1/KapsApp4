@@ -59,6 +59,7 @@ type Home = {
   stats?: Stats;
   active?: string;
   configured: boolean;
+  canConfigure: boolean;
 };
 const tier = (n: number) =>
   n >= 1400
@@ -261,7 +262,9 @@ export default function KapsGuesser({
     try {
       const x = await api(op, { code: g?.code, ...body });
       if (version.current !== v) return;
-      if (op === "home") {
+      if (op === "configure") {
+        await run("home");
+      } else if (op === "home") {
         setHome(x);
         setGame(undefined);
       } else if (op === "leave") {
@@ -410,8 +413,52 @@ export default function KapsGuesser({
               Sokağı incele, haritada bir nokta seç. Her turda en fazla 5.000
               puan kazanabilirsin.
             </p>
-            {!home.configured && (
-              <p>Sunucuda MAPILLARY_CLIENT_TOKEN ayarlanmalı.</p>
+            {home.canConfigure ? (
+              <details open={!home.configured}>
+                <summary style={{ cursor: "pointer" }}>
+                  Mapillary bağlantısı{" "}
+                  {home.configured
+                    ? "· Anahtarı değiştir"
+                    : "· Kurulumu tamamla"}
+                </summary>
+                <p>
+                  <a
+                    href="https://www.mapillary.com/dashboard/developers"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <u>KapsApp Geo → Access Token → Copy</u>
+                  </a>{" "}
+                  ile aldığın READ anahtarını yapıştır. Oyun bunu oyuncuların
+                  tarayıcısına iletir. Client Secret kullanma.
+                </p>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    const clientToken = new FormData(form).get("clientToken");
+                    form.reset();
+                    void run("configure", { clientToken });
+                  }}
+                >
+                  <input
+                    required
+                    type="password"
+                    name="clientToken"
+                    autoComplete="off"
+                    placeholder="MLY|…"
+                    aria-label="Mapillary Access Token"
+                  />
+                  <button disabled={busy}>Kaydet</button>
+                </form>
+              </details>
+            ) : (
+              !home.configured && (
+                <p>
+                  Oyun kurulumu henüz tamamlanmadı. Yönetici Mapillary
+                  bağlantısını ayarladığında tekrar dene.
+                </p>
+              )
             )}
             {home.active ? (
               <button
