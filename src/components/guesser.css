@@ -372,3 +372,47 @@
     left: 35%;
   }
 }
+.kg-public {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #ffffff26;
+  max-height: 360px;
+  overflow: auto;
+}
+.kg-public > div {
+  display: grid;
+  gap: 7px;
+  background: #1a3342;
+  border-radius: 14px;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.kg-public button {
+  color: #152515;
+  background: #c2fa66;
+}
+.kg .kg-map .leaflet-container {
+  background: #a6d9f6 !important;
+  cursor: crosshair;
+}
+.kg .kg-map .leaflet-control-attribution {
+  font: 10px/1.3 system-ui;
+  background: #ffffffdf;
+  text-align: right;
+}
+.kg .kg-map .leaflet-control-zoom {
+  border: 0;
+  box-shadow: 0 2px 9px #0e223c38;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.kg .kg-map .leaflet-control-zoom a {
+  width: 36px;
+  height: 36px;
+  line-height: 36px;
+  color: #183950;
+}
+.kg-map .maplibregl-canvas {
+  pointer-events: none;
+}

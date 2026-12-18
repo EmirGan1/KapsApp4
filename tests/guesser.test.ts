@@ -70,7 +70,38 @@ test("rooms, private guesses, server scoring, ranked forfeits and reconnect", as
     seconds: 60,
     move: true,
   };
+  for (const ranked of [false, true]) {
+    const open = await call(1, "create", {
+      ...settings,
+      ranked,
+      isPublic: true,
+    });
+    code = open.code;
+    const list = (await call(2, "home")).rooms;
+    assert.equal(list.length, 1);
+    assert.equal(list[0].ranked, ranked);
+    assert.equal(list[0].code, undefined);
+    assert.equal(list[0].hostName, "Emirgan");
+    const publicId = list[0].publicId;
+    code = "";
+    assert.equal((await call(2, "join", { publicId })).code, open.code);
+    assert.deepEqual((await call(3, "rooms")).rooms, []);
+    await call(3, "join", { publicId }, 400);
+    code = open.code;
+    await call(2, "leave");
+    assert.equal((await call(3, "rooms")).rooms.length, 1);
+    await call(1, "leave");
+    await call(3, "join", { publicId }, 400);
+  }
+  code = (await call(1, "create", { ...settings, capacity: 4, isPublic: true }))
+    .code;
+  await call(2, "join");
+  await call(1, "start");
+  assert.deepEqual((await call(3, "rooms")).rooms, []);
+  await call(2, "leave");
   code = (await call(1, "create", settings)).code;
+  assert.deepEqual((await call(3, "rooms")).rooms, []);
+  await call(3, "join", { publicId: "invalid" }, 400);
   await call(2, "join");
   await call(3, "join", {}, 400);
   await call(2, "start", {}, 400);
@@ -202,4 +233,20 @@ test("known capture gaps and identical GPS points are skipped", () => {
     destinations({ ...frame, id: "c" }, ids, "next", 5, points),
     [],
   );
+});
+
+import { guesserStyle, english } from "../src/components/guesserMap";
+test("all place, road and water labels prefer English and exclude bilingual name fields", () => {
+  const labels = guesserStyle().layers.filter((l) => l.type === "symbol");
+  assert.ok(labels.length >= 7);
+  for (const l of labels)
+    if (l.type === "symbol")
+      assert.deepEqual(l.layout?.["text-field"], english);
+  assert.deepEqual(english, [
+    "coalesce",
+    ["get", "name:en"],
+    ["get", "name_en"],
+    ["get", "name:latin"],
+    "",
+  ]);
 });

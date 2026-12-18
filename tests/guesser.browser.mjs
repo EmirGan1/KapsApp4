@@ -22,6 +22,19 @@ createRoot(document.querySelector('#root')).render(<BrowserRouter><K onExit={()=
     {
       name: "street",
       setup(b) {
+        b.onResolve({ filter: /^\.\/guesserLayer$/ }, () => ({
+          path: "map",
+          namespace: "offline-map",
+        }));
+        b.onLoad({ filter: /.*/, namespace: "offline-map" }, () => ({
+          resolveDir: process.cwd(),
+          contents: `
+          import L from "leaflet"
+          export function englishLayer(map,error){
+            const layer=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png").on("tileerror",error).addTo(map)
+            return ()=>layer.remove()
+          }`,
+        }));
         b.onResolve({ filter: /^mapillary-js$/ }, () => ({
           path: "viewer",
           namespace: "mock",
@@ -66,6 +79,20 @@ try {
     });
     let offline = width === 390;
     const errors = [];
+    let joined;
+    const rooms = [
+      {
+        publicId: "join-id",
+        hostName: "Host",
+        region: "Dünya",
+        ranked: false,
+        seconds: 90,
+        move: true,
+        rounds: 5,
+        count: 1,
+        capacity: 4,
+      },
+    ];
     page.on("pageerror", (e) => errors.push(e.message));
     let game = {
       me: 1,
@@ -82,6 +109,8 @@ try {
       const url = new URL(route.request().url());
       if (url.pathname === "/api/guesser") {
         const { op, guess } = route.request().postDataJSON();
+        if (op === "rooms") return route.fulfill({ json: { rooms } });
+        if (op === "join") joined = route.request().postDataJSON();
         if (op === "guess")
           game = {
             ...game,
@@ -92,7 +121,7 @@ try {
         return route.fulfill({
           json:
             op === "home"
-              ? { configured: true, counts: { Dünya: 338 }, leaders: [] }
+              ? { rooms, configured: true, counts: { Dünya: 338 }, leaders: [] }
               : { ...game, now: Date.now() },
         });
       }
@@ -116,7 +145,18 @@ try {
       content: bundle.outputFiles.find((f) => f.path.endsWith(".js")).text,
     });
     page.setDefaultTimeout(3500);
-    await page.getByText(/Keşfe başla/).click();
+    await page.getByText("Çok oyunculu", { exact: true }).click();
+    await page.getByLabel("Oda görünürlüğü").selectOption("open");
+    await page.getByText("Açık oda oluştur", { exact: false }).waitFor();
+    if (width === 390) {
+      await page.getByText("Odaya katıl").click();
+      await page.locator(".kg-street").waitFor();
+      assert.equal(joined.publicId, "join-id");
+      assert.equal(joined.code, undefined);
+    } else {
+      await page.getByText("Tek kişi", { exact: true }).click();
+      await page.getByText(/Keşfe başla/).click();
+    }
     await page.waitForFunction(() => window.frameId === "42");
     const street = page.locator(".kg-street");
     const tap = () => (width < 1000 ? street.tap() : street.click());

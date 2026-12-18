@@ -30,3 +30,9 @@ Adımlar yaklaşık 5, 30 veya 60 metre hedefler. Yakındaki karelerin koordinat
 
 - Node 22 veya üzeri ile `node --import tsx --test tests/guesser.test.ts tests/guesser.simulation.test.ts` çalıştırın. Simülasyon yerel HTTP sunucusu, geçici veritabanı ve sanal saat kullanır. Gerçek harici görüntü isteği yapmaz.
 - Üretim derlemesinden sonra Chromium ile `node tests/guesser.browser.mjs` çalıştırın. Gerekiyorsa CHROMIUM_PATH tanımlayın. Tarayıcı testi dört ekran boyutunda sokak hareketi, sabit mod, harita ve sonuç ekranını denetler. Harici servisler taklit edilir.
+
+## Açık odalar ve harita
+
+Çok oyunculu ve dereceli maçlarda varsayılan oda özeldir. Herkese açık seçildiğinde oturum açmış oyuncular davet kodu girmeden katılabilir. Oyun ekranındaki liste altı saniyede bir yenilenir. Maç başladığında, kapasite dolduğunda veya kurucudan 45 saniye haber alınmadığında oda listeden kalkar.
+
+Tahmin ve sonuç haritaları OpenFreeMap vektör verilerini MapLibre ile gösterir. Etiketlerde İngilizce ad, yoksa Latin harfli ad kullanılır. Tarayıcıda WebGL ve tiles.openfreemap.org erişimi gerekir.

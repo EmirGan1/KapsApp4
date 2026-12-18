@@ -17,6 +17,8 @@ type Player = {
   delta?: number;
 };
 type Room = {
+  publicId?: string;
+  hostSeen: number;
   code: string;
   host: number;
   players: Player[];
@@ -83,6 +85,27 @@ export function registerGuesser(
 ) {
   const rooms = new Map<string, Room>();
   const active = new Map<number, string>();
+  const listed = (r: Room) =>
+    !!r.publicId &&
+    !r.solo &&
+    r.phase === "lobby" &&
+    r.players.length < r.capacity &&
+    Date.now() - r.hostSeen < 45000;
+  const openRooms = () =>
+    Array.from(rooms.values())
+      .reverse()
+      .filter(listed)
+      .map((r) => ({
+        publicId: r.publicId,
+        hostName: r.players.find((p) => p.id === r.host)?.name,
+        ranked: r.ranked,
+        region: r.region,
+        rounds: r.rounds,
+        seconds: r.seconds,
+        move: r.move,
+        capacity: r.capacity,
+        count: r.players.length,
+      }));
   const counts = Object.fromEntries(
     ["Dünya", ...new Set(places.map((p) => p.region))].map((r) => [
       r,
@@ -290,6 +313,7 @@ export function registerGuesser(
         savedToken = key;
         return res.json({ saved: true });
       }
+      if (op === "rooms") return res.json({ rooms: openRooms() });
       if (op === "home") {
         const leaders = (
           await db.execute(
@@ -304,6 +328,7 @@ export function registerGuesser(
         ).rows[0];
         return res.json({
           counts,
+          rooms: openRooms(),
           leaders,
           stats,
           active: active.get(id),
@@ -313,6 +338,12 @@ export function registerGuesser(
       }
       if (!token) return fail("Sunucuda MAPILLARY_CLIENT_TOKEN ayarlanmalı.");
       let r = rooms.get(String(b.code).toUpperCase());
+      if (op === "join" && b.publicId !== undefined) {
+        r = Array.from(rooms.values()).find(
+          (room) => listed(room) && room.publicId === b.publicId,
+        );
+        if (!r) return fail("Oda doldu veya artık açık değil.");
+      }
       if (op === "create") {
         if (active.has(id)) return fail("Önce açık odana dön.");
         if (rooms.size >= 500) return fail("Odalar dolu.");
@@ -337,6 +368,11 @@ export function registerGuesser(
         r = {
           code,
           host: id,
+          hostSeen: Date.now(),
+          publicId:
+            !solo && b.isPublic === true
+              ? randomBytes(12).toString("hex")
+              : undefined,
           players: [me],
           solo,
           ranked,
@@ -373,11 +409,15 @@ export function registerGuesser(
       }
       if (!p || p.left) return fail("Odaya katılamadın.");
       r.touched = Date.now();
+      if (id === r.host) r.hostSeen = r.touched;
       if (op === "leave" && r.phase !== "end") {
         if (r.phase === "lobby") {
           r.players = r.players.filter((q) => q !== p);
           if (!r.players.length) rooms.delete(r.code);
-          else if (r.host === id) r.host = r.players[0].id;
+          else if (r.host === id) {
+            r.host = r.players[0].id;
+            r.hostSeen = Date.now();
+          }
         } else p.left = true;
         active.delete(id);
         await advance(r);
@@ -411,7 +451,16 @@ export function registerGuesser(
         p.guess = g as Point;
       }
       await advance(r);
-      const { seen, cities, place, busy, touched, players, ...publicRoom } = r;
+      const {
+        seen,
+        cities,
+        place,
+        busy,
+        touched,
+        hostSeen,
+        players,
+        ...publicRoom
+      } = r;
       res.json({
         ...publicRoom,
         me: id,

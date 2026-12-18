@@ -41,6 +41,7 @@ type Player = {
   delta?: number;
 };
 type Game = {
+  publicId?: string;
   loading?: boolean;
   code: string;
   players: Player[];
@@ -62,7 +63,12 @@ type Game = {
   token: string;
 };
 type Stats = { rating: number; games: number; username: string };
+type OpenRoom = Pick<
+  Game,
+  "capacity" | "ranked" | "move" | "region" | "rounds" | "seconds"
+> & { publicId: string; count: number; hostName: string };
 type Home = {
+  rooms?: OpenRoom[];
   counts: Record<string, number>;
   leaders: Stats[];
   stats?: Stats;
@@ -421,7 +427,7 @@ function Atlas({
 }) {
   const el = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
-  const tiles = useRef<L.TileLayer>(null);
+  const retryLayer = useRef<() => void>(null);
   const selectNow = useRef(select);
   selectNow.current = select;
   const map = useRef<L.Map>(null),
@@ -432,15 +438,31 @@ function Atlas({
       maxZoom: 18,
       worldCopyJump: true,
     }).setView([20, 0], 1));
-    tiles.current = L.tileLayer(
-      "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-      {
-        attribution:
-          '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      },
-    )
-      .on("tileerror", () => setFailed(true))
-      .addTo(m);
+    m.attributionControl.setPrefix(false);
+    m.attributionControl.addAttribution(
+      '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://openmaptiles.org" target="_blank" rel="noopener">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>',
+    );
+    let destroyed = false,
+      started = false,
+      removeLayer: (() => void) | undefined;
+    const load = () => {
+      if (destroyed || !el.current?.clientWidth || !el.current.clientHeight)
+        return;
+      started = true;
+      removeLayer?.();
+      import("./guesserLayer")
+        .then(({ englishLayer }) => {
+          if (!destroyed)
+            removeLayer = englishLayer(m, () => {
+              if (!destroyed) setFailed(true);
+            });
+        })
+        .catch(() => {
+          if (!destroyed) setFailed(true);
+        });
+    };
+    retryLayer.current = load;
+    load();
     if (select)
       m.on("click", (e) => {
         const p = e.latlng.wrap();
@@ -477,11 +499,14 @@ function Atlas({
     const observer = new ResizeObserver(() => {
       if (el.current?.clientHeight && el.current.clientWidth)
         m.invalidateSize({ animate: false });
+      if (!started) load();
     });
     observer.observe(el.current!);
     return () => {
       observer.disconnect();
-      tiles.current?.off("tileerror");
+      destroyed = true;
+      removeLayer?.();
+      retryLayer.current = null;
       m.remove();
       map.current = null;
       marker.current = null;
@@ -513,7 +538,7 @@ function Atlas({
           className="kg-retry"
           onClick={() => {
             setFailed(false);
-            tiles.current?.redraw();
+            retryLayer.current?.();
           }}
         >
           Haritayı yeniden yükle
@@ -534,6 +559,7 @@ export default function KapsGuesser({
     [game, setGame] = useState<Game>(),
     [error, err] = useState(""),
     [busy, setBusy] = useState(false);
+  const [isPublic, visibility] = useState(false);
   const [mode, modeSet] = useState("Tek kişi"),
     [region, area] = useState("Dünya"),
     [rounds, count] = useState(5),
@@ -641,6 +667,31 @@ export default function KapsGuesser({
       clearInterval(timer);
     };
   }, [g, busy, error]);
+  useEffect(() => {
+    if (!home || g || home.active || busy) return;
+    let disposed = false,
+      pending = false;
+    const refresh = async () => {
+      if (document.hidden || pending) return;
+      pending = true;
+      try {
+        const data = await api("rooms");
+        if (!disposed)
+          setHome((prev) => (prev ? { ...prev, rooms: data.rooms } : prev));
+      } catch {
+        /* Keep the last list until the next refresh. */
+      } finally {
+        pending = false;
+      }
+    };
+    const interval = setInterval(refresh, 6000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      disposed = true;
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [!!home, home?.active, !!g, busy]);
   const me = g?.players.find((p) => p.id === g.me);
   const remaining = Math.max(0, Math.ceil(((g?.until || 0) - clock) / 1000));
   const scores = g && (
@@ -794,7 +845,7 @@ export default function KapsGuesser({
             ) : (
               <>
                 <nav>
-                  {["Tek kişi", "Özel oda", "Dereceli"].map((m) => (
+                  {["Tek kişi", "Çok oyunculu", "Dereceli"].map((m) => (
                     <button
                       key={m}
                       aria-pressed={mode === m}
@@ -863,6 +914,18 @@ export default function KapsGuesser({
                   )}
                   {!solo && (
                     <label>
+                      Oda görünürlüğü
+                      <select
+                        value={isPublic ? "open" : "private"}
+                        onChange={(e) => visibility(e.target.value === "open")}
+                      >
+                        <option value="private">Özel · Davetle</option>
+                        <option value="open">Herkese açık</option>
+                      </select>
+                    </label>
+                  )}
+                  {!solo && (
+                    <label>
                       Oda kapasitesi
                       <select
                         value={capacity}
@@ -882,6 +945,7 @@ export default function KapsGuesser({
                   disabled={busy || !home.configured}
                   onClick={() =>
                     run("create", {
+                      isPublic: !solo && isPublic,
                       solo,
                       ranked,
                       region,
@@ -892,7 +956,12 @@ export default function KapsGuesser({
                     })
                   }
                 >
-                  {solo ? "Keşfe başla" : "Oda oluştur"} →
+                  {solo
+                    ? "Keşfe başla"
+                    : isPublic
+                      ? "Açık oda oluştur"
+                      : "Özel oda oluştur"}{" "}
+                  →
                 </button>
                 <form
                   onSubmit={(e) => {
@@ -913,6 +982,38 @@ export default function KapsGuesser({
             )}
           </article>
           <aside>
+            {!home.active && (
+              <section className="kg-public">
+                <small>
+                  <Users size={17} /> AÇIK ODALAR · {home.rooms?.length ?? 0}
+                </small>
+                {!home.rooms?.length ? (
+                  <p>
+                    Şu an açık oda yok. Çok oyunculu veya dereceli modda herkese
+                    açık bir oda oluşturabilirsin.
+                  </p>
+                ) : (
+                  home.rooms.map((room) => (
+                    <div key={room.publicId}>
+                      <b>
+                        {room.hostName} · {room.count}/{room.capacity}
+                      </b>
+                      <p>
+                        {room.ranked ? "Dereceli" : "Normal"} ·{" "}
+                        {regionName(room.region)} · {room.rounds} tur ·{" "}
+                        {room.seconds} sn · {room.move ? "Serbest" : "Sabit"}
+                      </p>
+                      <button
+                        disabled={busy || !home.configured}
+                        onClick={() => run("join", { publicId: room.publicId })}
+                      >
+                        Odaya katıl
+                      </button>
+                    </div>
+                  ))
+                )}
+              </section>
+            )}
             <small>
               <Trophy size={17} /> DERECELİ LİG
             </small>
@@ -941,8 +1042,9 @@ export default function KapsGuesser({
         <main>
           <article>
             <small>
-              <Users size={17} /> {g.ranked ? "DERECELİ" : "ÖZEL ODA"} ·{" "}
-              {g.players.length}/{g.capacity}
+              <Users size={17} /> {g.ranked ? "DERECELİ · " : ""}
+              {g.publicId ? "HERKESE AÇIK" : "ÖZEL ODA"} · {g.players.length}/
+              {g.capacity}
             </small>
             <h1>{g.code}</h1>
             <p>
