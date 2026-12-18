@@ -194,6 +194,7 @@ export interface PersonalVocabItemDTO {
 }
 
 export interface PersonalQuestion {
+  swatch?: string;
   id: string;
   vocabId: string;
   vocabIds: string[];

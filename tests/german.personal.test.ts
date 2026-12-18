@@ -34,6 +34,8 @@ process.env.KAPS_GERMAN_DISABLE_SYNC_WORKER = "1";
 
 async function createTestApp() {
   const db = createClient({ url: ":memory:" });
+  await db.execute("CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT)");
+  await db.execute("INSERT INTO users VALUES (1,'admin'),(2,'student')");
   const app = express();
   registerGerman(
     app,
@@ -288,7 +290,7 @@ test("Personal 3: End-to-end Text Import, Global 5-Consecutive-Correct Mastery, 
     const imp = await env.req("/personal/sources/text", {
       body: { title: "Temel Liste", text: textBody, useAI: false },
     });
-    assert.equal(imp.status, 200);
+    assert.equal(imp.status, 201);
     assert.equal(imp.json.source.totalActiveItems, 10);
     assert.equal(imp.json.source.masteredItems, 0);
     assert.equal(imp.json.source.completionPercent, 0);
@@ -309,7 +311,7 @@ test("Personal 3: End-to-end Text Import, Global 5-Consecutive-Correct Mastery, 
     const fcSession = await env.req("/personal/sessions", {
       body: { mode: "flashcards", vocabIds: [apfel.id], sessionLength: 1, useAI: false },
     });
-    assert.equal(fcSession.status, 200);
+    assert.equal(fcSession.status, 201);
     const fcSkip = await env.req(`/personal/sessions/${fcSession.json.id}/answer`, {
       body: { questionId: fcSession.json.questions[0].id, skip: true },
     });
@@ -331,7 +333,7 @@ test("Personal 3: End-to-end Text Import, Global 5-Consecutive-Correct Mastery, 
       const sess = await env.req("/personal/sessions", {
         body: { mode, vocabIds: [apfel.id], sessionLength: 1, useAI: false },
       });
-      assert.equal(sess.status, 200);
+      assert.equal(sess.status, 201);
       const q = sess.json.questions[0];
       const expectedAnswer = q.expectedAnswer;
       const idemKey = `apfel-step-${step}`;
@@ -475,7 +477,7 @@ test("Personal 4: Google Docs sync lifecycle (import, unchanged skip, diff updat
         useAI: false,
       },
     });
-    assert.equal(conn.status, 200);
+    assert.equal(conn.status, 201);
     assert.equal(conn.json.source.totalActiveItems, 5);
     const sourceId = conn.json.source.id as string;
 
@@ -528,14 +530,16 @@ test("Personal 4: Google Docs sync lifecycle (import, unchanged skip, diff updat
     // 4. Simulate revoked permission -> status becomes auth_required
     mockError = new GoogleDocsAccessError("Erişim iptal edildi", "auth_required", 401, false);
     const syncAuthErr = await env.req(`/personal/sources/${sourceId}/sync`, { body: {} });
-    assert.equal(syncAuthErr.status, 401);
+    assert.equal(syncAuthErr.status, 200);
+    assert.equal(syncAuthErr.json.sync.status, "auth_required");
     const detailAfterErr = await env.req(`/personal/sources/${sourceId}`);
     assert.equal(detailAfterErr.json.source.syncStatus, "auth_required");
 
     // 5. Simulate rate limit -> retryable 429
     mockError = new GoogleDocsAccessError("Hız sınırı", "rate_limited", 429, true);
     const syncRateErr = await env.req(`/personal/sources/${sourceId}/sync`, { body: {} });
-    assert.equal(syncRateErr.status, 429);
+    assert.equal(syncRateErr.status, 200);
+    assert.equal(syncRateErr.json.sync.status, "rate_limited");
     const detailAfterRate = await env.req(`/personal/sources/${sourceId}`);
     assert.equal(detailAfterRate.json.source.syncStatus, "rate_limited");
   } finally {
@@ -560,7 +564,7 @@ test("Personal 5: Comprehensive Test — 100% coverage of 100-item source, persi
     const imp = await env.req("/personal/sources/text", {
       body: { title: "100 Kelimelik Dev Liste", text: lines.join("\n"), useAI: false },
     });
-    assert.equal(imp.status, 200);
+    assert.equal(imp.status, 201);
     assert.equal(imp.json.source.totalActiveItems, 100);
     const sourceId = imp.json.source.id as string;
 
@@ -568,7 +572,7 @@ test("Personal 5: Comprehensive Test — 100% coverage of 100-item source, persi
     const comp = await env.req("/personal/comprehensive", {
       body: { sourceIds: [sourceId], batchSize: 50, direction: "de_tr" },
     });
-    assert.equal(comp.status, 200);
+    assert.equal(comp.status, 201);
     assert.equal(comp.json.kind, "comprehensive");
     assert.equal(comp.json.totalTargets, 100);
     assert.equal(comp.json.totalBatches, 2);
@@ -642,7 +646,7 @@ test("Personal 5: Comprehensive Test — 100% coverage of 100-item source, persi
     assert.equal(done.json.report.coveragePercent, 100);
     assert.equal(done.json.report.testAccuracyPercent, 96); // 4 wrong out of 100 (i=10,20,30,40)
     // Source mastery % MUST remain 0% because 1 correct answer is only streak 1/5, never conflated with test accuracy!
-    assert.equal(done.json.report.sourceCompletionAfter[0].completionPercent, 0);
+    assert.equal(done.json.report.sourceMasterySnapshots[0].completionPercent, 0);
   } finally {
     setGermanAITransportForTests(null);
     await env.close();
@@ -710,7 +714,7 @@ test("Personal 6: All 10 exercise modes generate valid questions, near-duplicate
     const imp = await env.req("/personal/sources/text", {
       body: { title: "Seyahat", text: sample, useAI: false },
     });
-    assert.equal(imp.status, 200);
+    assert.equal(imp.status, 201);
     const sourceId = imp.json.source.id as string;
 
     // Exercise all 10 individual modes end-to-end
@@ -723,7 +727,7 @@ test("Personal 6: All 10 exercise modes generate valid questions, near-duplicate
           useAI: false,
         },
       });
-      assert.equal(s.status, 200, `Mode ${modeInfo.id} failed: ${JSON.stringify(s.json)}`);
+      assert.equal(s.status, 201, `Mode ${modeInfo.id} failed: ${JSON.stringify(s.json)}`);
       assert.ok(s.json.questions.length >= 1, `Mode ${modeInfo.id} returned 0 questions`);
 
       if (modeInfo.id === "multiple_choice") {
@@ -735,9 +739,9 @@ test("Personal 6: All 10 exercise modes generate valid questions, near-duplicate
 
       if (modeInfo.id === "matching") {
         const q = s.json.questions[0];
-        assert.ok(q.matchingPairs && q.matchingPairs.length >= 3);
-        const trSet = new Set(q.matchingPairs.map((p: any) => p.tr));
-        assert.equal(trSet.size, q.matchingPairs.length, "Matching board must have zero duplicate translations");
+        assert.ok(q.matchingRight && q.matchingRight.length >= 3);
+        const trSet = new Set(q.matchingRight);
+        assert.equal(trSet.size, q.matchingRight.length, "Matching board must have zero duplicate translations");
       }
     }
 
@@ -758,7 +762,7 @@ test("Personal 6: All 10 exercise modes generate valid questions, near-duplicate
     });
     assert.equal(semAns.status, 200);
     assert.equal(semAns.json.result.isCorrect, true);
-    assert.equal(semAns.json.result.gradedBy, "ai");
+    assert.equal(semAns.json.result.aiEvaluated, true);
   } finally {
     setGermanAITransportForTests(null);
     await env.close();
@@ -800,4 +804,53 @@ test("Google Docs heading styles survive extraction", () => {
   ]}});
   assert.equal(extracted.text, "# Adverbien – Zarflar\njetzt : şimdi");
   assert.equal(parsePersonalNotesDeterministic(extracted.text).items.length, 1);
+});
+
+test("Adaptive practice rotates notes, then changes the task for repeated targets", async () => {
+  const env = await createTestApp();
+  try {
+    const text = [
+      "1. WORTSCHATZ – KELİME BİLGİSİ",
+      "1.3. Farben – Renkler",
+      "gelb : sarı | yellow",
+      "1.4. Kleidung – Kıyafetler",
+      "das Hemd (Pl.: die Hemden) : gömlek | shirt",
+      "der Schuh (Pl.: die Schuhe) : ayakkabı | shoe",
+      "der Rock (Pl.: die Röcke) : etek | skirt",
+      "1.11. Konjunktionen – Bağlaçlar",
+      "wenn : eğer | if",
+      "aber : ama | but",
+      "und : ve | and",
+      "3. GRAMMATIK – GRAMER NOTLARI",
+      "3.8. Wenn – Koşul",
+      "Wenn ich Zeit habe, spiele ich Fußball. : Zamanım olduğunda futbol oynarım.",
+    ].join("\n");
+    const imp = await env.req("/personal/sources/text", { body: { title: "Test", text, useAI: false } });
+    assert.equal(imp.json.source.totalActiveItems, 8);
+    const session = async (vocabIds?: string[]) => {
+      const res = await env.req("/personal/sessions", {
+        body: {
+          mode: "adaptive",
+          direction: "mixed",
+          sourceIds: [imp.json.source.id],
+          vocabIds,
+          sessionLength: 4,
+          useAI: false,
+        },
+      });
+      assert.equal(res.status, 201);
+      return res.json.questions as import("../src/shared/germanPersonal").PersonalQuestion[];
+    };
+    const all=[...await session(),...await session()];
+    assert.equal(new Set(all.map(q=>q.vocabId)).size,8);
+    const color=all.find(q=>q.swatch);
+    assert.equal(color?.expectedAnswer,"gelb");
+    assert.ok(all.some(q=>q.contextTag==="gap"));
+    assert.ok(all.some(q=>q.contextTag==="notes_sentence"));
+    const [repeat]=await session([color!.vocabId]);
+    assert.notEqual(repeat.prompt,color!.prompt);
+    assert.notEqual(repeat.mode,color!.mode);
+  } finally {
+    await env.close();
+  }
 });

@@ -1,3 +1,4 @@
+import { themed } from "./personalRotation";
 import { createHash, randomUUID } from "node:crypto";
 import type { Client } from "@libsql/client";
 import type {
@@ -71,23 +72,25 @@ export async function recordPersonalQuestionHistory(
   const tx = await db.transaction("write");
   try {
     for (const q of questions) {
-      await tx.execute({
-        sql: `INSERT INTO german_personal_question_history(
+      for (const vocabId of new Set(q.vocabIds)) {
+        await tx.execute({
+          sql: `INSERT INTO german_personal_question_history(
                 id, user_id, vocab_id, mode, direction, context_tag, fingerprint, prompt_text, distractors_json, created_at
               ) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-        args: [
-          randomUUID(),
-          userId,
-          q.vocabId,
-          q.mode,
-          q.direction,
-          q.contextTag,
-          q.fingerprint,
-          q.prompt.slice(0, 600),
-          JSON.stringify(q.options ?? []),
-          nowIso,
-        ],
-      });
+          args: [
+            randomUUID(),
+            userId,
+            vocabId,
+            q.mode,
+            q.direction,
+            q.contextTag,
+            q.fingerprint,
+            q.prompt.slice(0, 600),
+            JSON.stringify(q.options ?? []),
+            nowIso,
+          ],
+        });
+      }
     }
     await tx.commit();
   } catch {
@@ -451,7 +454,7 @@ export function buildSingleModeQuestion(input: {
 
   if (mode === "true_false") {
     const hashByte = createHash("sha256").update(`${seed}:${item.id}:${variationOffset}`).digest()[0];
-    const isTrue = (hashByte + slotIndex) % 2 === 0;
+    let isTrue = (hashByte + slotIndex) % 2 === 0;
     let shownTr = item.tr;
     if (!isTrue) {
       const dist = selectSemanticDistractors({
@@ -462,7 +465,9 @@ export function buildSingleModeQuestion(input: {
         count: 3,
         seed: `${seed}:tf:${item.id}:${variationOffset}`,
       });
-      shownTr = dist.distractors[variationOffset % Math.max(1, dist.distractors.length)] || "beklemek";
+      const other = dist.distractors[variationOffset % Math.max(1, dist.distractors.length)];
+      if (other && other !== item.tr) shownTr = other;
+      else isTrue = true;
     }
     const prompt = `„${item.de}“ = „${shownTr}“`;
     const expected = isTrue ? "Doğru" : "Yanlış";
@@ -780,18 +785,6 @@ export async function generatePersonalPracticeQuestions(
     return buildMatchingBoards(input.targets, seed, Math.min(5, Math.max(2, input.targets.length)));
   }
 
-  const adaptiveCycle: Array<Exclude<PersonalExerciseModeId, "matching">> = [
-    "multiple_choice",
-    "fill_blank",
-    "translation_de_tr",
-    "translation_tr_de",
-    "true_false",
-    "spelling",
-    "sentence_construction",
-    "contextual",
-    "flashcards",
-  ];
-
   const aiContextMap =
     input.useAI !== false && input.mode !== "adaptive"
       ? await tryGenerateAIContextBatch(db, input.userId, input.targets, input.mode, recentMap)
@@ -801,11 +794,78 @@ export async function generatePersonalPracticeQuestions(
   for (let idx = 0; idx < input.targets.length; idx++) {
     const item = input.targets[idx];
     const recent = recentMap.get(item.id) ?? [];
-    const chosenMode: Exclude<PersonalExerciseModeId, "matching"> =
-      input.mode === "adaptive"
-        ? pickAdaptiveModeForItem(item, adaptiveCycle, idx, recent)
-        : input.mode;
-
+    if (input.mode === "adaptive") {
+      const previous = questions.at(-1);
+      const tasks = themed(item, input.pool, seed).filter(
+        (q) => input.direction === "mixed" || q.direction === input.direction,
+      );
+      const sentence = item.de.split(/\s+/).length >= 3 && /[.!?]$/.test(item.de);
+      const modes: Array<Exclude<PersonalExerciseModeId, "matching">> = [
+        "multiple_choice",
+        "flashcards",
+        ...(input.direction !== "tr_de" ? (["true_false", "translation_de_tr"] as const) : []),
+        ...(input.direction !== "de_tr" ? (["translation_tr_de", "spelling"] as const) : []),
+      ];
+      if (sentence && input.direction !== "de_tr") modes.unshift("sentence_construction");
+      const order = deterministicShuffle(modes, seed + item.id);
+      const score = (mode: string) =>
+        (previous?.mode === mode ? 12 : 0) +
+        questions.filter((q) => q.mode === mode).length +
+        (recent.slice(0, 3).some((h) => h.mode === mode) ? 8 : 0) -
+        (sentence && mode === "sentence_construction" ? 6 : 0) -
+        (item.mastery.consecutiveCorrect >= 3 && ["spelling", "translation_tr_de"].includes(mode) ? 2 : 0);
+      order.sort((a, b) => score(a) - score(b));
+      const fresh = deterministicShuffle(tasks, seed + item.id).find(
+        (t) =>
+          t.contextTag !== previous?.contextTag &&
+          !recent.slice(0, 3).some((h) => h.contextTag === t.contextTag),
+      );
+      if (
+        fresh &&
+        questions.filter((q) => q.contextTag === fresh.contextTag).length <
+          Math.ceil(input.targets.length / 5)
+      ) {
+        questions.push(fresh);
+        continue;
+      }
+      let best: PersonalQuestion | undefined;
+      for (const mode of order) {
+        const candidate = buildSingleModeQuestion({
+          item,
+          pool: input.pool,
+          mode,
+          direction: input.direction,
+          seed,
+          recentHistory: recent,
+          slotIndex: idx,
+          aiContext:
+            mode === "sentence_construction"
+              ? { sentenceDe: item.de, sentenceTr: item.tr, contextTag: "notes_sentence" }
+              : null,
+        });
+        best ??= candidate;
+        if (
+          !recent
+            .slice(0, 3)
+            .some((h) => h.promptText === candidate.prompt || h.fingerprint === candidate.fingerprint) &&
+          !questions.some((q) => q.prompt === candidate.prompt)
+        ) {
+          best = candidate;
+          break;
+        }
+      }
+      if (best) {
+        if (
+          best.direction === "de_tr" &&
+          input.pool.some((w) => w.id !== item.id && w.de === item.de && w.tr !== item.tr)
+        ) {
+          best.subPrompt = item.category + " · " + (best.subPrompt ?? "");
+        }
+        questions.push(best);
+      }
+      continue;
+    }
+    const chosenMode = input.mode;
     let q = buildSingleModeQuestion({
       item,
       pool: input.pool,
@@ -835,27 +895,6 @@ export async function generatePersonalPracticeQuestions(
   }
 
   return questions;
-}
-
-function pickAdaptiveModeForItem(
-  item: PersonalVocabItemDTO,
-  cycle: Array<Exclude<PersonalExerciseModeId, "matching">>,
-  idx: number,
-  recent: RecentHistoryEntry[],
-): Exclude<PersonalExerciseModeId, "matching"> {
-  const lastMode = recent[0]?.mode;
-  const streak = item.mastery.consecutiveCorrect;
-  // Early learning (0-1): recognition & comprehension; Mid (2-3): fill blank / translation / contextual; Almost mastered (4): active production & strict spelling
-  const preferred: Array<Exclude<PersonalExerciseModeId, "matching">> =
-    streak <= 1
-      ? ["multiple_choice", "true_false", "flashcards", "translation_de_tr"]
-      : streak <= 3
-        ? ["fill_blank", "contextual", "translation_de_tr", "sentence_construction"]
-        : ["translation_tr_de", "spelling", "sentence_construction", "fill_blank"];
-
-  const pick = preferred[idx % preferred.length];
-  if (pick !== lastMode) return pick;
-  return preferred[(idx + 1) % preferred.length] ?? cycle[idx % cycle.length];
 }
 
 export interface GradedPersonalAnswer {
@@ -1071,7 +1110,7 @@ export async function evaluatePersonalAnswer(
     });
     const extraInfo =
       question.mode === "true_false" && question.statementIsTrue === false
-        ? ` Doğru anlamı: „${question.displayMeta.de}“ = „${question.displayMeta.tr}“.`
+        ? ` Doğru karşılık: „${question.displayMeta.de}“ = „${question.displayMeta.tr}“.`
         : "";
     return {
       isCorrect: ok,

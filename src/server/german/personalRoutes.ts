@@ -1,3 +1,4 @@
+import { rotateTargets } from "./personalRotation";
 import { randomUUID } from "node:crypto";
 import express from "express";
 import multer from "multer";
@@ -1022,7 +1023,7 @@ export function registerPersonalGermanRoutes(router: express.Router, db: Client)
         });
       }
 
-      const prioritized = sortAdaptiveVocab(filtered).slice(0, sessionLength);
+      const prioritized = await rotateTargets(db, userId, sortAdaptiveVocab(filtered), sessionLength);
       const questions = await generatePersonalPracticeQuestions(db, {
         userId,
         targets: prioritized,

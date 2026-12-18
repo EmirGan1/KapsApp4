@@ -215,7 +215,7 @@ export function PersonalLearningView({
     setError("");
     setNotice("");
     try {
-      const res = await syncPersonalGoogleDoc(sourceId, false);
+      const res = await syncPersonalGoogleDoc(sourceId, true);
       if (res.sync.unchanged) {
         setNotice("Google Docs belgesinde yeni değişiklik bulunmadı.");
       } else {
@@ -934,8 +934,8 @@ export function PersonalLearningView({
                         Akıllı Adaptif Pratik (Önerilen)
                       </div>
                       <div className="text-xs text-[var(--kg-ink-muted)] mt-0.5">
-                        Zayıf kelimelere, yeni eklenenlere ve 4/5 ustalığa yaklaşanlara öncelik vererek
-                        modları otomatik harmanlar.
+                        Renkleri görsellerle, isimleri artikel ve çoğullarıyla, bağlaçları cümle içinde çalış.
+                        Son sorularını dikkate alarak konuları ve soru türlerini değiştirir.
                       </div>
                     </div>
                   </div>

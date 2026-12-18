@@ -711,6 +711,7 @@ export function PersonalExerciseSession({
           <div className="flex flex-col gap-4">
             <div>
               <h3 className="text-xl sm:text-2xl font-extrabold text-[var(--kg-ink)] leading-snug">
+                {currentQuestion.swatch && <span className="block mb-4 h-24 w-full rounded-2xl border border-slate-400" style={{backgroundColor:currentQuestion.swatch}} role="img" aria-label="Renk örneği" />}
                 {currentQuestion.prompt}
               </h3>
               {currentQuestion.subPrompt && (

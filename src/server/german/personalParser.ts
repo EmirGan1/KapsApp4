@@ -530,6 +530,7 @@ export function parsePersonalNotesDeterministic(rawText: string): {
   const lines = cleaned.split(/\n|\u000b/u);
   const structured = /(?:KAPS GERMAN\s*[–—-]\s*Persönliche Lernnotizen|\bWORTSCHATZ\s*[–—-]\s*KELİME BİLGİSİ)/iu.test(cleaned);
   let section = 0;
+  let wrong = "", correct = "";
 
   let currentHeadingLevel: PersonalCefrLevel | null = null;
   let currentCategory = "Genel";
@@ -538,7 +539,7 @@ export function parsePersonalNotesDeterministic(rawText: string): {
   const seenSenseKeys = new Set<string>();
 
   for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i].normalize("NFC").trim();
+    let rawLine = lines[i].normalize("NFC").trim();
     if (!rawLine) continue;
 
     // Keep document structure out of the vocabulary and AI extraction pools.
@@ -546,6 +547,7 @@ export function parsePersonalNotesDeterministic(rawText: string): {
     const chapter = heading.match(/^(\d+)\.\s+([A-ZÄÖÜ][A-ZÄÖÜ\s]+)\s*[–—-]/u);
     if (structured && chapter) {
       section = Number(chapter[1]);
+      currentCategory = chapter[2].trim();
       currentHeadingLevel = null;
       continue;
     }
@@ -554,8 +556,20 @@ export function parsePersonalNotesDeterministic(rawText: string): {
       currentCategory = subsection[1].split(/\s+[–—-]\s+/u)[0].trim();
       continue;
     }
+    let correction = "";
+    if (structured && section === 6) {
+      if (/^Aufgabe\b/i.test(heading)) { wrong = correct = ""; continue; }
+      if (/^Falsch:/i.test(heading)) { wrong = heading.slice(7).trim(); correct = ""; continue; }
+      if (/^Richtig:/i.test(heading)) { correct = heading.slice(8).trim(); continue; }
+      if (!/^Türkçe:/iu.test(heading) || !wrong || !correct || wrong === correct) continue;
+      rawLine = correct + " : " + heading.slice(7).split(" / ")[0].trim();
+      correction = "Falsch: " + wrong;
+      wrong = correct = "";
+    }
     if (/^(?:seviye|hedef|diller|kelime formatı|regel|falsch|richtig|alternative|musterantwort|antwort)\s*:/iu.test(heading)) continue;
-    if (structured && ![1, 2, 4, 8].includes(section)) continue;
+    if (structured && !correction && ![1, 2, 4, 8].includes(section)) {
+      if (![3,5].includes(section) || !/^[A-ZÄÖÜ].+[.!?]\s+:\s+.+[.!?]$/u.test(heading)) continue;
+    }
     if (/^#+\s/u.test(rawLine)) {
       const level = parseCefrMarkerExtended(heading);
       if (level) currentHeadingLevel = level;
@@ -607,7 +621,7 @@ export function parsePersonalNotesDeterministic(rawText: string): {
     if (!matchedLeft || !matchedRight) {
       // Short heading line -> category label
       if (
-        stripped.length >= 3 &&
+        !structured && stripped.length >= 3 &&
         stripped.length <= 48 &&
         !/[.!?]$/u.test(stripped) &&
         stripped.split(/\s+/u).length <= 5
@@ -628,7 +642,7 @@ export function parsePersonalNotesDeterministic(rawText: string): {
     // Detect if user wrote Turkish = German instead of German = Turkish
     let deRaw = matchedLeft;
     let trRaw = matchedRight;
-    if (!looksLikeGerman(matchedLeft) && looksLikeGerman(matchedRight)) {
+    if (!structured && !looksLikeGerman(matchedLeft) && looksLikeGerman(matchedRight)) {
       deRaw = matchedRight;
       trRaw = matchedLeft;
     }
@@ -687,7 +701,7 @@ export function parsePersonalNotesDeterministic(rawText: string): {
       cefrConfidence: cefr.confidence,
       cefrSource: cefr.source,
       category: currentCategory !== "Genel" ? currentCategory : hierarchy.cleanTopic,
-      notes: english ? `English: ${english}` : "",
+      notes: correction || (english ? `English: ${english}` : ""),
       uncertain,
       originalExcerpt: rawLine.slice(0, 320),
       lineNumber: i + 1,
