@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useForecastClock } from "./useForecastClock";
+import React, { useLayoutEffect, useState, useEffect, useRef, useMemo } from 'react';
 import {
   MapPin,
   Navigation,
@@ -102,7 +103,7 @@ export default function WeatherDashboard({ darkMode, onBackToMain, onOpenSnowFor
     setErrorMsg(null);
     if (resetSelection) {
       setSelectedDay(null);
-      setActiveHourIdx(0);
+
     }
     try {
       const data = await fetchWeatherForecast(loc.latitude, loc.longitude, loc.name);
@@ -115,9 +116,7 @@ export default function WeatherDashboard({ darkMode, onBackToMain, onOpenSnowFor
         }
         return prev;
       });
-      if (resetSelection && hourlyScrollRef.current) {
-        hourlyScrollRef.current.scrollLeft = 0;
-      }
+
     } catch (err: any) {
       setErrorMsg('Hava durumu verisi alınamadı. İnternet bağlantınızı kontrol edin.');
     } finally {
@@ -262,10 +261,7 @@ export default function WeatherDashboard({ darkMode, onBackToMain, onOpenSnowFor
   // Switch active forecast day for inline hourly graph & timeline
   const handleSelectForecastDate = (isoDate: string) => {
     setSelectedForecastDate(isoDate);
-    setActiveHourIdx(0);
-    if (hourlyScrollRef.current) {
-      hourlyScrollRef.current.scrollTo({ left: 0, behavior: 'smooth' });
-    }
+    if (isoDate === activeDayObj?.date) focusHour(Math.max(0, nowIndex), 'smooth');
   };
 
   // Hourly Scroll Controls (Smooth Button Scroll)
@@ -361,13 +357,39 @@ export default function WeatherDashboard({ darkMode, onBackToMain, onOpenSnowFor
 
   const activeDayObj = weatherData?.daily?.[activeDayIndex] ?? null;
 
-  // Strictly timezone-safe 24-hour list for selected forecast day (never silently falls back to Day 0!)
+  const localHour = useForecastClock(weatherData?.timezone || 'Europe/Istanbul');
+  const today = localHour.slice(0, 10);
+  useEffect(() => {
+    if (activeDayObj && activeDayObj.date < today && weatherData?.daily.some(day => day.date === today)) {
+      setSelectedForecastDate(today);
+    }
+  }, [today, activeDayObj, weatherData]);
+
   const activeDayHourlyList = useMemo(() => {
     if (!weatherData || !activeDayObj) return [];
-    const strictHours = getHourlyForecastForDate(weatherData, activeDayObj.date);
-    // For Today (index 0), if user wants to see remaining hours + full 24h day context, show all 24h of today
-    return strictHours;
+    return getHourlyForecastForDate(weatherData, activeDayObj.date).map(hour => ({
+      ...hour, hourLabel: hour.time.slice(11, 16),
+    }));
   }, [weatherData, activeDayObj]);
+  const nowIndex = activeDayHourlyList.findIndex(hour => hour.time.slice(0, 13) === localHour);
+
+  function focusHour(index: number, behavior: ScrollBehavior) {
+    setActiveHourIdx(index);
+    const row = hourlyScrollRef.current;
+    const card = row?.children[index];
+    if (!row || !card) return;
+    const left = row.scrollLeft + card.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    row.scrollTo({ left, behavior });
+  }
+
+  const lastDay = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!activeDayHourlyList.length) return;
+    const animate = lastDay.current === activeDayObj?.date &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    focusHour(Math.max(0, nowIndex), animate ? 'smooth' : 'instant');
+    lastDay.current = activeDayObj?.date;
+  }, [activeDayObj?.date, nowIndex, activeDayHourlyList.length, weatherData?.timezone]);
 
   const activeDayChartData = useMemo<ChartHourDatum[]>(() => {
     return activeDayHourlyList.map((h) => ({
@@ -806,6 +828,12 @@ export default function WeatherDashboard({ darkMode, onBackToMain, onOpenSnowFor
               <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
                 <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                   Saatlik Kartlar ({activeDayHourlyList.length} saat)
+                  {nowIndex >= 0 && (
+                    <button type="button" className="ml-3 text-sky-600 dark:text-sky-400"
+                      onClick={() => focusHour(nowIndex, 'smooth')}>
+                      Şimdi · {activeDayHourlyList[nowIndex].hourLabel}
+                    </button>
+                  )}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -843,11 +871,12 @@ export default function WeatherDashboard({ darkMode, onBackToMain, onOpenSnowFor
                 >
                   {activeDayHourlyList.map((hour, idx) => {
                     const isFocused = idx === activeHourIdx;
-                    const isNow = hour.hourLabel === 'Şimdi';
+                    const isNow = idx === nowIndex;
                     return (
                       <button
                         type="button"
                         key={`hour-slot-${hour.time}`}
+                        aria-current={isNow ? 'time' : undefined}
                         onClick={() => setActiveHourIdx(idx)}
                         className={`flex flex-col items-center justify-between min-w-[78px] sm:min-w-[84px] p-3 rounded-2xl border transition-all shrink-0 tabular-nums cursor-pointer ${
                           isFocused
@@ -864,7 +893,7 @@ export default function WeatherDashboard({ darkMode, onBackToMain, onOpenSnowFor
                               : 'text-slate-600 dark:text-slate-300'
                           }`}
                         >
-                          {hour.hourLabel}
+                          {isNow ? 'Şimdi' : hour.hourLabel}
                         </span>
 
                         <div className="my-2">
