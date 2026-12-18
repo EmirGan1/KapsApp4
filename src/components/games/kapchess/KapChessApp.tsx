@@ -93,6 +93,7 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
   const bootstrapRequest = useRef(0);
   const [settings, setSettings] = useState<KapChessSettings>(DEFAULT_KAPCHESS_SETTINGS);
   const [activeGame, setActiveGame] = useState<KapChessGameState | null>(null);
+  const inLobby = useRef(false);
   const activeGameRef = useRef(activeGame);
   activeGameRef.current = activeGame;
   const [isQueued, setIsQueued] = useState<boolean>(false);
@@ -144,7 +145,7 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
       setBootstrapError(null);
       setSettings(data.settings);
       setQueueCount(data.queueCount);
-      if (!activeGameRef.current && data.activeLiveGames.length > 0) {
+      if (!inLobby.current && !activeGameRef.current && data.activeLiveGames.length > 0) {
         const g = data.activeLiveGames[0];
         activeGameRef.current = g;
         setActiveGame(g);
@@ -184,25 +185,38 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
     };
   }, [socket, retryBootstrap, refreshBootstrap, refreshLibrary]);
 
-  // Handle deep-link invite (?oyun=kapchess&room=ch_... or kc_...)
-  useEffect(() => {
-    if (!initialRoomCode) return;
-    if (initialRoomCode.startsWith('ch_')) {
-      apiFetch(`/api/kapchess/challenges/${initialRoomCode}/accept`, { method: 'POST' })
-        .then((d) => {
-          if (d.game) {
-            setActiveGame(d.game);
-            setSection('play');
-            socket?.emit('kapchess:join_game', { gameId: d.game.id });
-          }
-        })
-        .catch(() => {});
-    } else if (initialRoomCode.startsWith('kc_')) {
-      socket?.emit('kapchess:join_game', { gameId: initialRoomCode });
-      setSection('play');
-    }
-  }, [initialRoomCode, socket]);
+  // Opening a link should never accept a rated game without a deliberate click.
+  useEffect(()=>{
+    if(!initialRoomCode)return;
+    setSection('play');
+    if(initialRoomCode.startsWith('kc_'))socket?.emit('kapchess:join_game',{gameId:initialRoomCode});
+    if(initialRoomCode.startsWith('ch_'))void refreshBootstrap();
+  },[initialRoomCode,socket,refreshBootstrap]);
 
+  const [queueLabel,setQueueLabel]=useState('');
+  useEffect(()=>{
+    if(!socket)return;
+    const disconnected=()=>{setIsQueued(false);showToast('Bağlantı kesildi. Bağlanınca tekrar rakip ara.')};
+    const error=(d:{message:string})=>{setIsQueued(false);showToast(d.message)};
+    let timer: ReturnType<typeof setTimeout>;
+    const changed = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (!activeGameRef.current) void refreshBootstrap() }, 150);
+    };
+    const label=(d:{timeControl:{label:string};rated:boolean;variant:string})=>setQueueLabel(d.timeControl.label+' · '+(d.rated?'Dereceli':'Dostluk')+' · '+(d.variant==='standard'?'Standart':d.variant));
+    socket.on('disconnect',disconnected);
+    socket.on('kapchess:error',error);
+    socket.on('kapchess:lobby_changed',changed);
+    socket.on('kapchess:queued',label);
+    return ()=>{
+      socket.off('disconnect',disconnected);
+      socket.off('kapchess:error',error);
+      clearTimeout(timer);
+      socket.off('kapchess:lobby_changed',changed);
+      socket.off('kapchess:queued',label);
+      if(socket.connected)socket.emit('kapchess:queue_leave');
+    }
+  },[socket,refreshBootstrap,showToast]);
   // Real-time Socket.IO event wiring
   useEffect(() => {
     if (!socket) return;
@@ -218,7 +232,7 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
       setActiveGame(game);
       setSection('play');
       kapChessAudio.play('game_start');
-      showToast(`Match found: ${game.white.username} vs ${game.black.username}`);
+      showToast(`Maç başladı · ${game.white.username} vs ${game.black.username}`);
     };
     const onGameState = (game: KapChessGameState) => {
       setActiveGame((prev) => {
@@ -269,7 +283,7 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
 
   const navItems: Array<{ id: KapChessSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'home', label: 'Home', icon: Home },
-    { id: 'play', label: 'Play', icon: Swords },
+    { id: 'play', label: 'Çok oyunculu', icon: Swords },
     { id: 'computer', label: 'Computer', icon: Cpu },
     { id: 'puzzles', label: 'Puzzles', icon: Target },
     { id: 'learn', label: 'Academy', icon: GraduationCap },
@@ -325,7 +339,7 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
               onClick={() => setSection('play')}
               className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold whitespace-nowrap"
             >
-              Return to Match
+              Maça dön
             </button>
           )}
           <button
@@ -454,7 +468,9 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
                             type="button"
                             onClick={() => {
                               setSection('play');
-                              socket?.emit('kapchess:queue_join', {
+                              if(!socket?.connected || activeGame?.status==='active'||isQueued)return;
+                              setActiveGame(null);
+                              socket.emit('kapchess:queue_join', {
                                 variant: 'standard',
                                 timeControlId: qp.id,
                                 rated: true,
@@ -473,7 +489,7 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
                           onClick={() => setSection('play')}
                           className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap"
                         >
-                          <Swords className="w-3.5 h-3.5" /> Play Online ({queueCount} queued)
+                          <Swords className="w-3.5 h-3.5" /> Çok oyunculu · {queueCount} bekliyor
                         </button>
                         <button
                           type="button"
@@ -571,9 +587,17 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
                   dailyGames={bootstrap.dailyGames}
                   openChallenges={bootstrap.openChallenges}
                   friends={bootstrap.friends}
+                  queueLabel={queueLabel}
+                  inviteId={initialRoomCode?.startsWith('ch_')?initialRoomCode:undefined}
                   queueCount={queueCount}
                   isQueued={isQueued}
-                  onSelectGame={setActiveGame}
+                  resumeGame={bootstrap.activeLiveGames[0]}
+                  onSelectGame={(game) => {
+                    inLobby.current = !game;
+                    activeGameRef.current = game;
+                    setActiveGame(game);
+                    if (!game) void refreshBootstrap();
+                  }}
                   onRefreshBootstrap={refreshBootstrap}
                   onCreateChallenge={async (payload) => {
                     try {
@@ -601,8 +625,10 @@ export const KapChessApp: React.FC<KapChessAppProps> = ({
                     }
                   }}
                   onCancelChallenge={async (id) => {
-                    await apiFetch(`/api/kapchess/challenges/${id}`, { method: 'DELETE' });
-                    await refreshBootstrap();
+                    try {
+                      await apiFetch(`/api/kapchess/challenges/${id}`, { method: 'DELETE' });
+                      await refreshBootstrap();
+                    } catch {showToast('Davet güncellenemedi. Tekrar dene.')}
                   }}
                   onOpenReview={(game) => {
                     setReviewGame(game);

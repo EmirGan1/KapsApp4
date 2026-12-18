@@ -79,7 +79,7 @@ export default function Games(props: GamesProps) {
     if (location.pathname !== '/oyunlar') return;
     const game = gameFromUrl(location.search);
     if (game) setSelectedGame(game);
-    else setSelectedGame(current=>(current==="kapinator" || current==="kapsguesser") ? "hub" : current);
+    else setSelectedGame(current=>(current==="kapinator" || current==="kapsguesser" || current==="kapchess") ? "hub" : current);
   }, [location.key, location.pathname, location.search]);
 
   useEffect(() => {
@@ -88,9 +88,10 @@ export default function Games(props: GamesProps) {
 
   return <>
     <GamesContent {...props} selectedGame={selectedGame} setSelectedGame={game=>{
-      if(game==="kapsguesser") navigate("/oyunlar?oyun=kapsguesser");
+      if(game==='kapchess'){if(new URLSearchParams(location.search).get('oyun')!=='kapchess') navigate('/oyunlar?oyun=kapchess');}
+      else if(game==="kapsguesser") navigate("/oyunlar?oyun=kapsguesser");
       else if(game==="kapinator") navigate("/oyunlar?oyun=kapinator");
-      else if((selectedGame==="kapinator" || selectedGame==="kapsguesser") && location.pathname==="/oyunlar") navigate("/oyunlar",{replace:true});
+      else if((selectedGame==="kapinator" || selectedGame==="kapsguesser" || selectedGame==="kapchess") && location.pathname==="/oyunlar") navigate("/oyunlar",{replace:true});
       setSelectedGame(game);
     }} />
     {selectedGame !== 'hub' && selectedGame !== 'kapsguesser' && selectedGame !== 'kapinator' && selectedGame !== 'haxball' && selectedGame !== 'kapchess' && <div className="absolute bottom-16 left-3 z-40 max-w-[calc(100%-1.5rem)] rounded-xl bg-white p-1 text-slate-900 shadow dark:bg-slate-950 dark:text-white">
@@ -102,6 +103,7 @@ export default function Games(props: GamesProps) {
 function GamesContent({
   socket, currentUserId, username, avatar, color, onUserClick, selectedGame, setSelectedGame
 }: GamesProps & { selectedGame: SelectedGameType; setSelectedGame: (game: SelectedGameType) => void }) {
+  const chessParams=new URLSearchParams(useLocation().search);
   const [activeCategory, setActiveCategory] = useState<GameCategory>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -571,7 +573,7 @@ function GamesContent({
         <KapChessApp
           socket={socket}
           currentUser={{ id: currentUserId, username, avatar }}
-          initialRoomCode={selectedGameTableId}
+          initialRoomCode={chessParams.get('oyun')==='kapchess'?chessParams.get('room'):selectedGameTableId}
           onExit={() => {
             setSelectedGame('hub');
             setSelectedGameTableId(null);

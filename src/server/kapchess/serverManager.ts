@@ -3,6 +3,7 @@ import type { Express, Request, Response } from 'express';
 import type { Server as SocketIOServer, Socket } from 'socket.io';
 import crypto from 'crypto';
 import {
+  CHESS_VARIANTS,
   DEFAULT_KAPCHESS_SETTINGS,
   TIME_CONTROL_PRESETS,
   getRatingCategoryForGame,
@@ -61,6 +62,17 @@ export interface KapChessDependencies {
   io: SocketIOServer;
   authenticateToken: (req: Request) => Promise<KapsAuthUser | null>;
   onlineUsers: Map<number, string>;
+}
+
+function onlineClock(payload: any): TimeControlPreset | undefined {
+  if (payload?.timeControlId !== 'custom') return TIME_CONTROL_PRESETS.find(t=>t.id===(payload?.timeControlId ?? 'blitz_5_0'));
+  const initialMs=Number(payload.customInitialMs), incrementMs=Number(payload.customIncrementMs??0);
+  if (!Number.isSafeInteger(initialMs)||!Number.isSafeInteger(incrementMs)||initialMs<30000||initialMs>7200000||incrementMs<0||incrementMs>180000) return;
+  return TIME_CONTROL_PRESETS.find(t=>t.initialMs===initialMs && t.incrementMs===incrementMs) ?? {
+    id:`custom_${initialMs}_${incrementMs}`, initialMs, incrementMs,
+    label:`${initialMs/60000}+${incrementMs/1000}`,
+    category:initialMs<180000?'bullet':initialMs<600000?'blitz':initialMs<2400000?'rapid':'classical'
+  };
 }
 
 interface QueueEntry {
@@ -152,6 +164,11 @@ function safeJsonParse<T>(raw: unknown, fallback: T): T {
 export class KapChessServerManager {
   private deps: KapChessDependencies;
   private activeGames = new Map<string, ActiveGameRuntime>();
+  private matching = false;
+  private reserved = new Set<number>();
+  private live(id:number) {
+    return Array.from(this.activeGames.values()).some(({state:g})=>g.status==='active'&&(g.white.id===id||g.black.id===id));
+  }
   private queue = new Map<number, QueueEntry>();
   private puzzleBattleQueue: Array<{ userId: number; username: string; socketId: string; joinedAt: number }> = [];
   private puzzleBattles = new Map<string, PuzzleBattleRoom>();
@@ -489,6 +506,7 @@ export class KapChessServerManager {
 
     if (clone.status === 'active' && clone.mode !== 'daily' && clone.moves.length >= 2) {
       const elapsed = Math.max(0, Date.now() - clone.lastMoveAt);
+      clone.lastMoveAt = Date.now();
       if (clone.turn === 'w') clone.whiteTimeMs = Math.max(0, clone.whiteTimeMs - elapsed);
       else clone.blackTimeMs = Math.max(0, clone.blackTimeMs - elapsed);
     }
@@ -527,8 +545,7 @@ export class KapChessServerManager {
     return clone;
   }
 
-  private broadcastGameState(gameId: string): void {
-    const rt = this.activeGames.get(gameId);
+  private broadcastGameState(gameId: string, rt = this.activeGames.get(gameId)): void {
     if (!rt) return;
 
     const roomSockets = this.deps.io.sockets.adapter.rooms.get(`kapchess:game:${gameId}`);
@@ -612,6 +629,7 @@ export class KapChessServerManager {
       chat: [],
     };
 
+    await this.persistGame(state);
     if (mode !== 'daily') {
       this.activeGames.set(id, {
         state,
@@ -621,18 +639,10 @@ export class KapChessServerManager {
       });
     }
 
-    await this.persistGame(state);
-
-    // Notify both players immediately via Socket.IO if online
     for (const playerId of [params.white.id, params.black.id]) {
-      const sockId = this.deps.onlineUsers.get(playerId);
-      if (sockId) {
-        const sock = this.deps.io.sockets.sockets.get(sockId);
-        if (sock) {
-          sock.join(`kapchess:game:${id}`);
-          sock.emit('kapchess:match_found', this.serializeGameForViewer(state, playerId));
-        }
-      }
+      const room = this.deps.io.in(`kapchess:user:${playerId}`);
+      room.socketsJoin(`kapchess:game:${id}`);
+      room.emit('kapchess:match_found', this.serializeGameForViewer(state, playerId));
     }
 
     return state;
@@ -760,7 +770,7 @@ export class KapChessServerManager {
       await this.completeGame(rt, applied.result, applied.termination ?? 'checkmate', applied.winner ?? null);
     } else {
       await this.persistGame(state);
-      this.broadcastGameState(gameId);
+      this.broadcastGameState(gameId, rt);
 
       // For daily games, send a KapsApp notification to the opponent
       if (state.mode === 'daily') {
@@ -885,7 +895,7 @@ export class KapChessServerManager {
     }
 
     await this.persistGame(state);
-    this.broadcastGameState(state.id);
+    this.broadcastGameState(state.id, rt);
 
     // Keep finished live game briefly in memory for rematch offers, then evict after 5 minutes
     setTimeout(() => {
@@ -926,6 +936,12 @@ export class KapChessServerManager {
   /* ------------------------------------------------------------------------ */
 
   private async runMatchmakingPass(): Promise<void> {
+    if (this.matching) return;
+    this.matching = true;
+    try { await this.matchPairs(); } finally { this.matching = false; }
+  }
+
+  private async matchPairs(): Promise<void> {
     const entries = Array.from(this.queue.values());
     if (entries.length < 2) return;
 
@@ -934,7 +950,7 @@ export class KapChessServerManager {
 
     for (let i = 0; i < entries.length; i++) {
       const a = entries[i];
-      if (matched.has(a.userId)) continue;
+      if (this.reserved.has(a.userId) || this.queue.get(a.userId) !== a || matched.has(a.userId)) continue;
 
       const waitSecA = (now - a.joinedAt) / 1000;
       const windowA = a.rated ? Math.min(700, 140 + Math.floor(waitSecA / 4) * 65) : 9999;
@@ -944,7 +960,7 @@ export class KapChessServerManager {
 
       for (let j = i + 1; j < entries.length; j++) {
         const b = entries[j];
-        if (matched.has(b.userId) || b.userId === a.userId) continue;
+        if (this.reserved.has(b.userId) || this.queue.get(b.userId) !== b || matched.has(b.userId) || b.userId === a.userId) continue;
         if (b.variant !== a.variant) continue;
         if (b.timeControl.id !== a.timeControl.id) continue;
         if (b.rated !== a.rated) continue;
@@ -969,13 +985,25 @@ export class KapChessServerManager {
         const white = swap ? bestOpp : a;
         const black = swap ? a : bestOpp;
 
-        await this.createOnlineGame({
+        this.reserved.add(a.userId);
+        this.reserved.add(bestOpp.userId);
+        try {
+          await this.createOnlineGame({
           white: { id: white.userId, username: white.username, avatar: white.avatar },
           black: { id: black.userId, username: black.username, avatar: black.avatar },
           variant: a.variant,
           timeControl: a.timeControl,
           rated: a.rated,
-        });
+          });
+        } catch {
+          for (const entry of [a,bestOpp]) {
+            this.deps.io.to(entry.socketId).emit('kapchess:queue_left');
+            this.deps.io.to(entry.socketId).emit('kapchess:error',{message:'Maç başlatılamadı. Lütfen tekrar dene.'});
+          }
+        } finally {
+          this.reserved.delete(a.userId);
+          this.reserved.delete(bestOpp.userId);
+        }
       }
     }
 
@@ -1193,6 +1221,8 @@ export class KapChessServerManager {
 
   public attachSocket(socket: Socket): void {
     const user: KapsAuthUser | undefined = socket.data?.user;
+    if(user) socket.join(`kapchess:user:${user.id}`);
+    let request=0;
 
     socket.on('kapchess:queue_join', async (payload: {
       variant?: ChessVariantId;
@@ -1202,23 +1232,17 @@ export class KapChessServerManager {
       rated?: boolean;
     }) => {
       if (!user) return socket.emit('kapchess:error', { message: 'Authentication required.' });
-      const variant: ChessVariantId = payload.variant ?? 'standard';
-      let tc = TIME_CONTROL_PRESETS.find((t) => t.id === payload.timeControlId) ?? TIME_CONTROL_PRESETS[3];
-      if (payload.timeControlId === 'custom' && payload.customInitialMs) {
-        const initMs = Math.max(30_000, Math.min(7_200_000, Number(payload.customInitialMs)));
-        const incMs = Math.max(0, Math.min(180_000, Number(payload.customIncrementMs ?? 0)));
-        tc = {
-          id: `custom_${initMs}_${incMs}`,
-          label: `${Math.round(initMs / 60000)}+${Math.round(incMs / 1000)}`,
-          category: initMs < 180_000 ? 'bullet' : initMs < 600_000 ? 'blitz' : initMs < 2_400_000 ? 'rapid' : 'classical',
-          initialMs: initMs,
-          incrementMs: incMs,
-        };
-      }
-      const rated = Boolean(payload.rated ?? true);
+      const version=++request;
+      const variant: ChessVariantId = payload?.variant ?? 'standard';
+      const tc=onlineClock(payload);
+      if(!tc || !CHESS_VARIANTS.some(v=>v.id===variant)) return socket.emit('kapchess:error',{message:'Geçersiz süre veya satranç türü.'});
+      const rated = Boolean(payload?.rated ?? true);
       const cat = getRatingCategoryForGame(variant, tc);
-      const r = await this.getUserRating(user.id, cat);
-
+      const r = await this.getUserRating(user.id, cat).catch(()=>null);
+      if(!socket.connected || request!==version)return;
+      if(!r||this.live(user.id)||this.reserved.has(user.id))return socket.emit('kapchess:error',{message:r?'Önce devam eden maçını tamamla.':'Puan bilgisi alınamadı.'});
+      const old=this.queue.get(user.id);
+      if(old&&old.socketId!==socket.id)this.deps.io.to(old.socketId).emit('kapchess:queue_left');
       this.queue.set(user.id, {
         userId: user.id,
         username: user.username,
@@ -1243,9 +1267,12 @@ export class KapChessServerManager {
 
     socket.on('kapchess:queue_leave', () => {
       if (!user) return;
-      this.queue.delete(user.id);
+      ++request;
+      if (this.queue.get(user.id)?.socketId === socket.id) {
+        this.queue.delete(user.id);
+        this.broadcastQueueStatus();
+      }
       socket.emit('kapchess:queue_left');
-      this.broadcastQueueStatus();
     });
 
     socket.on('kapchess:join_game', async (payload: { gameId: string }) => {
@@ -1452,7 +1479,7 @@ export class KapChessServerManager {
 
     socket.on('disconnect', () => {
       if (user) {
-        this.queue.delete(user.id);
+        if(this.queue.get(user.id)?.socketId===socket.id)this.queue.delete(user.id);
         this.puzzleBattleQueue = this.puzzleBattleQueue.filter((q) => q.userId !== user.id);
         this.broadcastQueueStatus();
       }
@@ -1496,14 +1523,14 @@ export class KapChessServerManager {
             this.deps.client.execute({ sql: `SELECT puzzle_id, status FROM kapchess_puzzle_progress WHERE user_id = ?`, args: [user.id] }),
             this.deps.client.execute({ sql: `SELECT lesson_id, completed, steps_completed, review_due_at FROM kapchess_academy_progress WHERE user_id = ?`, args: [user.id] }),
             this.deps.client.execute({
-              sql: `SELECT * FROM kapchess_challenges WHERE status = 'open' AND expires_at > ? ORDER BY created_at DESC LIMIT 30`,
-              args: [Date.now()],
+              sql: `SELECT * FROM kapchess_challenges WHERE status = 'open' AND expires_at > ? AND (target_id IS NULL OR target_id = ? OR challenger_id = ?) ORDER BY (target_id = ? OR challenger_id = ?) DESC, created_at DESC LIMIT 60`,
+              args: [Date.now(),user.id,user.id,user.id,user.id],
             }),
             this.deps.client.execute({
               sql: `SELECT u.id, u.username, u.avatar
                     FROM friends f
                     JOIN users u ON (CASE WHEN f.user1 = ? THEN f.user2 ELSE f.user1 END) = u.id
-                    WHERE f.user1 = ? OR f.user2 = ?`,
+                    WHERE (f.user1 = ? OR f.user2 = ?) AND f.status = 1`,
               args: [user.id, user.id, user.id],
             }),
           ]);
@@ -1602,7 +1629,8 @@ export class KapChessServerManager {
       const user = await auth(req, res);
       if (!user) return;
       const variant: ChessVariantId = req.body?.variant ?? 'standard';
-      const tc = TIME_CONTROL_PRESETS.find((t) => t.id === req.body?.timeControlId) ?? TIME_CONTROL_PRESETS[3];
+      const tc = onlineClock(req.body);
+      if(!tc || !CHESS_VARIANTS.some(v=>v.id===variant)) return res.status(400).json({error:'Geçersiz oyun ayarları.'});
       const rated = Boolean(req.body?.rated ?? true);
       const colorPref = ['white', 'black', 'random'].includes(req.body?.colorPref) ? req.body.colorPref : 'random';
       const targetUsername = typeof req.body?.targetUsername === 'string' ? req.body.targetUsername.trim() : '';
@@ -1641,6 +1669,7 @@ export class KapChessServerManager {
       });
 
       if (targetId) {
+        this.deps.io.to(`kapchess:user:${targetId}`).emit('activity:invited',{id,activity:'kapchess',sender:user.username,room:id});
         await this.createKapsNotification(
           targetId,
           user.id,
@@ -1649,6 +1678,7 @@ export class KapChessServerManager {
         );
       }
 
+      this.deps.io.emit('kapchess:lobby_changed');
       res.json({ ok: true, challengeId: id });
     });
 
@@ -1673,6 +1703,16 @@ export class KapChessServerManager {
       const colorPref = String(ch.color_pref);
       const challengerWhite = colorPref === 'white' ? true : colorPref === 'black' ? false : Math.random() < 0.5;
 
+      const ids=[challengerId,user.id];
+      if(ids.some(id=>this.reserved.has(id)||(tc.category!=='daily'&&this.live(id))))return res.status(409).json({error:'Oyunculardan biri zaten maçta.'});
+      for(const id of ids)this.reserved.add(id);
+      let claimed=false,started=false;
+      try {
+      const claim=await this.deps.client.execute({sql:"UPDATE kapchess_challenges SET status='starting' WHERE id=? AND status='open' AND expires_at>?",args:[req.params.id,Date.now()]});
+      if(!claim.rowsAffected)return res.status(409).json({error:'Bu davet artık geçerli değil.'});
+      claimed=true;
+      for(const id of ids)if(this.queue.delete(id))this.deps.io.to(`kapchess:user:${id}`).emit('kapchess:queue_left');
+      this.broadcastQueueStatus();
       const game = await this.createOnlineGame({
         white: challengerWhite
           ? { id: challengerId, username: String(ch.challenger_name) }
@@ -1685,21 +1725,28 @@ export class KapChessServerManager {
         rated,
       });
 
+      started=true;
       await this.deps.client.execute({
         sql: `UPDATE kapchess_challenges SET status = 'accepted', game_id = ? WHERE id = ?`,
         args: [game.id, req.params.id],
       });
 
       res.json({ ok: true, game: this.serializeGameForViewer(game, user.id) });
+      } finally {
+        for(const id of ids)this.reserved.delete(id);
+        if(claimed&&!started)await this.deps.client.execute({sql:"UPDATE kapchess_challenges SET status='open' WHERE id=? AND status='starting'",args:[req.params.id]});
+        this.deps.io.emit('kapchess:lobby_changed');
+      }
     });
 
     app.delete('/api/kapchess/challenges/:id', async (req, res) => {
       const user = await auth(req, res);
       if (!user) return;
       await this.deps.client.execute({
-        sql: `UPDATE kapchess_challenges SET status = 'cancelled' WHERE id = ? AND (challenger_id = ? OR target_id = ?)`,
+        sql: `UPDATE kapchess_challenges SET status = 'cancelled' WHERE id = ? AND status='open' AND (challenger_id = ? OR target_id = ?)`,
         args: [req.params.id, user.id, user.id],
       });
+      this.deps.io.emit('kapchess:lobby_changed');
       res.json({ ok: true });
     });
 

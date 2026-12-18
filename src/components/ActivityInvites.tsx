@@ -79,7 +79,7 @@ export function IncomingActivityInvites({ socket }: { socket: Socket | null }) {
   return <div className="pointer-events-none fixed right-3 top-3 z-[200] w-[min(22rem,calc(100%-1.5rem))] space-y-2">
     {invites.map(invite => {
       const url = invite.activity === 'ayvalik-games' ? '/ayvalik-cas?' + new URLSearchParams({ section: 'games', room: invite.room ?? '' })
-        : invite.activity === 'ayvalik-rooms' ? '/ayvalik-cas?section=rooms' : '/oyunlar?' + new URLSearchParams({ oyun: invite.activity, ...(invite.activity === 'kapsguesser' && invite.room ? {room:invite.room} : {}) });
+        : invite.activity === 'ayvalik-rooms' ? '/ayvalik-cas?section=rooms' : '/oyunlar?' + new URLSearchParams({ oyun: invite.activity, ...((invite.activity === 'kapsguesser' || invite.activity === 'kapchess') && invite.room ? {room:invite.room} : {}) });
       const direct = !!invite.room && ['kapsstrike','ayvalik-games','ayvalik-rooms'].includes(invite.activity);
       return <article key={invite.id} role="status" className="pointer-events-auto rounded-2xl border border-emerald-500 bg-slate-950 p-4 text-white shadow-xl">
         <p><strong>{invite.sender}</strong> seni <strong>{ACTIVITY_NAMES[invite.activity]}</strong> etkinliğine davet etti.{invite.roomName && <> Masa: {invite.roomName}</>}</p>
