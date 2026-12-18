@@ -336,3 +336,39 @@
 .kg-message {
   pointer-events: none;
 }
+.kg-ground {
+  position: absolute;
+  left: 50%;
+  bottom: calc(15% + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: grid;
+  gap: 6px;
+  z-index: 2;
+}
+.kg .kg-ground button {
+  width: 74px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  color: white;
+  background: #07162299;
+  border: 1px solid #ffffffa1;
+  box-shadow: 0 4px 12px #0004;
+  touch-action: manipulation;
+}
+.kg .kg-ground button:hover,
+.kg .kg-ground button:active {
+  color: #c2fa66;
+  background: #081f2cde;
+}
+@media (max-width: 760px) {
+  .kg-ground {
+    bottom: calc(155px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-height: 510px) {
+  .kg-ground {
+    bottom: 12%;
+    left: 35%;
+  }
+}

@@ -140,3 +140,66 @@ test("street headings, intersections, short routes and fallback steps", () => {
     ["side"],
   );
 });
+
+test("144 measured street moves in both directions, independent of camera mounting", () => {
+  const ids = Array.from({ length: 49 }, (_, i) => String(i));
+  const frame = {
+    id: "24",
+    compassAngle: 270,
+    spatialEdges: { cached: true, edges: [] },
+    sequenceEdges: { cached: true, edges: [] },
+  };
+  let cases = 0;
+  for (const heading of [0, 45, 90, 135, 180, 225, 270, 315]) {
+    for (const gap of [2, 4, 9]) {
+      const points = new Map<string, [number, number]>();
+      ids.forEach((id, i) =>
+        points.set(id, [
+          ((i - 24) * gap * Math.sin((heading * Math.PI) / 180)) / 111195,
+          ((i - 24) * gap * Math.cos((heading * Math.PI) / 180)) / 111195,
+        ]),
+      );
+      for (const sign of [-1, 1])
+        for (const [step, m] of [
+          [1, 5],
+          [5, 30],
+          [10, 60],
+        ]) {
+          const [target] = destinations(
+            frame,
+            ids,
+            (heading + (sign < 0 ? 180 : 0)) % 360,
+            step,
+            points,
+          );
+          assert.equal(Math.sign(+target - 24), sign);
+          assert.ok(
+            Math.abs(Math.abs(+target - 24) * gap - Math.min(24 * gap, m)) <=
+              gap / 2 + 0.01,
+          );
+          cases++;
+        }
+    }
+  }
+  assert.equal(cases, 144);
+});
+test("known capture gaps and identical GPS points are skipped", () => {
+  const ids = ["a", "b", "c", "d"];
+  const frame = {
+    id: "a",
+    compassAngle: 0,
+    spatialEdges: { cached: true, edges: [] },
+    sequenceEdges: { cached: true, edges: [] },
+  };
+  const points = new Map<string, [number, number]>([
+    ["a", [1, 1]],
+    ["b", [1, 1]],
+    ["c", [1, 1.00027]],
+    ["d", [1, 1.01]],
+  ]);
+  assert.equal(destinations(frame, ids, "next", 5, points)[0], "c");
+  assert.deepEqual(
+    destinations({ ...frame, id: "c" }, ids, "next", 5, points),
+    [],
+  );
+});

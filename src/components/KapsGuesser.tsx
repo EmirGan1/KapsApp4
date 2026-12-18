@@ -1,4 +1,10 @@
-import { destinations, clickHeading, type Travel } from "./guesserNavigation";
+import {
+  routeCoordinates,
+  stepMetres,
+  destinations,
+  clickHeading,
+  type Travel,
+} from "./guesserNavigation";
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import type { Socket } from "socket.io-client";
@@ -9,6 +15,8 @@ import {
   Trophy,
   RotateCcw,
   ArrowLeft,
+  ChevronUp,
+  ChevronDown,
   Users,
   Copy,
   Timer,
@@ -98,7 +106,8 @@ function Street({ game: g, onLoad }: { game: Game; onLoad: () => void }) {
     return [1, 5, 10].includes(value) ? value : 5;
   });
   const stride = useRef(step);
-  const navigate = useRef<(direction: Travel | "home") => void>(null);
+  const navigate =
+    useRef<(direction: Travel | "home" | "ahead" | "behind") => void>(null);
   const gesture = useRef<{
     x: number;
     y: number;
@@ -106,6 +115,7 @@ function Street({ game: g, onLoad }: { game: Game; onLoad: () => void }) {
     time: number;
   } | null>(null);
   useEffect(() => {
+    const geo = routeCoordinates(g.token);
     let disposed = false,
       viewer: import("mapillary-js").Viewer | undefined,
       locked = false;
@@ -156,10 +166,28 @@ function Street({ game: g, onLoad }: { game: Game; onLoad: () => void }) {
             attribution: true,
           },
         }));
+        let latestImage = "";
+        const prepare = (frame: import("mapillary-js").Image) => {
+          if (
+            !g.move ||
+            !frame?.sequenceId ||
+            disposed ||
+            frame.id === latestImage
+          )
+            return;
+          latestImage = frame.id;
+          void provider
+            .getSequence(frame.sequenceId)
+            .then((route) => {
+              if (!disposed && latestImage === frame.id)
+                return geo.warm(route.image_ids, frame.id);
+            })
+            .catch(() => {});
+        };
+        if (g.move) v.on("image", (event) => prepare(event.image));
         const initial = await v.moveTo(g.image);
         if (disposed) return;
-        if (g.move && initial?.sequenceId)
-          void provider.getSequence(initial.sequenceId).catch(() => {});
+        prepare(initial);
         clearTimeout(timeout);
         set("");
         onLoad();
@@ -172,7 +200,7 @@ function Street({ game: g, onLoad }: { game: Game; onLoad: () => void }) {
           set("");
           try {
             if (travel === "home") {
-              await v.moveTo(g.image);
+              prepare(await v.moveTo(g.image));
               return;
             }
             const frame = await v.getImage();
@@ -180,8 +208,12 @@ function Street({ game: g, onLoad }: { game: Game; onLoad: () => void }) {
               ? await provider.getSequence(frame.sequenceId).catch(() => null)
               : null;
             if (disposed) return;
-            let direction = travel;
-            if (typeof travel === "number") {
+            let direction: Travel;
+            if (travel === "ahead" || travel === "behind")
+              direction =
+                ((await v.getBearing()) + (travel === "behind" ? 180 : 0)) %
+                360;
+            else if (typeof travel === "number") {
               const [bearing, fov] = await Promise.all([
                 v.getBearing(),
                 v.getFieldOfView(),
@@ -195,12 +227,13 @@ function Street({ game: g, onLoad }: { game: Game; onLoad: () => void }) {
                 box.width,
                 box.height,
               );
-            }
+            } else direction = travel;
             const targets = destinations(
               frame,
               route?.image_ids ?? [],
               direction,
               stride.current,
+              geo.points,
             );
             if (!targets.length) {
               hint("Bu yönde bağlantı yok. Diğer yönü dene.");
@@ -209,7 +242,7 @@ function Street({ game: g, onLoad }: { game: Game; onLoad: () => void }) {
             for (const id of targets) {
               if (disposed) return;
               try {
-                await v.moveTo(id);
+                prepare(await v.moveTo(id));
                 return;
               } catch {
                 /* Try a closer available frame. */
@@ -247,13 +280,14 @@ function Street({ game: g, onLoad }: { game: Game; onLoad: () => void }) {
       if (["ArrowUp", "ArrowDown", "w", "s"].includes(e.key)) {
         e.preventDefault();
         navigate.current?.(
-          e.key === "ArrowUp" || e.key === "w" ? "next" : "prev",
+          e.key === "ArrowUp" || e.key === "w" ? "ahead" : "behind",
         );
       }
     };
     window.addEventListener("keydown", key);
     return () => {
       disposed = true;
+      geo.dispose();
       clearTimeout(timeout);
       clearTimeout(notice);
       navigate.current = null;
@@ -300,6 +334,28 @@ function Street({ game: g, onLoad }: { game: Game; onLoad: () => void }) {
             navigate.current?.(e.clientX);
         }}
       />
+      {g.move && (
+        <div className="kg-ground" aria-label="Sokak yönleri">
+          <button
+            type="button"
+            aria-label="Baktığın yöne ilerle"
+            title="Baktığın yöne ilerle"
+            disabled={moving || !!status}
+            onClick={() => navigate.current?.("ahead")}
+          >
+            <ChevronUp size={36} strokeWidth={3} />
+          </button>
+          <button
+            type="button"
+            aria-label="Baktığın yönün tersine ilerle"
+            title="Geri git"
+            disabled={moving || !!status}
+            onClick={() => navigate.current?.("behind")}
+          >
+            <ChevronDown size={36} strokeWidth={3} />
+          </button>
+        </div>
+      )}
       {status && (
         <div className="kg-message" role="status">
           {status}
@@ -343,7 +399,7 @@ function Street({ game: g, onLoad }: { game: Game; onLoad: () => void }) {
             >
               {[1, 5, 10].map((n) => (
                 <option value={n} key={n}>
-                  {n} kare
+                  ≈ {stepMetres[n]} m
                 </option>
               ))}
             </select>
@@ -514,6 +570,7 @@ export default function KapsGuesser({
         await run("home");
       } else {
         if (x.round !== g?.round || x.code !== g?.code) {
+          loaded.current = "";
           select(undefined);
           expand(false);
           copy(false);
@@ -527,7 +584,10 @@ export default function KapsGuesser({
     } catch (e) {
       if (version.current === v) {
         err((e as Error).message);
-        if (op === "state" && (e as Error).message === "Oda bulunamadı.")
+        if (
+          (op === "state" || op === "loaded") &&
+          (e as Error).message === "Oda bulunamadı."
+        )
           void run("home");
       }
     } finally {
@@ -670,7 +730,10 @@ export default function KapsGuesser({
               Burası <i>neresi?</i>
             </h1>
             <p>
-              Sokağı incele, haritada bir nokta seç. Her turda en fazla 5.000
+              {ranked || move
+                ? "İlerlemek için sokağa dokun, etrafa bakmak için sürükle. "
+                : "Etrafa bakmak için sürükle. "}
+              Haritada başlangıç noktanı işaretle. Tur başına en fazla 5.000
               puan kazanabilirsin.
             </p>
             {home.canConfigure ? (

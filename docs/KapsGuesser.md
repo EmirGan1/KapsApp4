@@ -19,3 +19,14 @@ Konum seçimi sunucuda node:crypto randomInt ile yapılır. Bir maçta aynı gö
 Dereceli özel odalarda 5 tur, 90 saniye ve serbest hareket kullanılır. Başlangıç Elo puanı 1000, K değeri 32. Rakiplere karşı puan farkları ortalanır. İstemciye gerekli Mapillary kimliği iletildiğinden harici sorgulara karşı hile koruması garanti edilmez.
 
 Test komutu: node --import tsx --test tests/guesser.test.ts
+
+## Sokakta ilerleme
+
+Yerdeki oklar ve W/S kameranın baktığı yönü esas alır. Üstteki sağ ve sol oklar çekim sırasını takip eder. Sokağa dokunmak görüntüdeki yatay konuma göre yön seçer. Sürükleme ve iki parmakla yakınlaştırma adım atmaz. Tahmin haritası sadece işaretleme içindir.
+
+Adımlar yaklaşık 5, 30 veya 60 metre hedefler. Yakındaki karelerin koordinatları geldiyse aynı çekim dizisinde hedefe en yakın görüntü seçilir. Kavşaklarda başka bir dizinin bağlantı karesine geçilebilir. Koordinatlar gelmeden önce 1, 5 veya 10 karelik yedek seçim uygulanır. Harici görüntülerin hızı ve kapsama alanı değişebilir.
+
+## Regresyon kontrolleri
+
+- Node 22 veya üzeri ile `node --import tsx --test tests/guesser.test.ts tests/guesser.simulation.test.ts` çalıştırın. Simülasyon yerel HTTP sunucusu, geçici veritabanı ve sanal saat kullanır. Gerçek harici görüntü isteği yapmaz.
+- Üretim derlemesinden sonra Chromium ile `node tests/guesser.browser.mjs` çalıştırın. Gerekiyorsa CHROMIUM_PATH tanımlayın. Tarayıcı testi dört ekran boyutunda sokak hareketi, sabit mod, harita ve sonuç ekranını denetler. Harici servisler taklit edilir.

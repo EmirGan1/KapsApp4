@@ -33,7 +33,8 @@ createRoot(document.querySelector('#root')).render(<BrowserRouter><K onExit={()=
               async getSequence(){window.routes=(window.routes||0)+1;return {image_ids:Array.from({length:80},(_,i)=>String(i))}}
             }
             export class Viewer {
-              async moveTo(id){window.frameId=id}
+              on(type,listener){this.listener=listener}
+              async moveTo(id){window.frameId=id;this.listener?.({image:await this.getImage()});return this.getImage()}
               async getImage(){return {id:window.frameId,sequenceId:"route",compassAngle:0,spatialEdges:{edges:[]},sequenceEdges:{edges:[]}}}
               async getBearing(){return 0}
               async getFieldOfView(){return 60}
@@ -123,6 +124,12 @@ try {
       page.waitForFunction((n) => window.frameId === n, id);
     await tap();
     if (game.move) {
+      await assertFrame("47");
+      const ahead = page.getByLabel("Baktığın yöne ilerle", { exact: true });
+      if (width < 1000) await ahead.tap();
+      else await ahead.click();
+      await assertFrame("52");
+      await page.getByLabel("Baktığın yönün tersine ilerle").click();
       await assertFrame("47");
       await page.getByLabel("Adım uzunluğu").selectOption("10");
       await page.getByLabel("İleri git").click();
