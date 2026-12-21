@@ -1,3 +1,4 @@
+import { registerAmong } from "./among";
 import type { Express, Request } from "express";
 import type { Client } from "@libsql/client";
 import { randomInt, randomBytes } from "node:crypto";
@@ -83,6 +84,7 @@ export function registerGuesser(
   db: Client,
   auth: (req: Request) => Promise<any>,
 ) {
+  registerAmong(app, auth);
   const rooms = new Map<string, Room>();
   const active = new Map<number, string>();
   const listed = (r: Room) =>
