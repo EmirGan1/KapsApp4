@@ -1,20 +1,27 @@
 # KAPS — Deep Orbit
 
-Bu geliştirme dalında Oyun Merkezi üzerinden Deep Orbit açılır. Doğrudan yol `/oyunlar?oyun=deeporbit` adresidir. Oda oluşturup Antrenman ile üç bot ekleyebilir veya oda kodunu paylaşabilirsin.
+KapsApp Oyun Merkezi üzerinden Deep Orbit’i aç. Doğrudan yol `/oyunlar?oyun=deeporbit`. Hızlı oyna açık bir lobiye girer, yer yoksa yeni açık oda oluşturur. Botlarla oyna üç botla antrenman başlatır.
 
-WASD, yön tuşları veya dokunmatik çubuk ile ilerle. M haritayı açar. Sarı işaretli terminalin yanında E ile görev başlatılır. R yakınındaki olayı bildirir. Toplantı için merkezdeki SOS noktasına git.
+![Chromium denemelerinden 17 ekran](controls.webp)
 
-## Tarayıcı denemesi
+## Kontroller
 
-Chromium'da gerçek çizim ve arayüz modülleri, yerel simülasyon ve taklit bağlantıyla çalıştırıldı. Görev ekranlarına geçmek için testte karakterin konumu ayarlandı.
+WASD, yön tuşları veya dokunmatik çubuk ile hareket et. Hangarda E ile dolabı veya uçuş konsolunu aç. Kod düğmesi davet bağlantısını kopyalar. Arkadaşlar düğmesi çevrimiçi KapsApp arkadaşlarına davet gönderir. Davet 60 saniye içinde yanıtlanır. Oda bağlantısı ayrı olarak paylaşılabilir.
 
-| Helios Ark · 1280 × 720 | Vesper Outpost · 390 × 844 |
-| --- | --- |
-| ![Helios](screen1280.webp) | ![Vesper](screen390.webp) |
-| ![Sinyal](task1280.webp) | ![Depo](task390.webp) |
+M haritayı açar. Sarı işaretli bölgedeki terminale yaklaş ve E ile görev başlat. İki aşamalı görevde birinci adımı bitirince aynı konsolu yeniden aç. Kapatılan görevin ilerlemesi aynı maçta korunur. Sızmacının sahte görevleri ekip sayacını artırmaz. Yakındaki olayı R ile bildir. Toplantı için merkezdeki SOS noktasına yaklaş. İletişim kesilince önce iletişim arızasını gider.
 
-## Doğrulama kapsamı
+## İçerik
 
-`node --test tests/orbit.test.js` ile yedi test çalışır. Bağlantı testi EventEmitter kullanır. İstemci ve sunucu modülleri esbuild ile ayrı derlendi. 15 sabit karakterle 2.000 simülasyon adımı ve her iki adımda bir oyuncu başına JSON üretimi, adım başına yaklaşık 0,10 ms ve ileti başına 1,55 kB verdi. Ağ trafiği ve tarayıcı çizim süresi ölçüme dahil değildir.
+30 görev noktasında 22 farklı etkileşim bulunur. Dalga eşleme, sürgü ayarı, bağlı dişliler, anahtarlar, sıralı seçim, kasa takası, farklı öğe bulma, kod girişi, basınç dengeleme, kablo eşleme, hafıza çiftleri, komşu hücreleri değiştirme, koşullu seçim, ağırlık toplama, kayar bulmaca, ikili kod, yol çizme, pompa, zamanlı kilit, yön çevirme, sıvı aktarımı ve basılı tutma.
 
-Tam uygulama derlemesi, tip denetimi, iki gerçek hesapla davet, yeniden bağlanma ve mobil PWA henüz doğrulanmadı. Sunucu odaları bellekte tutar. Yeniden başlatma maçları sonlandırır. Görevler yedi temel etkileşim biçimini paylaşır. Karakter özelleştirmesi tulum rengiyle sınırlıdır. Bazı gelişmiş ayarlar, kapsamlı eğitim, sesler, ara sahneler ve davet durumlarının takibi henüz tamamlanmadı.
+Klasik, Hızlı Oyun, Rekabetçi ve Arkadaşlarla Eğlence hazır ayarları elle değiştirilebilir. Maç anons dili sonuç ve toplantı mesajlarını etkiler. Arayüz Türkçedir. Geçit süresini sıfıra getirmek geçitleri kapatır. Bölgeye özgü kriz seçilince Helios’ta reaktör, Vesper’da oksijen krizi kullanılabilir.
+
+İstemci Canvas 2D kullanır. Sunucu maçları bellekte 20 Hz hızında simüle eder ve saniyede 10 kez oyuncuya özel durum gönderir. Kısa kopmalarda 45 saniye yeniden bağlanma süresi vardır. Sunucu yeniden başlarsa maçlar kaybolur.
+
+## Doğrulama
+
+`node --test tests/orbit.test.js` ile 10 test çalıştırıldı. Her görev noktası sekiz farklı başlangıç değeriyle çözüldü. Davet ve yeniden bağlanma testlerinde olay iletimini EventEmitter, arkadaş sorgularını örnek veriler temsil etti. Chromium denemelerinde oyun modülleri yerel simülasyona bağlandı. Görsel kontroller için konumlar, roller, arıza ve oylama durumları ayarlandı. 390 × 844 dokunmatik denemesinde Hızlı Oyun, Vesper, depo görevi, pas oyu ve aynı odada ikinci maç kontrol edildi.
+
+15 sabit karakterle 2.000 simülasyon adımı ve her iki adımda oyuncu başına JSON üretimi yaklaşık 0,30 ms/adım ve 2,39 kB/ileti verdi. Ölçüm ağ ve çizim maliyetini kapsamaz.
+
+İstemci ve sunucu modülleri esbuild ile ayrı derlendi. Tam uygulama derlemesi, proje genelindeki TypeScript denetimi, gerçek hesaplar arasında davet ve cihazda PWA doğrulanmadı.
