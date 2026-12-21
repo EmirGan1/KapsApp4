@@ -1,3 +1,5 @@
+import { sightRadius } from "./orbitOptions.js";
+import { info, special, operate } from "./orbitTasks.js";
 export const names = [
   "Gözlem Köprüsü|Botanik Halka|Manyetik Tahrik|Yatakhane|Keşif Holü|Yük Bandı|Tıp Birimi|Sinyal Kulesi|Isı Eşanjörü|Atölye|Seyir Arşivi|Kenetlenme|Güç Dağıtımı|Güvenlik|Yerçekimi".split(
     "|",
@@ -86,7 +88,7 @@ export function move(r, p, x, y, dt) {
 export function visible(r, a, b) {
   if (r.phase !== "play" || a.dead) return true;
   const d = dist(a, b);
-  if (d > (r.alert === 1 && !a.spy ? 118 : r.vision)) return false;
+  if (d > sightRadius(r, a.spy)) return false;
   for (let t = 12; t < d; t += 12)
     if (
       !floor(r, {
@@ -145,7 +147,7 @@ export const puzzles = [
   "Yankı|Kodu tersten gir",
   "Radar|En düşük değeri bul",
 ];
-export function puzzle(k, seed) {
+export function puzzle(k, seed, time = 0) {
   const data = Array.from(
     { length: 6 },
     (_, i) => 1 + ((seed * (i + 3) + i * 13) % 9),
@@ -153,6 +155,7 @@ export function puzzle(k, seed) {
   const rank = [1, 2, 3, 4, 5, 6].sort(
     (a, b) => Math.sin(seed + a) - Math.sin(seed + b),
   );
+  if (info(k)) return special(k, seed, rank, time);
   const make = (type, values, goal, order = []) => ({
     type,
     values,
@@ -207,7 +210,8 @@ export function puzzle(k, seed) {
     data.slice(0, 3).map((x) => (k === 26 ? 10 : k === 14 ? 0 : x)),
   );
 }
-export function solve(b, i, v) {
+export function solve(b, i, v, time = 0) {
+  if (b.k != null) return operate(b, i, v, time);
   if (!Number.isInteger(i) || i < 0 || i >= b.values.length) return false;
   if (b.order.length) {
     const j = b.type === "select" ? b.order.indexOf(i) : 0;

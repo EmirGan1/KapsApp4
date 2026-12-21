@@ -178,3 +178,89 @@
     font-size: 12px;
   }
 }
+.deep-orbit .wave,
+.deep-orbit .held {
+  display: block;
+  width: 100%;
+  background: #071525;
+  border-radius: 12px;
+}
+.deep-orbit .patchrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(
+    transparent 48%,
+    #617c89 49% 51%,
+    transparent 52%
+  );
+}
+.deep-orbit .gauge {
+  height: 26px;
+  position: relative;
+  background: #071526;
+  margin: 24px 0;
+}
+.deep-orbit .gauge div {
+  height: 100%;
+  position: absolute;
+}
+.deep-orbit .zone {
+  background: #248975;
+}
+.deep-orbit .needle {
+  width: 5px;
+  background: white;
+  transition: left 0.1s linear;
+}
+.deep-orbit .tile {
+  min-width: 0;
+  padding: 9px 2px;
+  margin: 2%;
+  width: 29%;
+}
+.deep-orbit .notice {
+  z-index: 6;
+}
+.deep-orbit .panel {
+  animation: orbit-enter 0.23s ease-out;
+}
+@keyframes orbit-enter {
+  from {
+    opacity: 0.3;
+    filter: blur(3px);
+  }
+}
+.deep-orbit * {
+  box-sizing: border-box;
+}
+.deep-orbit .finale {
+  top: auto;
+  bottom: 4%;
+  transform: translateX(-50%);
+  animation: none;
+  text-align: center;
+  max-height: 44dvh;
+}
+.deep-orbit .panel:not(.intro):not(.finale) {
+  animation: none;
+}
+.deep-orbit .panel button {
+  touch-action: manipulation;
+}
+.deep-orbit .panel input[type="range"] {
+  max-width: 55%;
+  accent-color: #66ffe3;
+}
+.deep-orbit .panel button:focus-visible {
+  outline: 2px solid #fff;
+}
+.deep-orbit .overlay {
+  touch-action: auto;
+}
+.deep-orbit {
+  touch-action: auto;
+}
+.deep-orbit .world {
+  touch-action: none;
+}

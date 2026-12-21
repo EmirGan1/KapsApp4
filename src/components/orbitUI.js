@@ -1,3 +1,6 @@
+import { instrument, meters } from "./orbitPanels.js";
+import { info } from "../shared/orbitTasks.js";
+import { settings, presets } from "../shared/orbitOptions.js";
 import { scene, colors } from "./orbitScene.js";
 import { gates, maps, terminal, dist, puzzles } from "../shared/orbit.js";
 export function mount(root, socket, exit) {
@@ -22,9 +25,12 @@ export function mount(root, socket, exit) {
     joy = [0, 0],
     friends = [],
     audio,
-    closed = false,
+    music = null,
     wasMoving = false;
-  const stop = scene(canvas, () => state);
+  const stop = scene(canvas, () => {
+    if (state) state.tablet = screen === "map" || screen === "tasks";
+    return state;
+  });
   const send = (...args) => socket?.emit("orbit", ...args);
   const msg = (s) => {
     toast.textContent = s;
@@ -80,6 +86,8 @@ export function mount(root, socket, exit) {
         "",
         "İstasyonu çalışır tut. Kimin yanında olduğuna dikkat et.",
       );
+      button(b, "Hızlı oyna", () => send("quick"), "primary");
+      button(b, "Botlarla oyna", () => send("create", null, "practice"));
       button(b, "Oda oluştur", () => send("create"), "primary");
       const input = el(b, "input");
       input.placeholder = "8 haneli oda kodu";
@@ -109,6 +117,24 @@ export function mount(root, socket, exit) {
             () => send("join", l.code),
           );
       }
+      button(b, music ? "Müziği kapat" : "Müziği aç", () => {
+        if (music) {
+          clearInterval(music);
+          music = null;
+        } else {
+          let i = 0;
+          music = setInterval(
+            () =>
+              beep(
+                [164.81, 246.94, 329.63, 293.66, 220, 246.94, 196, 146.83][
+                  i++ % 8
+                ],
+              ),
+            780,
+          );
+        }
+        render();
+      });
       button(b, "Geri", exit);
       return;
     }
@@ -122,7 +148,12 @@ export function mount(root, socket, exit) {
       screen,
       r.sensors,
       r.alert === 5 && gates(r).some((g) => dist(g, me) < 100),
+      r.ejection && r.time - r.ejection.at < 2.6,
       r.phase,
+      r.phase === "lobby" && [
+        dist(me, { x: -240, y: 0 }) < 76,
+        dist(me, { x: 240, y: 0 }) < 76,
+      ],
       r.host,
       r.ps.map((p) => p.id),
       r.capacity,
@@ -139,10 +170,16 @@ export function mount(root, socket, exit) {
       r.crisis,
       r.agents,
       r.dead,
-      r.board,
+      r.board?.type === "charge" ? [r.board.type, r.board.i] : r.board,
+      r.stages,
+      r.tasks,
+      r.preset,
+      settings.map(([k]) => r[k]),
+      r.time >= r.voteAt,
+      r.time >= r.nextCall,
       r.alert,
       r.repairs,
-      r.done,
+      r.board ? null : r.done,
       n?.i,
       near,
       dist(me, ns[7]) < 90,
@@ -153,6 +190,7 @@ export function mount(root, socket, exit) {
       screen === "alert" ? sec(r.next) : 0,
     ]);
     if (stamp === signature && screen !== "map") {
+      meters(hud, r);
       const clock = hud.querySelector(".clock");
       if (clock)
         clock.textContent =
@@ -163,6 +201,13 @@ export function mount(root, socket, exit) {
       if (chat) chat.textContent = r.chat.join("\n");
       return;
     }
+    const scroll = hud.querySelector(".panel")?.scrollTop || 0;
+    const draft = hud.querySelector(".talk + input")?.value;
+    if (scroll)
+      queueMicrotask(() => {
+        const box = hud.querySelector(".panel");
+        if (box) box.scrollTop = scroll;
+      });
     signature = stamp;
     hud.replaceChildren();
     const top = el(hud, "div", "top");
@@ -177,8 +222,9 @@ export function mount(root, socket, exit) {
             .requestFullscreen?.()
             .catch(() => msg("Tam ekran desteklenmiyor.")),
     );
+    if (r.ejection && r.time - r.ejection.at < 2.6) return;
     if (r.phase === "end") {
-      const b = panel(r.result);
+      const b = panel(r.result, "finale");
       el(
         b,
         "p",
@@ -189,6 +235,7 @@ export function mount(root, socket, exit) {
             .map((q) => q.name)
             .join(", "),
       );
+      if (r.ballot) el(b, "p", "", r.ballot);
       if (host) button(b, "Lobiye dön", () => send("reset"), "primary");
       return;
     }
@@ -199,6 +246,7 @@ export function mount(root, socket, exit) {
       if (!r.dead) {
         const input = el(b, "input");
         input.placeholder = "Gördüklerini paylaş";
+        input.value = draft || "";
         input.maxLength = 160;
         const post = () => {
           send("chat", input.value);
@@ -214,7 +262,16 @@ export function mount(root, socket, exit) {
           "",
           r.vote === null ? "Karantina oylaması" : "Oyun kaydedildi",
         );
-        if (r.vote === null)
+        if (r.time < r.voteAt)
+          el(
+            b,
+            "p",
+            "",
+            "Tartışma sürüyor. Son " +
+              r.meeting +
+              " saniye oylama için ayrıldı.",
+          );
+        else if (r.vote === null)
           for (const q of [
             ...r.ps.filter((p) => !p.dead),
             { id: 0, name: "Pas" },
@@ -236,9 +293,46 @@ export function mount(root, socket, exit) {
         }
       });
       el(top, "span", "", r.ps.length + "/" + r.capacity);
+      button(top, "Sohbet", () => show("chat"));
+      button(top, "Selam", () => send("emote"));
+      if (screen === "chat") {
+        const b = panel("Hangar sohbeti");
+        el(b, "pre", "talk", r.chat.join("\n"));
+        const field = el(b, "input");
+        field.placeholder = "Mesaj yaz";
+        field.maxLength = 160;
+        const post = () => {
+          send("chat", field.value);
+          field.value = "";
+        };
+        field.onkeydown = (e) => {
+          if (e.key === "Enter") post();
+        };
+        button(b, "Gönder", post);
+        close(b);
+      }
+      if (dist(me, { x: -240, y: 0 }) < 76)
+        button(bar, "Dolabı aç", () => show("color"), "primary");
+      if (dist(me, { x: 240, y: 0 }) < 76)
+        button(bar, "Konsolu aç", () => show("settings"), "primary");
       button(bar, "Tulum", () => show("color"));
       if (screen === "color") {
         const b = panel("Tulum rengi");
+        el(b, "p", "", "Saç ve yüz");
+        for (let i = 0; i < 6; i++)
+          button(b, String(i + 1), () => send("look", i));
+        el(b, "p", "", "Ekipman");
+        [
+          "Standart",
+          "Pilot",
+          "Kask",
+          "Gözlük",
+          "Kargo",
+          "Mont",
+          "Araştırma",
+          "Teknisyen",
+        ].forEach((name, i) => button(b, name, () => send("outfit", i)));
+        el(b, "p", "", "Tulum rengi");
         colors.forEach((col, i) => {
           const e = button(b, "●", () => {
             send("color", i);
@@ -264,16 +358,46 @@ export function mount(root, socket, exit) {
         for (const f of friends) {
           const e = button(
             b,
-            f.name + (f.online ? " • Davet et" : " • Çevrimdışı"),
+            f.name +
+              " • " +
+              (f.status ||
+                (!f.online
+                  ? "Çevrimdışı"
+                  : f.game === "lobby"
+                    ? "Lobide"
+                    : f.game
+                      ? "Oyunda"
+                      : "Davet et")),
             () => send("invite", f.id),
           );
-          e.disabled = !f.online;
+          e.disabled = !f.online || !!f.game || f.status === "Bekliyor";
+          if (
+            f.avatar &&
+            /^(https:\/\/|\/(?!\/)|data:image\/(png|jpeg|webp);base64,)/i.test(
+              f.avatar,
+            )
+          ) {
+            const img = document.createElement("img");
+            img.src = f.avatar;
+            img.width = 28;
+            img.height = 28;
+            img.style.cssText =
+              "display:inline-block;border-radius:50%;margin-right:6px";
+            img.referrerPolicy = "no-referrer";
+            e.prepend(img);
+          }
         }
         if (!friends.length) el(b, "p", "", "Listelenecek arkadaş yok.");
         close(b);
       }
+      if (!host) button(bar, "Ayarlar", () => show("settings"));
       if (screen === "settings") {
         const b = panel("Uçuş ayarları");
+        el(b, "p", "", presets[r.preset]?.[0] ?? "Özel Ayarlar");
+        if (host)
+          presets.forEach(([title], i) =>
+            button(b, title, () => send("preset", i)),
+          );
         for (const [k, title, values] of [
           ["map", "Bölge", [0, 1]],
           ["open", "Herkese açık", [0, 1]],
@@ -283,8 +407,11 @@ export function mount(root, socket, exit) {
           ["range", "Saldırı mesafesi", [70, 94, 120]],
           ["speed", "Hız", [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5]],
           ["agents", "Sızmacı", [1, 2, 3]],
-          ["count", "Görev", [1, 2, 4, 6, 8, 10]],
-          ["vision", "Görüş", [220, 320, 415, 550, 650]],
+          ...settings.map(([k, t, , o]) => [
+            k,
+            t,
+            typeof o[0] === "string" ? [0, 1] : o,
+          ]),
           ["cool", "Saldırı aralığı", [10, 15, 25, 40, 60]],
           ["meeting", "Toplantı", [15, 40, 60, 90]],
           ["crisis", "Kriz", [35, 55, 75, 120]],
@@ -300,16 +427,41 @@ export function mount(root, socket, exit) {
                 ? ["Helios Ark", "Vesper Outpost"][v]
                 : k === "open"
                   ? ["Hayır", "Evet"][v]
-                  : k === "skill"
-                    ? ["Kolay", "Normal", "Zor"][v]
-                    : v,
+                  : typeof settings.find((a) => a[0] === k)?.[3][0] === "string"
+                    ? settings.find((a) => a[0] === k)[3][v]
+                    : k === "skill"
+                      ? ["Kolay", "Normal", "Zor"][v]
+                      : v,
             );
             op.value = v;
             op.selected = v === r[k];
           }
-          s.onchange = () => send("set", k, +s.value);
+          s.disabled = !host;
+          s.onchange = () => {
+            send("set", k, +s.value);
+            s.value = r[k];
+          };
         }
-        button(b, "Bot çıkar", () => send("remove"));
+        const preview = el(b, "canvas", "wave");
+        preview.width = 420;
+        preview.height = 185;
+        const ctx = preview.getContext("2d");
+        for (const [u, v] of maps[r.map].edges) {
+          ctx.beginPath();
+          ctx.strokeStyle = "#6493ac";
+          ctx.lineWidth = 5;
+          ctx.moveTo(22 + u.x * 0.17, 24 + u.y * 0.16);
+          ctx.lineTo(22 + v.x * 0.17, 24 + v.y * 0.16);
+          ctx.stroke();
+        }
+        for (const n of maps[r.map].nodes) {
+          ctx.fillStyle = r.map ? "#ffb772" : "#62dfcd";
+          ctx.fillRect(10 + n.x * 0.17, 16 + n.y * 0.16, 24, 16);
+        }
+        if (host) {
+          button(b, "Bot ekle", () => send("bot"));
+          button(b, "Bot çıkar", () => send("remove"));
+        }
         close(b);
       }
       return;
@@ -321,10 +473,31 @@ export function mount(root, socket, exit) {
       (r.dead ? "İzci • " : "") +
         (r.spy ? "Sızmacı" : "Ekip") +
         "  " +
-        r.done +
-        "/" +
-        r.total,
+        (r.progress ? r.done + "/" + r.total : ""),
     );
+    button(top, "Görevler", () => show(screen ? "" : "tasks"));
+    if (screen === "tasks") {
+      const b = panel(r.spy ? "Sahte görevler" : "Görevler");
+      if (r.alert === 3) el(b, "p", "", "Sinyal kesildi");
+      else
+        for (const i of r.tasks) {
+          const k =
+            r.stages[i] === 2 ? (i + r.map * 15 + 13) % 30 : i + r.map * 15;
+          el(
+            b,
+            "p",
+            "",
+            ns[i].name +
+              " • " +
+              (info(k)?.[1] ?? puzzles[k].split("|")[0]) +
+              (r.stages[i] ? " (" + r.stages[i] + "/2)" : ""),
+          );
+        }
+      if (!r.tasks.length) el(b, "p", "", "Görevler tamamlandı.");
+      if (r.ballot) el(b, "p", "", r.ballot);
+      close(b);
+      return;
+    }
     button(top, "Harita", () => show(screen ? "" : "map"));
     if (r.alert) {
       const warn = el(
@@ -347,18 +520,24 @@ export function mount(root, socket, exit) {
       el(warn, "span", "clock", sec(r.deadline) + " sn");
     }
     if (r.board) {
-      const b = panel(puzzles[r.board.i + r.map * 15].split("|")[0]),
+      if (r.board.k != null) {
+        instrument(r.board, panel, el, button, send, close);
+        meters(hud, r);
+        return;
+      }
+      const task = r.board.task ?? r.board.i + r.map * 15;
+      const b = panel(puzzles[task].split("|")[0]),
         q = r.board;
-      el(b, "p", "", puzzles[q.i + r.map * 15].split("|")[1]);
+      el(b, "p", "", puzzles[task].split("|")[1]);
       if (q.type === "turn")
         el(b, "p", "", "Hedef   " + ["↑", "→", "↓", "←"][q.goal[0]]);
-      if (q.i + r.map * 15 === 27) el(b, "p", "", "1 → 6 → 2 → 5 → 3 → 4");
+      if (task === 27) el(b, "p", "", "1 → 6 → 2 → 5 → 3 → 4");
       if (q.type === "code")
         el(
           b,
           "p",
           "",
-          (q.i + r.map * 15 === 28 ? [...q.order].reverse() : q.order)
+          (task === 28 ? [...q.order].reverse() : q.order)
             .map((i) => q.values[i])
             .join("  ·  "),
         );
@@ -443,7 +622,7 @@ export function mount(root, socket, exit) {
       button(bar, "Kullan · E", () => send("use"), "primary");
     if (r.dead) return;
     if (near) button(bar, "Bildir · R", () => send("report"), "danger");
-    if (r.calls && !r.alert && dist(me, ns[7]) < 90)
+    if (r.time >= r.nextCall && r.calls && !r.alert && dist(me, ns[7]) < 90)
       button(bar, "Toplantı", () => send("call"));
     if (r.spy) {
       button(
@@ -453,7 +632,7 @@ export function mount(root, socket, exit) {
         "hit danger",
       );
       button(bar, "Sabotaj", () => show("alert"));
-      if (n && [0, 7, 14].includes(n.i))
+      if (r.tunnel && n && [0, 7, 14].includes(n.i))
         button(bar, "Tünele gir", () => send("jump"));
       if (screen === "alert") {
         const b = panel("Sistemler");
@@ -467,11 +646,14 @@ export function mount(root, socket, exit) {
             "Oksijen",
             "Kapılar",
             "Sensörler",
-          ].forEach((s, i) =>
-            button(b, s, () => {
-              send("alert", i + 1);
-              show("");
-            }),
+          ].forEach(
+            (s, i) =>
+              (r.monitor || i !== 5) &&
+              (!r.regional || i !== (r.map ? 1 : 3)) &&
+              button(b, s, () => {
+                send("alert", i + 1);
+                show("");
+              }),
           );
         close(b);
       }
@@ -485,7 +667,13 @@ export function mount(root, socket, exit) {
     }
     if (e.repeat) return;
     keys.add(e.code);
-    if (e.code === "KeyE") send("use");
+    if (e.code === "KeyE") {
+      if (state?.phase === "lobby") {
+        const p = state.ps.find((p) => p.id === state.id);
+        if (dist(p, { x: -240, y: 0 }) < 76) show("color");
+        if (dist(p, { x: 240, y: 0 }) < 76) show("settings");
+      } else send("use");
+    }
     if (e.code === "KeyR") send("report");
     if (e.code === "KeyM" && state?.phase === "play") show(screen ? "" : "map");
     if (e.code === "Escape") {
@@ -540,6 +728,15 @@ export function mount(root, socket, exit) {
       rooms = l;
       show("list");
     },
+    "orbit:status": (id, value) => {
+      const f = friends.find((q) => q.id === id);
+      if (f) {
+        f.status = value;
+        msg(f.name + " • " + value);
+        signature = "";
+        render();
+      }
+    },
     "orbit:error": msg,
     "orbit:friends": (list) => {
       friends = list;
@@ -547,6 +744,23 @@ export function mount(root, socket, exit) {
       render();
     },
     "orbit:state": (r) => {
+      if (
+        state?.phase === "play" &&
+        r.tasks.length < state.tasks.length &&
+        state.round === r.round
+      ) {
+        beep(785);
+        msg(r.spy ? "Taklit tamamlandı" : "Görev tamamlandı");
+      }
+      if (
+        state?.board &&
+        r.stages?.[state.board.i] === 2 &&
+        !r.board &&
+        state.stages?.[state.board.i] === 1
+      ) {
+        msg("İkinci aşama hazır. Konsolu tekrar aç.");
+        beep(650);
+      }
       if (r.alert && r.alert !== state?.alert) beep(175);
       if (state?.phase !== r.phase) {
         screen = "";
@@ -569,6 +783,7 @@ export function mount(root, socket, exit) {
     send("pause");
     stop();
     clearInterval(loop);
+    clearInterval(music);
     clearTimeout(timer);
     audio?.close();
     window.removeEventListener("keydown", key);

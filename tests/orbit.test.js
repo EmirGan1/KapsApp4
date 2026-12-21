@@ -37,17 +37,102 @@ test("paths connect all stations and prevent wall crossing", () => {
     move({ speed: 2, phase: "lobby" }, p, 1, 0, 0.05);
   assert.ok(p.x < 333);
 });
-test("30 panels solvable", () => {
-  for (let k = 0; k < 30; k++) {
-    const b = puzzle(k, 92);
-    let ok = false;
-    if (b.order.length) for (const i of [...b.order]) ok = solve(b, i);
-    else
-      for (let i = 0; i < b.values.length; i++)
-        for (let j = 0; j < 5 && b.values[i] !== b.goal[i]; j++)
-          ok = solve(b, i, b.goal[i]);
-    assert.ok(ok, "station " + k);
+function runPanel(b) {
+  let ok = false;
+  const tap = (i, w, t = 0) => {
+    if (!ok) ok = solve(b, i, w, t);
+  };
+  const v = b.values;
+  switch (b.type) {
+    case "wave":
+      tap(0, b.goal[0]);
+      tap(1, b.goal[1]);
+      break;
+    case "gears":
+      for (let i = 0; i < 3; i++) for (let z = 0; z < 4 && v[i]; z++) tap(i);
+      break;
+    case "sort":
+      for (let i = 0; i < 6; i++)
+        if (v[i] !== i + 1) {
+          tap(i);
+          tap(v.indexOf(i + 1));
+        }
+      break;
+    case "balance":
+      for (let i = 0; i < 6; i++) tap(0);
+      break;
+    case "wire":
+      for (let i = 0; i < 4; i++) {
+        tap(i);
+        tap(4 + b.right.indexOf(v[i]));
+      }
+      break;
+    case "memory":
+      for (let i = 0; i < 3; i++) {
+        tap(v.indexOf(i));
+        tap(v.lastIndexOf(i));
+      }
+      break;
+    case "grid":
+    case "slide":
+    case "path":
+    case "pour": {
+      const queue = [[structuredClone(b), []]],
+        seen = new Set();
+      for (const [q, path] of queue) {
+        const key = JSON.stringify([q.values, q.pos]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        for (let i = 0; i < 9; i++) {
+          const next = structuredClone(q);
+          if (solve(next, i)) {
+            for (const j of [...path, i]) tap(j);
+            return ok;
+          }
+          queue.push([next, [...path, i]]);
+        }
+      }
+      break;
+    }
+    case "sum":
+      tap(0);
+      tap(1);
+      tap(2);
+      break;
+    case "bits":
+      for (let i = 0; i < 5; i++) if (b.goal[0] & (1 << i)) tap(i);
+      break;
+    case "pump": {
+      const n = Math.ceil(b.goal[0] / 14);
+      for (let i = 0; i < n; i++) tap(0);
+      tap(1, 0, (14 * n - b.goal[0]) / 5);
+      break;
+    }
+    case "solar":
+      tap(0, 0, Math.acos(1 - b.goal[0] / 50) / 2);
+      break;
+    case "charge":
+      tap(0);
+      tap(1, 0, b.goal[0]);
+      break;
+    default:
+      if (b.order.length) for (const i of [...b.order]) tap(i);
+      else
+        for (let i = 0; i < v.length; i++)
+          for (let z = 0; z < 5 && v[i] !== b.goal[i]; z++) tap(i, b.goal[i]);
   }
+  return ok;
+}
+test("every station is solvable and at least 20 interactions are distinct", () => {
+  const types = new Set();
+  for (let k = 0; k < 30; k++)
+    for (const seed of [0, 1, 2, 3, 4, 92, 537, 9999]) {
+      const b = puzzle(k, seed);
+      types.add(b.type);
+      assert.equal(solve(b, -1), false);
+      assert.ok(runPanel(b), k + " " + seed + " " + b.type);
+    }
+  assert.ok(types.size >= 20);
 });
 test("private roles, kill range and cooldown, report, vote and replay", () => {
   const r = setup(),
@@ -155,6 +240,130 @@ test("socket adapter supports private rooms, host transfer and reconnection", as
     assert.equal((await next(c)).host, 2);
   } finally {
     clearTimeout(timeout);
+    io.engine.emit("close");
+  }
+});
+
+test("Host settings, preset selection, discussion and voting boundaries", () => {
+  const host = player(1, "K"),
+    r = room(host);
+  for (let i = 0; i < 3; i++) action(r, host, "bot");
+  action(r, r.ps[1], "preset", 2);
+  assert.equal(r.preset, 0);
+  action(r, host, "preset", 2);
+  assert.equal(r.count, 6);
+  action(r, host, "set", "crewView", 8);
+  assert.equal(r.crewView, 0.75);
+  action(r, host, "set", "tunnel", 0);
+  action(r, host, "set", "anonymous", 0);
+  action(r, host, "start");
+  assert.ok(
+    r.ps.every(
+      (p) => p.tasks.length === 6 && Object.keys(p.stages).length === 2,
+    ),
+  );
+  action(r, host, "call");
+  assert.equal(r.phase, "vote");
+  action(r, host, "vote", 0);
+  assert.equal(host.vote, null);
+  r.time = r.voteAt;
+  action(r, host, "vote", 0);
+  assert.equal(host.vote, 0);
+  r.time = r.until;
+  step(r);
+  assert.match(r.ballot, /→/);
+});
+test("partial panel persists, input needs proximity, cover work never grants crew credit", () => {
+  const r = setup(),
+    p = r.ps.find((q) => !q.spy),
+    s = r.ps.find((q) => q.spy);
+  const n = terminal(maps[0].nodes[5]);
+  for (const q of [p, s]) {
+    Object.assign(q, n);
+    q.x -= 45;
+    q.tasks = [5];
+    q.stages = { 5: 1 };
+    action(r, q, "use");
+    action(r, q, "input", 0);
+    action(r, q, "close");
+    action(r, q, "use");
+    assert.equal(q.board.selected, 0);
+    q.x += 400;
+    action(r, q, "input", 1);
+    assert.equal(q.board.selected, 0);
+    q.x -= 400;
+    action(r, q, "input", 0);
+    for (let i = 0; i < 6 && q.board; i++) {
+      const j = q.board.values.indexOf(i + 1);
+      if (i !== j) {
+        action(r, q, "input", i);
+        action(r, q, "input", j);
+      }
+    }
+    assert.equal(q.stages[5], 2);
+    assert.equal(r.done, q.spy ? 1 : 0);
+    action(r, q, "use");
+    const path = q.board.values[1] === -1 ? [3, 6, 7, 8] : [1, 2, 5, 8];
+    for (const i of path) action(r, q, "input", i);
+    assert.equal(r.done, 1);
+  }
+});
+test("invitation status, recipient binding, decline, accept, room capacity, expired token", async () => {
+  const io = new EventEmitter(),
+    online = new Map(),
+    sockets = new Map();
+  io.engine = new EventEmitter();
+  io.to = (id) => sockets.get(id);
+  registerOrbit(
+    io,
+    { execute: async () => ({ rows: [{ id: 2, username: "A" }] }) },
+    online,
+  );
+  function connect(id) {
+    const s = new EventEmitter();
+    s.data = { user: { id, username: "u" + id } };
+    s.volatile = s;
+    online.set(id, id);
+    sockets.set(id, s);
+    io.emit("connection", s);
+    return s;
+  }
+  const a = connect(1),
+    b = connect(2),
+    c = connect(3),
+    states = [];
+  a.on("orbit:status", (_, v) => states.push(v));
+  a.emit("orbit", "create");
+  let token;
+  b.on("orbit:invite", (_, v) => (token = v));
+  const send = async (s, ...args) => s.listeners("orbit")[0](...args);
+  const now = Date.now;
+  let time = now();
+  try {
+    Date.now = () => time;
+    await send(a, "invite", 2);
+    assert.equal(states.at(-1), "Bekliyor");
+    await send(c, "reply", token, true);
+    assert.equal(states.at(-1), "Bekliyor");
+    await send(b, "reply", token, false);
+    assert.equal(states.at(-1), "Reddedildi");
+    time += 1000;
+    await send(a, "invite", 2);
+    time += 61000;
+    await send(b, "reply", token, true);
+    assert.equal(states.at(-1), "Süresi doldu");
+    await send(a, "set", "capacity", 4);
+    await send(a, "invite", 2);
+    for (let j = 0; j < 3; j++) await send(a, "bot");
+    await send(b, "reply", token, true);
+    assert.equal(states.at(-1), "Oda dolu");
+    await send(a, "remove");
+    time += 1000;
+    await send(a, "invite", 2);
+    await send(b, "reply", token, true);
+    assert.equal(states.at(-1), "Kabul edildi");
+  } finally {
+    Date.now = now;
     io.engine.emit("close");
   }
 });

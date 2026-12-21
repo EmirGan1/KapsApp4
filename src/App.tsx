@@ -146,18 +146,40 @@ export default function App() {
   const navigate = useNavigate();
 
   const [socket, setSocket] = useState<Socket | null>(null);
-  // Switch back to the Cloudflare-served origin only if the direct realtime endpoint fails.
   useEffect(() => {
     if (!socket) return;
-    const invite = (name: string, code: string, expires: number) => {
-      if (Date.now() < expires && window.confirm(name + " seni Deep Orbit odasına davet etti. Katılmak ister misin?")) {
-        if (Date.now() < expires) navigate("/oyunlar?oyun=deeporbit&oda=" + encodeURIComponent(code));
-        else window.alert("Davetin süresi doldu.");
+    const notices = new Map<string, () => void>();
+    const invite = (name: string, token: string, expires: number) => {
+      const box = document.createElement("aside");
+      box.setAttribute("role", "alert");
+      box.style.cssText = "position:fixed;right:12px;top:16px;background:#11233b;color:white;z-index:100000;padding:18px;border-radius:18px;max-width:min(90vw,360px);box-shadow:0 8px 35px #0006";
+      box.textContent = name + " seni Deep Orbit odasına davet etti.";
+      const remove = () => { box.remove(); clearTimeout(timer); notices.delete(token); };
+      const timer = window.setTimeout(remove, Math.max(0, expires - Date.now()));
+      notices.set(token, remove);
+      box.append(document.createElement("br"));
+      for (const accept of [true, false]) {
+        const btn = document.createElement("button");
+        btn.textContent = accept ? "Katıl" : "Reddet";
+        btn.style.cssText = "background:#264966;color:white;padding:10px 16px;margin:10px 6px 0 0;border-radius:10px";
+        btn.onclick = () => { socket.emit("orbit", "reply", token, accept); remove(); };
+        box.append(btn);
       }
+      document.body.append(box);
+    };
+    const reply = (ok: boolean, text: string) => {
+      if (ok) navigate("/oyunlar?oyun=deeporbit");
+      else window.alert(text);
     };
     socket.on("orbit:invite", invite);
-    return () => { socket.off("orbit:invite", invite); };
+    socket.on("orbit:reply", reply);
+    return () => {
+      socket.off("orbit:invite", invite);
+      socket.off("orbit:reply", reply);
+      notices.forEach(remove => remove());
+    };
   }, [socket, navigate]);
+  // Switch back to the Cloudflare-served origin only if the direct realtime endpoint fails.
   const [socketProxyFallback, setSocketProxyFallback] = useState(false);
   const [onlineUsers, setOnlineUsers] = useState<number[]>([]);
   const [currentUserId, setCurrentUserId] = useState<number>(Number(localStorage.getItem("lan_user_id")) || 0);

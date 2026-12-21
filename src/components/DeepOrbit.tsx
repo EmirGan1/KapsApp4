@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef } from "react";
 import type { Socket } from "socket.io-client";
 import { mount } from "./orbitUI.js";
@@ -14,5 +15,5 @@ export default function DeepOrbit({
   const exit = useRef(onExit);
   exit.current = onExit;
   useEffect(() => mount(root.current!, socket, () => exit.current()), [socket]);
-  return <div className="deep-orbit" ref={root} />;
+  return createPortal(<div className="deep-orbit" ref={root} />, document.body);
 }
