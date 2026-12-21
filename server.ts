@@ -1,3 +1,4 @@
+import { registerOrbit } from "./src/server/orbit.js";
 import { registerGuesser } from "./src/server/guesser";
 import { registerKapinator } from "./src/server/kapinator";
 import { MediaStorage, persistUploadedFile } from './src/server/mediaStorage';
@@ -6186,6 +6187,7 @@ async function startServer() {
   });
 
   const registerActivitySocket = registerActivityGames(io);
+  registerOrbit(io, client, onlineUsers);
   io.on("connection", (socket) => {
     const user = socket.data.user;
     const userIdNum = Number(user.id);

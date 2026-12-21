@@ -147,6 +147,17 @@ export default function App() {
 
   const [socket, setSocket] = useState<Socket | null>(null);
   // Switch back to the Cloudflare-served origin only if the direct realtime endpoint fails.
+  useEffect(() => {
+    if (!socket) return;
+    const invite = (name: string, code: string, expires: number) => {
+      if (Date.now() < expires && window.confirm(name + " seni Deep Orbit odasına davet etti. Katılmak ister misin?")) {
+        if (Date.now() < expires) navigate("/oyunlar?oyun=deeporbit&oda=" + encodeURIComponent(code));
+        else window.alert("Davetin süresi doldu.");
+      }
+    };
+    socket.on("orbit:invite", invite);
+    return () => { socket.off("orbit:invite", invite); };
+  }, [socket, navigate]);
   const [socketProxyFallback, setSocketProxyFallback] = useState(false);
   const [onlineUsers, setOnlineUsers] = useState<number[]>([]);
   const [currentUserId, setCurrentUserId] = useState<number>(Number(localStorage.getItem("lan_user_id")) || 0);

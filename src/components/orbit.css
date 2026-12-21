@@ -1,0 +1,180 @@
+.deep-orbit {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #050d1c;
+  color: #effaff;
+  font: 15px system-ui;
+  isolation: isolate;
+  overflow: hidden;
+  touch-action: none;
+}
+.deep-orbit .world,
+.deep-orbit .overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.deep-orbit .overlay {
+  pointer-events: none;
+}
+.deep-orbit :is(button, input, select, .panel, .stick) {
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.deep-orbit :is(button, input, select) {
+  border: 1px solid #9cbfd849;
+  background: #142842ed;
+  color: #e6f7ff;
+  padding: 11px 14px;
+  margin: 4px;
+  border-radius: 13px;
+  font-weight: 650;
+  max-width: 95%;
+}
+.deep-orbit button {
+  cursor: pointer;
+}
+.deep-orbit button:hover {
+  border-color: #a7ffeb;
+}
+.deep-orbit button:disabled {
+  opacity: 0.45;
+}
+.deep-orbit .primary {
+  background: #6cf1d4;
+  color: #062731;
+}
+.deep-orbit .danger,
+.deep-orbit .warn {
+  background: #aa3651;
+}
+.deep-orbit .panel {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(94vw, 510px);
+  max-height: 80dvh;
+  overflow: auto;
+  touch-action: pan-y;
+  background: linear-gradient(145deg, #183453fa, #081326fa);
+  border: 1px solid #8ebed559;
+  border-radius: 24px;
+  padding: 24px;
+  box-shadow: 0 24px 100px #0009;
+  z-index: 3;
+}
+.deep-orbit .intro {
+  padding: 40px;
+  background:
+    radial-gradient(
+      circle at 90% -33%,
+      #ffd59d 12%,
+      #e2765d 30%,
+      #573557 39%,
+      transparent 40%
+    ),
+    linear-gradient(150deg, #203959, #091427);
+  box-shadow: 0 0 160px #37639766;
+}
+.deep-orbit h2 {
+  font: bold 25px system-ui;
+  letter-spacing: 1px;
+}
+.deep-orbit p {
+  margin: 14px 0;
+  color: #bdd3eb;
+}
+.deep-orbit label,
+.deep-orbit .top,
+.deep-orbit .actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.deep-orbit .top,
+.deep-orbit .actions {
+  position: absolute;
+  gap: 3px;
+  justify-content: flex-end;
+}
+.deep-orbit .top {
+  top: max(8px, env(safe-area-inset-top));
+  left: 8px;
+  background: #051125b0;
+  border-radius: 16px;
+  padding-right: 8px;
+}
+.deep-orbit .actions {
+  right: 12px;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  max-width: calc(100% - 150px);
+}
+.deep-orbit .stick {
+  position: absolute;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  left: 22px;
+  border-radius: 50%;
+  width: 110px;
+  height: 110px;
+  background: #aecfea26;
+  border: 2px solid #c0edf466;
+  touch-action: none;
+}
+.deep-orbit .stick div {
+  margin: 31px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #afe4ede0;
+}
+.deep-orbit .notice,
+.deep-orbit .warn {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 72px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  text-align: center;
+}
+.deep-orbit .notice {
+  top: 32%;
+  background: #061723;
+  pointer-events: none;
+}
+.deep-orbit .notice:empty {
+  display: none;
+}
+.deep-orbit .atlas {
+  width: min(94vw, 960px);
+}
+.deep-orbit .atlas canvas {
+  width: 100%;
+}
+.deep-orbit .talk {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 26vh;
+  overflow-wrap: anywhere;
+}
+.deep-orbit .tile {
+  font-size: 22px;
+  width: 28%;
+}
+@media (max-width: 640px), (max-height: 520px) {
+  .deep-orbit :is(button, input, select) {
+    padding: 9px;
+    margin: 2px;
+    font-size: 13px;
+  }
+  .deep-orbit .panel {
+    padding: 14px;
+  }
+  .deep-orbit .top {
+    font-size: 12px;
+  }
+}
