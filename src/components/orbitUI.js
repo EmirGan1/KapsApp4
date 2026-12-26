@@ -1,9 +1,13 @@
+import {arcadePanel,arcadeMeters} from "./orbitArcadeUI.js";
+import {arcadeInfo} from "../shared/orbitArcade.js";
+import {meetingScreen, portrait} from "./orbitMeeting.js";
 import { instrument, meters } from "./orbitPanels.js";
 import { info } from "../shared/orbitTasks.js";
 import { settings, presets } from "../shared/orbitOptions.js";
 import { scene, colors } from "./orbitScene.js";
 import { gates, maps, terminal, dist, puzzles } from "../shared/orbit.js";
 export function mount(root, socket, exit) {
+  const viewToken=Math.random().toString(36).slice(2);
   const el = (parent, tag, cls = "", txt = "") => {
     const e = document.createElement(tag);
     e.className = cls;
@@ -16,7 +20,7 @@ export function mount(root, socket, exit) {
     stick = el(root, "div", "stick"),
     nub = el(stick, "div"),
     toast = el(root, "div", "notice");
-  let rooms = [],
+  let claimedCode=null, rooms = [],
     state,
     screen = "",
     signature = "",
@@ -26,12 +30,13 @@ export function mount(root, socket, exit) {
     friends = [],
     audio,
     music = null,
-    wasMoving = false;
+    wasMoving = false,
+    meetingView=null, roleRound="", roleUntil=0, roleTimer, lastPacket=Date.now(), awaitingResume=false, online=!!socket?.connected;
   const stop = scene(canvas, () => {
     if (state) state.tablet = screen === "map" || screen === "tasks";
     return state;
   });
-  const send = (...args) => socket?.emit("orbit", ...args);
+  const send = (...args) => { if(socket?.connected)socket.emit("orbit", ...args); else if(args[0]!=="move")msg("Bağlantı yeniden kuruluyor…"); };
   const msg = (s) => {
     toast.textContent = s;
     clearTimeout(timer);
@@ -74,8 +79,16 @@ export function mount(root, socket, exit) {
     });
   function render() {
     const r = state;
+    if(r?.phase==="vote"){
+      stick.hidden=true;
+      meetingView=meetingScreen(hud,r,el,button,send,meetingView);
+      signature="meeting";
+      return;
+    }
+    meetingView=null;
+    const revealing=r?.phase==="play"&&Date.now()<roleUntil;
     stick.hidden =
-      !r || !["play", "lobby"].includes(r.phase) || !!screen || !!r.board;
+      !r || !online || revealing || !["play", "lobby"].includes(r.phase) || !!screen || !!r.board || (r.ejection && r.time-r.ejection.at<2.6);
     if (!r) {
       hud.replaceChildren();
       const b = panel("KAPS   /   DEEP ORBIT", "intro");
@@ -141,11 +154,12 @@ export function mount(root, socket, exit) {
     const me = r.ps.find((p) => p.id === r.id),
       host = r.host === r.id,
       ns = maps[r.map].nodes;
+    if(!me || !ns)return;
     const n = ns.find((n) => dist(me, terminal(n)) < 82),
       near = r.bodies.some((b) => dist(me, b) < 94);
     const sec = (t) => Math.max(0, Math.ceil(t - r.time));
     const stamp = JSON.stringify([
-      screen,
+      screen,revealing,online,r.killTarget,
       r.sensors,
       r.alert === 5 && gates(r).some((g) => dist(g, me) < 100),
       r.ejection && r.time - r.ejection.at < 2.6,
@@ -189,14 +203,15 @@ export function mount(root, socket, exit) {
       r.result,
       screen === "alert" ? sec(r.next) : 0,
     ]);
-    if (stamp === signature && screen !== "map") {
-      meters(hud, r);
+    if (stamp === signature) {
+      meters(hud, r);arcadeMeters(hud,r);
       const clock = hud.querySelector(".clock");
       if (clock)
         clock.textContent =
           sec(r.phase === "vote" ? r.until : r.deadline) + " sn";
       const hit = hud.querySelector(".hit");
-      if (hit) hit.textContent = "Etkisiz kıl " + (sec(r.ready) || "");
+      if (hit) {hit.querySelector(".action-caption").textContent=sec(r.ready)>0?sec(r.ready)+" sn":r.killTarget==null?"Yaklaş":"Hazır";hit.disabled=sec(r.ready)>0||r.killTarget==null;}
+      const mapDot=hud.querySelector(".map-dot");if(mapDot){mapDot.style.left=(100*(me.x-mapDot.dataset.minX)/mapDot.dataset.spanX)+"%";mapDot.style.top=(100*(me.y-mapDot.dataset.minY)/mapDot.dataset.spanY)+"%";}
       const chat = hud.querySelector(".talk");
       if (chat) chat.textContent = r.chat.join("\n");
       return;
@@ -222,6 +237,13 @@ export function mount(root, socket, exit) {
             .requestFullscreen?.()
             .catch(() => msg("Tam ekran desteklenmiyor.")),
     );
+    if(revealing){
+      const b=panel(r.spy?"KATİL":"MÜRETTEBAT","role-reveal "+(r.spy?"killer":"crew"));
+      portrait(el,b,me,118);
+      el(b,"p","",r.spy?"Kimliğini gizle. Sabotaj yap ve mürettebatı etkisiz hâle getir.":"Görevlerini bitir, şüpheli davranışları bildir ve ekibini koru.");
+      if(r.spy&&r.agents>1)el(b,"p","","Ortakların: "+r.ps.filter(p=>p.spy&&p.id!==r.id).map(p=>p.name).join(", "));
+      button(b,"Anladım",()=>{roleUntil=0;signature="";render()},"primary");return;
+    }
     if (r.ejection && r.time - r.ejection.at < 2.6) return;
     if (r.phase === "end") {
       const b = panel(r.result, "finale");
@@ -237,47 +259,6 @@ export function mount(root, socket, exit) {
       );
       if (r.ballot) el(b, "p", "", r.ballot);
       if (host) button(b, "Lobiye dön", () => send("reset"), "primary");
-      return;
-    }
-    if (r.phase === "vote") {
-      const b = panel(r.notice);
-      el(b, "strong", "clock", sec(r.until) + " sn");
-      el(b, "pre", "talk", r.chat.join("\n"));
-      if (!r.dead) {
-        const input = el(b, "input");
-        input.placeholder = "Gördüklerini paylaş";
-        input.value = draft || "";
-        input.maxLength = 160;
-        const post = () => {
-          send("chat", input.value);
-          input.value = "";
-        };
-        input.onkeydown = (e) => {
-          if (e.key === "Enter") post();
-        };
-        button(b, "Gönder", post);
-        el(
-          b,
-          "p",
-          "",
-          r.vote === null ? "Karantina oylaması" : "Oyun kaydedildi",
-        );
-        if (r.time < r.voteAt)
-          el(
-            b,
-            "p",
-            "",
-            "Tartışma sürüyor. Son " +
-              r.meeting +
-              " saniye oylama için ayrıldı.",
-          );
-        else if (r.vote === null)
-          for (const q of [
-            ...r.ps.filter((p) => !p.dead),
-            { id: 0, name: "Pas" },
-          ])
-            button(b, q.name, () => send("vote", q.id));
-      }
       return;
     }
     const bar = el(hud, "div", "actions");
@@ -489,7 +470,7 @@ export function mount(root, socket, exit) {
             "",
             ns[i].name +
               " • " +
-              (info(k)?.[1] ?? puzzles[k].split("|")[0]) +
+              (arcadeInfo(k)?.[1] ?? info(k)?.[1] ?? puzzles[k].split("|")[0]) +
               (r.stages[i] ? " (" + r.stages[i] + "/2)" : ""),
           );
         }
@@ -520,9 +501,10 @@ export function mount(root, socket, exit) {
       el(warn, "span", "clock", sec(r.deadline) + " sn");
     }
     if (r.board) {
+      if(r.board.type==="arcade"){arcadePanel(r.board,panel,el,button,send,close);arcadeMeters(hud,r);return;}
       if (r.board.k != null) {
         instrument(r.board, panel, el, button, send, close);
-        meters(hud, r);
+        meters(hud, r);arcadeMeters(hud,r);
         return;
       }
       const task = r.board.task ?? r.board.i + r.map * 15;
@@ -564,46 +546,29 @@ export function mount(root, socket, exit) {
       close(b);
       return;
     }
-    if (screen === "map" && r.alert === 3) {
+    if (screen === "map" && r.alert === 3 && !r.spy) {
       const b = panel("İletişim kesildi");
       close(b);
       return;
     }
     if (screen === "map") {
-      const b = panel(r.map ? "Vesper Outpost" : "Helios Ark", "atlas");
-      const map = el(b, "canvas");
-      map.width = 960;
-      map.height = 460;
-      const c = map.getContext("2d"),
-        X = (p) => 65 + p.x * 0.38,
-        Y = (p) => 72 + p.y * 0.38;
-      for (const [a, z] of maps[r.map].edges) {
-        c.strokeStyle = "#556984";
-        c.lineWidth = 9;
-        c.beginPath();
-        c.moveTo(X(a), Y(a));
-        c.lineTo(X(z), Y(z));
-        c.stroke();
+      const b=panel(r.map?"VESPER OUTPOST":"HELIOS ARK","atlas");
+      const wrap=el(b,"div","map-wrap");
+      const map=el(wrap,"canvas");map.width=1080;map.height=540;
+      const c=map.getContext("2d"),minX=Math.min(...ns.map(n=>n.x))-200,maxX=Math.max(...ns.map(n=>n.x))+200,minY=Math.min(...ns.map(n=>n.y))-200,maxY=Math.max(...ns.map(n=>n.y))+200;
+      const X=p=>(p.x-minX)/(maxX-minX)*1080,Y=p=>(p.y-minY)/(maxY-minY)*540;
+      c.fillStyle="#091527";c.fillRect(0,0,1080,540);
+      for(const [a,z] of maps[r.map].edges){c.strokeStyle="#455d76";c.lineWidth=13;c.beginPath();c.moveTo(X(a),Y(a));c.lineTo(X(z),Y(z));c.stroke()}
+      const list=el(b,"div","map-legend");
+      for(const n of ns){
+        const repair=r.alert&&r.repairs?.includes(n.i), task=r.tasks.includes(n.i);
+        c.fillStyle=repair?"#a63b4d":task?"#927124":"#24445a";c.strokeStyle=repair?"#ff637d":task?"#ffdb67":"#6089a0";c.lineWidth=3;
+        c.beginPath();c.roundRect(X(n)-62,Y(n)-25,124,50,10);c.fill();c.stroke();
+        c.fillStyle="#fff";c.font="bold 15px system-ui";c.textAlign="center";c.fillText(n.name,X(n),Y(n)+5,119);
+        if(repair||task){c.beginPath();c.arc(X(n)+50,Y(n)-22,13,0,Math.PI*2);c.fillStyle=repair?"#ff637d":"#ffd85f";c.fill();c.fillStyle="#182638";c.font="bold 17px system-ui";c.fillText("!",X(n)+50,Y(n)-16);el(list,"div",repair?"map-repair":"map-task",(repair?"⚠ ":"◆ ")+n.name)}
       }
-      for (const a of ns) {
-        c.fillStyle =
-          r.alert && r.repairs.includes(a.i)
-            ? "#ff8076"
-            : r.tasks.includes(a.i)
-              ? "#ffd36a"
-              : "#9dece9";
-        c.fillRect(X(a) - 28, Y(a) - 18, 56, 36);
-        c.font = "bold 17px system-ui";
-        c.textAlign = "center";
-        c.fillText(a.name, X(a), Y(a) + 40);
-      }
-      c.fillStyle = "#ff4182";
-      c.beginPath();
-      c.arc(X(me), Y(me), 10, 0, 7);
-      c.fill();
-      el(b, "p", "", "Pembe • sen     Sarı • görev     Mercan • kriz");
-      close(b);
-      return;
+      const dot=el(wrap,"div","map-dot");Object.assign(dot.dataset,{minX,minY,spanX:maxX-minX,spanY:maxY-minY});dot.style.left=(me.x-minX)/(maxX-minX)*100+"%";dot.style.top=(me.y-minY)/(maxY-minY)*100+"%";
+      el(b,"p","","Turkuaz: sen   •   Sarı: görev   •   Kırmızı: acil onarım");close(b);return;
     }
     if (r.sensors) {
       button(bar, "Sensörler", () => show("monitor"));
@@ -624,47 +589,36 @@ export function mount(root, socket, exit) {
     if (near) button(bar, "Bildir · R", () => send("report"), "danger");
     if (r.time >= r.nextCall && r.calls && !r.alert && dist(me, ns[7]) < 90)
       button(bar, "Toplantı", () => send("call"));
-    if (r.spy) {
-      button(
-        bar,
-        "Etkisiz kıl " + (sec(r.ready) || ""),
-        () => send("hit"),
-        "hit danger",
-      );
-      button(bar, "Sabotaj", () => show("alert"));
-      if (r.tunnel && n && [0, 7, 14].includes(n.i))
-        button(bar, "Tünele gir", () => send("jump"));
-      if (screen === "alert") {
-        const b = panel("Sistemler");
-        if (r.alert || sec(r.next))
-          el(b, "p", "", "Sistem meşgul • " + sec(r.next) + " sn");
-        else
-          [
-            "Işıklar",
-            "Reaktör",
-            "İletişim",
-            "Oksijen",
-            "Kapılar",
-            "Sensörler",
-          ].forEach(
-            (s, i) =>
-              (r.monitor || i !== 5) &&
-              (!r.regional || i !== (r.map ? 1 : 3)) &&
-              button(b, s, () => {
-                send("alert", i + 1);
-                show("");
-              }),
-          );
+    if(r.spy){
+      const action=(icon,title,subtitle,fn,cls="")=>{
+        const bt=button(bar,"",fn,"killer-action "+cls);
+        el(bt,"span","action-icon",icon);el(bt,"strong","",title);el(bt,"small","action-caption",subtitle);return bt;
+      };
+      bar.classList.add("killer-bar");
+      const kill=action("✕","ÖLDÜR",sec(r.ready)>0?sec(r.ready)+" sn":r.killTarget==null?"Hedefe yaklaş":"Hazır · Q",()=>send("hit"),"hit danger");
+      kill.disabled=sec(r.ready)>0||r.killTarget==null;
+      action("⚡","SABOTAJ","Sistemleri boz",()=>show(screen==="alert"?"":"alert"));
+      if(r.tunnel&&n&&[0,7,14].includes(n.i))action("⇄","GEÇİT","Gizli geçiş",()=>send("jump"));
+      if(screen==="alert"){
+        const b=panel("SABOTAJ","sabotage-panel");
+        const available=!r.alert&&!sec(r.next);
+        el(b,"p","",available?"Bir sistemi devre dışı bırak":r.alert?"Sabotaj sürüyor":"Yeniden kullanım: "+sec(r.next)+" sn");
+        const grid=el(b,"div","sabotage-grid");
+        for(const [i,icon,title,sub] of [[1,"◉","IŞIKLARI KES","Görüşü azalt"],[2,"⚠","REAKTÖR","Kritik kriz"],[3,"⌁","İLETİŞİM","Görevleri gizle"],[4,"O₂","OKSİJEN","Kritik kriz"],[5,"▥","KAPILARI KAPAT","Geçişleri kilitle"],[6,"◎","SENSÖRLER","Güvenliği boz"]]){
+          if(!r.monitor&&i===6||r.regional&&i===(r.map?2:4))continue;
+          const bt=button(grid,"",()=>{send("alert",i);show("")},"sabotage-tile");el(bt,"span","action-icon",icon);el(bt,"strong","",title);el(bt,"small","",sub);bt.disabled=!available;
+        }
         close(b);
       }
     }
   }
+
   function key(e) {
-    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
     if (e.type === "keyup") {
       keys.delete(e.code);
       return;
     }
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || state?.phase==="vote" || Date.now()<roleUntil) return;
     if (e.repeat) return;
     keys.add(e.code);
     if (e.code === "KeyE") {
@@ -675,6 +629,7 @@ export function mount(root, socket, exit) {
       } else send("use");
     }
     if (e.code === "KeyR") send("report");
+    if(e.code==="KeyQ"&&state?.spy&&state.phase==="play"&&!state.dead&&Date.now()>=roleUntil)send("hit");
     if (e.code === "KeyM" && state?.phase === "play") show(screen ? "" : "map");
     if (e.code === "Escape") {
       send("close");
@@ -707,15 +662,24 @@ export function mount(root, socket, exit) {
     const dx = joy[0] + k("KeyD", "ArrowRight") - k("KeyA", "ArrowLeft"),
       dy = joy[1] + k("KeyS", "ArrowDown") - k("KeyW", "ArrowUp");
     const moving = !!(dx || dy) && !stick.hidden;
-    if (moving || wasMoving) send("move", moving ? dx : 0, moving ? dy : 0);
+    if ((moving || wasMoving)&&socket?.connected) { if(socket.volatile)socket.volatile.emit("orbit","move",moving?dx:0,moving?dy:0);else send("move",moving?dx:0,moving?dy:0); }
     wasMoving = moving;
   }, 60);
-  const resume = () => send("resume");
+  const resume = () => { online=true; awaitingResume=true;lastPacket=Date.now();reset();send("resume",viewToken); };
+  const recover=()=>{if(document.visibilityState==="visible"&&socket?.connected)resume()};
+  const heartbeat=setInterval(()=>{
+    if(!socket?.connected)return;
+    if(Date.now()-lastPacket>2500&&state){msg("Bağlantı eşitleniyor…");resume();}
+    else if(state)send("heartbeat",state.code,state.phase);
+  },2000);
+  document.addEventListener("visibilitychange",recover);
+  window.addEventListener("pageshow",recover);
   let code = new URLSearchParams(location.search).get("oda");
   const handlers = {
     connect: resume,
+    disconnect:()=>{online=false;reset();signature="";msg("Bağlantı kesildi · odan korunuyor");render()},
     "orbit:menu": () => {
-      state = null;
+      lastPacket=Date.now();awaitingResume=false;claimedCode=null;state = null;
       screen = "";
       signature = "";
       render();
@@ -744,13 +708,21 @@ export function mount(root, socket, exit) {
       render();
     },
     "orbit:state": (r) => {
+      lastPacket=Date.now();online=true;awaitingResume=false;
+      if(claimedCode!==r.code){claimedCode=r.code;send("resume",viewToken);}
+      const mark=r.code+":"+r.round;
+      if(r.phase==="play"&&r.round>0&&roleRound!==mark){
+        roleRound=mark;roleUntil=Date.now()+4600;screen="";signature="";
+        clearTimeout(roleTimer);roleTimer=setTimeout(()=>{if(roleRound===mark){roleUntil=0;signature="";render()}},4650);
+      }
+      if(r.phase==="vote")roleUntil=0;
       if (
         state?.phase === "play" &&
         r.tasks.length < state.tasks.length &&
         state.round === r.round
       ) {
         beep(785);
-        msg(r.spy ? "Taklit tamamlandı" : "Görev tamamlandı");
+        msg(r.spy ? "✓ Taklit tamamlandı" : "✓ GÖREV TAMAMLANDI");
       }
       if (
         state?.board &&
@@ -780,8 +752,12 @@ export function mount(root, socket, exit) {
   if (socket?.connected) resume();
   else msg("Sunucu bağlantısı bekleniyor");
   return () => {
-    send("pause");
+    // Close only this view; the server checks the mount token.
+    send("pause",viewToken);
     stop();
+    clearInterval(heartbeat);clearTimeout(roleTimer);
+    document.removeEventListener("visibilitychange",recover);
+    window.removeEventListener("pageshow",recover);
     clearInterval(loop);
     clearInterval(music);
     clearTimeout(timer);

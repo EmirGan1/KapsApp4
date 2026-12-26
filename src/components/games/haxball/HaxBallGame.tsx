@@ -1,3 +1,4 @@
+import { cloneMotion,smoothMotion } from "../../../games/haxball/network.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Socket } from "socket.io-client";
 import {
@@ -158,6 +159,8 @@ export default function HaxBallGame({
   const keysHeldRef = useRef<Set<string>>(new Set());
   const touchInputRef = useRef<HaxInputState>({ up: false, down: false, left: false, right: false, kick: false });
   const lastInputSentRef = useRef<string>("");
+  const lastInputAt=useRef(0);
+  const snapshotAt=useRef(0);
   const lastHudDigestRef = useRef<string>("");
   const chatInputRef = useRef<HTMLInputElement | null>(null);
   const joystickOriginRef = useRef<{ x: number; y: number; id: number } | null>(null);
@@ -346,6 +349,7 @@ export default function HaxBallGame({
     if (!socket) return;
 
     const refresh = () => {
+      lastInputSentRef.current="";lastInputAt.current=0;
       socket.emit("haxball:get_rooms", (list: HaxRoomSummary[]) => {
         if (Array.isArray(list)) setRooms(list);
       });
@@ -370,9 +374,9 @@ export default function HaxBallGame({
       followMatchStart(state.snapshot);
       setRoomState(state);
       settingsRef.current = state.settings;
-      targetSnapshotRef.current = state.snapshot;
+      targetSnapshotRef.current = state.snapshot;snapshotAt.current=performance.now();
       if (!renderSnapshotRef.current || state.snapshot.phase === "lobby") {
-        renderSnapshotRef.current = state.snapshot;
+        renderSnapshotRef.current = cloneMotion(state.snapshot);
       }
       setChatMessages(state.chat || []);
       syncHudIfChanged(state.snapshot, true);
@@ -384,9 +388,9 @@ export default function HaxBallGame({
     const onTick = (payload: { snapshot: HaxMatchSnapshot; events?: HaxSimEvent[] }) => {
       if (!payload?.snapshot) return;
       followMatchStart(payload.snapshot);
-      targetSnapshotRef.current = payload.snapshot;
+      targetSnapshotRef.current = payload.snapshot;snapshotAt.current=performance.now();
       if (!renderSnapshotRef.current) {
-        renderSnapshotRef.current = payload.snapshot;
+        renderSnapshotRef.current = cloneMotion(payload.snapshot);
       }
       if (payload.events?.length) {
         audioRef.current?.playEvents(payload.events);
@@ -435,8 +439,8 @@ export default function HaxBallGame({
           localPlayerIdRef.current = socket.id || "";
           setRoomState(res.room);
           settingsRef.current = res.room.settings;
-          renderSnapshotRef.current = res.room.snapshot;
-          targetSnapshotRef.current = res.room.snapshot;
+          renderSnapshotRef.current = cloneMotion(res.room.snapshot);
+          targetSnapshotRef.current = res.room.snapshot;snapshotAt.current=performance.now();lastInputSentRef.current="";
           setChatMessages(res.room.chat || []);
           syncHudIfChanged(res.room.snapshot, true);
           setShowRoomMenuOverlay(res.room.snapshot.phase === "lobby");
@@ -470,8 +474,8 @@ export default function HaxBallGame({
             localPlayerIdRef.current = socket.id || "";
             setRoomState(res.room);
             settingsRef.current = res.room.settings;
-            renderSnapshotRef.current = res.room.snapshot;
-            targetSnapshotRef.current = res.room.snapshot;
+            renderSnapshotRef.current = cloneMotion(res.room.snapshot);
+            targetSnapshotRef.current = res.room.snapshot;snapshotAt.current=performance.now();lastInputSentRef.current="";
             setChatMessages(res.room.chat || []);
             syncHudIfChanged(res.room.snapshot, true);
             setShowRoomMenuOverlay(true);
@@ -501,8 +505,8 @@ export default function HaxBallGame({
             localPlayerIdRef.current = socket.id || "";
             setRoomState(res.room);
             settingsRef.current = res.room.settings;
-            renderSnapshotRef.current = res.room.snapshot;
-            targetSnapshotRef.current = res.room.snapshot;
+            renderSnapshotRef.current = cloneMotion(res.room.snapshot);
+            targetSnapshotRef.current = res.room.snapshot;snapshotAt.current=performance.now();lastInputSentRef.current="";
             setChatMessages(res.room.chat || []);
             syncHudIfChanged(res.room.snapshot, true);
             setShowRoomMenuOverlay(res.room.snapshot.phase === "lobby");
@@ -809,6 +813,8 @@ export default function HaxBallGame({
       keysHeldRef.current.clear();
       resetJoystick();
       touchInputRef.current = { up: false, down: false, left: false, right: false, kick: false };
+      if(modeRef.current==="multiplayer"&&socket?.connected)socket.emit("haxball:input",touchInputRef.current);
+      lastInputSentRef.current="";
     };
 
     window.addEventListener("keydown", onKeyDown);
@@ -821,7 +827,7 @@ export default function HaxBallGame({
       window.removeEventListener("blur", clearKeys);
       document.removeEventListener("visibilitychange", clearKeys);
     };
-  }, [startSoloSession, handleTogglePause, showPrefsModal, chatOpen, resetJoystick]);
+  }, [startSoloSession, handleTogglePause, showPrefsModal, chatOpen, resetJoystick, socket]);
 
   // Dedicated 60 FPS Canvas + Physics/Interpolation loop
   useEffect(() => {
@@ -829,6 +835,12 @@ export default function HaxBallGame({
     let rafId = 0;
     let lastTime = performance.now();
     let accumulator = 0;
+    // Cache layout size; do not force a layout measurement in each animation frame.
+    let observedCanvas: HTMLCanvasElement | null = null;
+    let cssWidth=0,cssHeight=0;
+    const measure=()=>{if(observedCanvas){const rect=observedCanvas.getBoundingClientRect();cssWidth=rect.width;cssHeight=rect.height;}};
+    const observer=typeof ResizeObserver!=="undefined"?new ResizeObserver(measure):null;
+    window.addEventListener("resize",measure);
 
     const loop = (now: number) => {
       const rawDt = (now - lastTime) / 1000;
@@ -859,43 +871,17 @@ export default function HaxBallGame({
       } else if (modeRef.current === "multiplayer") {
         // Send input only when changed to minimize network traffic
         const key = `${input.up ? 1 : 0}${input.down ? 1 : 0}${input.left ? 1 : 0}${input.right ? 1 : 0}${input.kick ? 1 : 0}`;
-        if (key !== lastInputSentRef.current && socket?.connected) {
-          lastInputSentRef.current = key;
-          socket.emit("haxball:input", input);
-        }
-
-        // Smooth visual interpolation toward latest server snapshot
-        const target = targetSnapshotRef.current;
-        const current = renderSnapshotRef.current;
-        if (target && current) {
-          const alpha = 1 - Math.exp(-dt * 24);
-          // Snap immediately on teleports (kickoff reset) or interpolate smoothly
-          const ballJump = Math.hypot(target.ball.x - current.ball.x, target.ball.y - current.ball.y);
-          if (ballJump > 120 || target.phase === "lobby") {
-            renderSnapshotRef.current = target;
-          } else {
-            current.ball.x += (target.ball.x - current.ball.x) * alpha;
-            current.ball.y += (target.ball.y - current.ball.y) * alpha;
-            current.phase = target.phase;
-            current.paused = target.paused;
-            current.scoreRed = target.scoreRed;
-            current.scoreBlue = target.scoreBlue;
-            current.kickoffTeam = target.kickoffTeam;
-            current.goalBanner = target.goalBanner;
-            const prevById = new Map(current.players.map((p) => [p.id, p]));
-            current.players = target.players.map((tp) => {
-              const prev = prevById.get(tp.id);
-              if (!prev || Math.hypot(tp.x - prev.x, tp.y - prev.y) > 120) {
-                return { ...tp };
-              }
-              return {
-                ...tp,
-                x: prev.x + (tp.x - prev.x) * alpha,
-                y: prev.y + (tp.y - prev.y) * alpha,
-              };
-            });
+        if(socket?.connected){
+          if(key!==lastInputSentRef.current){
+            lastInputSentRef.current=key;lastInputAt.current=now;socket.emit("haxball:input",input);
+          }else if(now-lastInputAt.current>=250){
+            lastInputAt.current=now;socket.volatile.emit("haxball:input",input);
           }
         }
+
+        const target=targetSnapshotRef.current;
+        if(target)renderSnapshotRef.current=smoothMotion(renderSnapshotRef.current,target,dt,now-snapshotAt.current);
+
       }
 
       // Record real match snapshots; replays only replace the local canvas draw.
@@ -934,11 +920,12 @@ export default function HaxBallGame({
       const canvas = canvasRef.current;
       const snapToDraw = replayFrame || renderSnapshotRef.current;
       if (canvas && snapToDraw && rendererRef.current) {
-        const rect = canvas.getBoundingClientRect();
-        if (rect.width > 10 && rect.height > 10) {
+        if(observedCanvas!==canvas){if(observedCanvas)observer?.unobserve(observedCanvas);observedCanvas=canvas;observer?.observe(canvas);measure();}
+        if(!observer)measure();
+        if (cssWidth > 10 && cssHeight > 10) {
           const dpr = Math.min(2, window.devicePixelRatio || 1);
-          const targetW = Math.round(rect.width * dpr);
-          const targetH = Math.round(rect.height * dpr);
+          const targetW = Math.round(cssWidth * dpr);
+          const targetH = Math.round(cssHeight * dpr);
           if (canvas.width !== targetW || canvas.height !== targetH) {
             canvas.width = targetW;
             canvas.height = targetH;
@@ -948,8 +935,8 @@ export default function HaxBallGame({
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             (replayFrame && playback ? playback.renderer : rendererRef.current).render(
               ctx,
-              rect.width,
-              rect.height,
+              cssWidth,
+              cssHeight,
               snapToDraw,
               settingsRef.current,
               replayFrame ? { ...prefsRef.current, showNames: true, showKickRing: true } : prefsRef.current,
@@ -964,7 +951,7 @@ export default function HaxBallGame({
     };
 
     rafId = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafId);
+    return () => {cancelAnimationFrame(rafId);observer?.disconnect();window.removeEventListener("resize",measure);};
   }, [mode, socket, readCombinedInput, syncHudIfChanged, stopReplay]);
 
   // Render Hub Browser

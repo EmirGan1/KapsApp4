@@ -1,3 +1,4 @@
+import { arcadeBoard, arcadeInput } from "../shared/orbitArcade.js";
 import { options, configure, presets } from "../shared/orbitOptions.js";
 import { randomBytes, randomInt } from "node:crypto";
 import {
@@ -180,6 +181,8 @@ function complete(r, p, i) {
 function meeting(r, title) {
   Object.assign(r, {
     phase: "vote",
+    meetingId: (r.meetingId || 0) + 1,
+    ejection: null,
     voteAt: r.time + r.discussion,
     until: r.time + r.discussion + r.meeting,
     notice: title,
@@ -391,8 +394,9 @@ export function action(r, p, a, v, w) {
     } else if (p.tasks.includes(n.i) && !p.board) {
       const task =
         p.stages[n.i] === 2 ? (n.i + 15 * r.map + 13) % 30 : n.i + 15 * r.map;
+      const seed=randomInt(10000);
       p.board = p.saved[n.i] ??= {
-        ...puzzle(task, randomInt(10000), r.time),
+        ...(arcadeBoard(task,seed,r.time)||puzzle(task,seed,r.time)),
         task,
         i: n.i,
       };
@@ -403,7 +407,7 @@ export function action(r, p, a, v, w) {
     a === "input" &&
     p.board &&
     n?.i === p.board.i &&
-    solve(p.board, v, w, r.time)
+    (p.board.type==="arcade"?arcadeInput(p.board,v,w,r.time):solve(p.board,v,w,r.time))
   ) {
     if (p.board.repair) repair(n.i);
     else complete(r, p, n.i);
@@ -454,9 +458,7 @@ export function action(r, p, a, v, w) {
     r.deadline = r.time + (v === 5 ? r.lock : r.crisis);
   }
   if (a === "hit" && r.time >= p.ready) {
-    const q = alive(r).find(
-      (q) => !q.spy && dist(p, q) < r.range && visible(r, p, q),
-    );
+    const q = alive(r).filter(q => !q.spy && dist(p,q)<r.range && visible(r,p,q)).sort((a,b)=>dist(p,a)-dist(p,b))[0];
     if (!q) return;
     q.dead = true;
     q.board = null;
@@ -669,9 +671,13 @@ export function view(r, p) {
     ready: p.ready,
     calls: p.calls,
     vote: p.vote,
+    killTarget: p.spy && !p.dead && r.phase === "play" ? alive(r).filter(q => !q.spy && dist(p,q)<r.range && visible(r,p,q)).sort((a,b)=>dist(p,a)-dist(p,b))[0]?.id ?? null : null,
+    votes: r.phase === "vote" ? ps.filter(q=>!q.dead).map(q=>({id:q.id, voted:q.vote!=null})) : [],
+
     ps: ps.map((q, i) => ({
       id: q.id,
       name: q.name,
+      online: q.bot || !!q.socket,
       i: q.color ?? i,
       look: q.look ?? i % 6,
       outfit: q.outfit ?? i % 8,
@@ -698,6 +704,20 @@ export function registerOrbit(io, db, online) {
   const rooms = new Map(),
     members = new Map();
   const invites = new Map();
+  const connectionGrace = 180000;
+  const sendState = (r,p,force=false) => {
+    if (!p.socket) return;
+    const key = [r.code,r.round,r.phase,r.meetingId,r.ejection?.at,p.dead,p.spy,p.vote,p.board?.i,r.alert,r.ps.length].join("|");
+    if(force || p.lastStateKey !== key) {
+      p.lastStateKey = key;
+      p.socket.emit("orbit:state",view(r,p));
+    } else p.socket.volatile.emit("orbit:state",view(r,p));
+  };
+  const attach = (r,p,socket,immediate=true) => {
+    p.socket=socket;p.off=0;p.dx=p.dy=0;p.lastSeen=Date.now();p.lastStateKey=null;
+    if(immediate)sendState(r,p,true);
+  };
+
   function status(entry, value) {
     entry.status = value;
     const sender = members.get(entry.from);
@@ -751,7 +771,7 @@ export function registerOrbit(io, db, online) {
         events = 0;
         windowAt = now;
       }
-      if (++events > 48) return;
+      if (++events > 48 && !["resume","heartbeat","leave"].includes(a)) return;
       let r = members.get(id),
         p = r?.ps.find((q) => q.id === id);
       if (a === "reply") {
@@ -790,7 +810,7 @@ export function registerOrbit(io, db, online) {
         r = rooms.get(entry.code);
         p = player(id, user.username);
         p.socket = socket;
-        p.off = Date.now() + 45000;
+        p.off = Date.now() + connectionGrace;
         r.ps.push(p);
         members.set(id, r);
         status(entry, "Kabul edildi");
@@ -819,10 +839,13 @@ export function registerOrbit(io, db, online) {
         return;
       }
       if (a === "resume") {
-        if (p) {
-          p.socket = socket;
-          p.off = 0;
-        } else socket.emit("orbit:menu");
+        if (p) {p.viewToken=typeof v==="string"?v.slice(0,64):null;attach(r,p,socket);}
+        else socket.emit("orbit:menu");
+        return;
+      }
+      if (a === "heartbeat") {
+        if (p && p.socket===socket) {p.lastSeen=now;p.off=0; if(v!==r.code || w!==r.phase) sendState(r,p,true);}
+        else if(p && !p.socket) attach(r,p,socket);
         return;
       }
       if (a === "quick" && !r) {
@@ -834,7 +857,14 @@ export function registerOrbit(io, db, online) {
         if (!available) w = "public";
       }
       if (a === "create" || a === "join") {
-        if (r) return error("Önce bulunduğun odadan ayrıl.");
+        if (r) {
+          if(a==="create" || v===r.code) { attach(r,p,socket); return; }
+          const destination=rooms.get(v);
+          if(!destination || destination.phase!=="lobby" || destination.ps.length>=destination.capacity)
+            return error("Oda bulunamadı, dolu veya maç başladı.");
+          if(r.phase!=="lobby"&&r.phase!=="end")return error("Aktif maçtan önce ayrıl.");
+          leave(id);
+        }
         p = player(id, user.username);
         if (a === "create") {
           r = room(p);
@@ -851,13 +881,16 @@ export function registerOrbit(io, db, online) {
           r.ps.push(p);
         }
         members.set(id, r);
-        p.socket = socket;
+        attach(r,p,socket,false);
+        // Next tick delivers a reliable initial state; repeated resume returns it immediately.
         return;
       }
       if (!p || p.socket !== socket) return;
+      p.lastSeen=now;
       if (a === "pause") {
+        if(p.viewToken&&v!==p.viewToken)return;
         p.dx = p.dy = 0;
-        p.off = Date.now() + 45000;
+        p.off = Date.now() + connectionGrace;
         p.socket = null;
         return;
       }
@@ -937,7 +970,8 @@ export function registerOrbit(io, db, online) {
       const p = members.get(id)?.ps.find((q) => q.id === id);
       if (p?.socket === socket) {
         p.socket = null;
-        p.off = Date.now() + 45000;
+        p.dx=p.dy=0;
+        p.off = Date.now() + connectionGrace;
       }
     });
   });
@@ -956,10 +990,21 @@ export function registerOrbit(io, db, online) {
       for (const p of [...r.ps])
         if (!p.bot && p.off && Date.now() > p.off) leave(p.id);
       if (!rooms.has(r.code)) continue;
-      step(r);
-      if (tick % 2 === 0)
-        for (const p of r.ps)
-          if (p.socket) p.socket.volatile.emit("orbit:state", view(r, p));
+      try {
+        step(r);
+        if (tick % 2 === 0)
+          for (const p of r.ps) {
+            if(p.socket && p.lastSeen && Date.now()-p.lastSeen>connectionGrace) {
+              p.dx=p.dy=0;p.socket=null;p.off=Date.now()+connectionGrace;
+            }
+            sendState(r,p,tick%40===0);
+          }
+      } catch(err) {
+        // A malformed room must not stop all other matches.
+        if(!r.lastErrorAt || Date.now()-r.lastErrorAt>10000){
+          r.lastErrorAt=Date.now();console.error("[orbit] room simulation",r.code,err);
+        }
+      }
     }
   }, 50);
   timer.unref();

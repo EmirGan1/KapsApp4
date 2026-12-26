@@ -1,7 +1,7 @@
 import { info, pressure, sunlight } from "../shared/orbitTasks.js";
 export function instrument(q, panel, el, button, send, close) {
   const [, title, hint] = info(q.k),
-    b = panel(title),
+    b = panel(title,"instrument-panel instrument-"+q.type),
     v = q.values;
   el(b, "p", "", hint);
   const press = (i, s, on = false) =>
@@ -55,20 +55,17 @@ export function instrument(q, panel, el, button, send, close) {
       });
       break;
     case "wire":
-      v.forEach((x, i) => {
-        const row = el(b, "div", "patchrow");
-        pressWire(row, i, x);
-        pressWire(row, i + 4, q.right[i]);
-      });
-      function pressWire(row, i, x) {
-        button(
-          row,
-          symbols[x],
-          () => send("input", i),
-          i === q.selected ? "primary" : "",
-        ).disabled = !x;
+      const patch=el(b,"div","wire-board");
+      const left=el(patch,"div","wire-side"),right=el(patch,"div","wire-side");
+      const shades=["#374151","#47efae","#ffcb64","#f46687","#74aefc","#bfa1ff","#f7aff9"];
+      function plug(parent,i,x){
+        const bt=button(parent,x?symbols[x]:"✓",()=>send("input",i),"wire-plug "+(i===q.selected?"chosen":""));
+        bt.style.setProperty("--wire",shades[x]);bt.disabled=!x;
       }
-      break;
+      v.forEach((x,i)=>plug(left,i,x));q.right.forEach((x,i)=>plug(right,i+4,x));
+      const cable=el(patch,"div","wire-cables");
+      for(let i=0;i<4;i++){const band=el(cable,"div");band.style.background=v[i]?shades[v[i]]:"#557764";band.style.opacity=v[i]?".4":"1"}
+      el(b,"small","","Önce bir kablo ucu, ardından eşleşen soket.");break;
     case "memory":
       v.forEach((x, i) =>
         press(

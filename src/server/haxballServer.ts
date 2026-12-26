@@ -1,3 +1,5 @@
+import { performance } from "node:perf_hooks";
+import { snapshotInterval, criticalEvents } from "../games/haxball/network.js";
 import crypto from "crypto";
 import { Server, Socket } from "socket.io";
 import { FIXED_DT, HaxBallSimulation } from "../games/haxball/physics";
@@ -30,6 +32,8 @@ interface HaxServerRoom {
   lastTickMs: number;
   accumulator: number;
   broadcastCounter: number;
+  lastBroadcastMs?: number;
+  pendingEvents?: HaxSimEvent[];
   createdAt: number;
 }
 
@@ -71,6 +75,7 @@ export class HaxBallServerManager {
   private io: Server;
   private rooms = new Map<string, HaxServerRoom>();
   private socketToRoom = new Map<string, string>();
+  private inputAt = new Map<string,number>();
   private lastChatMs = new Map<string, number>();
 
   constructor(io: Server) {
@@ -174,9 +179,10 @@ export class HaxBallServerManager {
 
   private ensureRoomLoop(room: HaxServerRoom): void {
     if (room.loopTimer) return;
-    room.lastTickMs = Date.now();
+    room.lastTickMs = performance.now();
     room.accumulator = 0;
     room.broadcastCounter = 0;
+    room.lastBroadcastMs=0;room.pendingEvents=[];
 
     room.loopTimer = setInterval(() => {
       if (!this.rooms.has(room.roomCode)) {
@@ -188,31 +194,39 @@ export class HaxBallServerManager {
         return;
       }
 
-      const now = Date.now();
-      const dt = Math.min(0.08, Math.max(0, (now - room.lastTickMs) / 1000));
+      const now = performance.now();
+      const dt = Math.min(0.12, Math.max(0, (now - room.lastTickMs) / 1000));
       room.lastTickMs = now;
-      room.accumulator += dt;
+      room.accumulator = Math.min(.12,room.accumulator+dt);
+      // Release stale movement if a client backgrounds or loses its connection.
+      for(const p of room.sim.players.values()){
+        const at=this.inputAt.get(p.id);
+        if(!p.isBot&&at!==undefined&&now-at>1400){
+          room.sim.setInput(p.id,{up:false,down:false,left:false,right:false,kick:false});
+          this.inputAt.delete(p.id);
+        }
+      }
 
       let steps = 0;
       const allEvents: HaxSimEvent[] = [];
-      while (room.accumulator >= FIXED_DT && steps < 4) {
+      while (room.accumulator >= FIXED_DT && steps < 6) {
         const evs = room.sim.step();
         if (evs.length) allEvents.push(...evs);
         room.accumulator -= FIXED_DT;
         steps++;
       }
 
-      room.broadcastCounter++;
-      const hasImportantEvent = allEvents.some(
-        (e) => e.type === "goal" || e.type === "match_over" || e.type === "overtime" || e.type === "kick" || e.type === "post",
-      );
-
-      if (hasImportantEvent || room.broadcastCounter >= 2) {
-        room.broadcastCounter = 0;
-        this.io.to(`haxball:${room.roomCode}`).emit("haxball:tick", {
-          snapshot: room.sim.getSnapshot(),
-          events: allEvents,
-        });
+      room.pendingEvents!.push(...allEvents);
+      // Keep critical transitions reliable; movement and cosmetic events use disposable packets
+      // so a blocked client does not accumulate a queue of obsolete physics frames.
+      const important=criticalEvents(allEvents);
+      const interval=snapshotInterval(room.sim.players.size);
+      if(important||now-(room.lastBroadcastMs||0)>=interval){
+        room.lastBroadcastMs=important||!room.lastBroadcastMs||now-room.lastBroadcastMs>interval*2?now:room.lastBroadcastMs+interval;
+        const channel=this.io.to(`haxball:${room.roomCode}`);
+        const payload={snapshot:room.sim.getSnapshot(),events:room.pendingEvents!.splice(0)};
+        if(important)channel.emit("haxball:tick",payload);
+        else channel.volatile.emit("haxball:tick",payload);
       }
 
       if (allEvents.some((e) => e.type === "goal" || e.type === "match_over")) {
@@ -372,6 +386,7 @@ export class HaxBallServerManager {
   }
 
   public leaveRoomDirect(socketId: string): { roomCode?: string } {
+    this.inputAt.delete(socketId);
     const code = this.socketToRoom.get(socketId);
     if (!code) return {};
     this.socketToRoom.delete(socketId);
@@ -715,6 +730,7 @@ export class HaxBallServerManager {
       if (!code) return;
       const room = this.rooms.get(code);
       if (!room || !payload || typeof payload !== "object") return;
+      this.inputAt.set(socket.id,performance.now());
       room.sim.setInput(socket.id, {
         up: Boolean(payload.up),
         down: Boolean(payload.down),
@@ -788,6 +804,7 @@ export class HaxBallServerManager {
   }
 
   public handleDisconnect(socket: Socket): void {
+    this.inputAt.delete(socket.id);
     const { roomCode } = this.leaveRoomDirect(socket.id);
     if (roomCode) socket.leave(`haxball:${roomCode}`);
   }

@@ -264,3 +264,97 @@
 .deep-orbit .world {
   touch-action: none;
 }
+
+/* Match HUD and mobile-first meeting layout */
+.deep-orbit{height:100dvh}
+.deep-orbit .orbit-meeting{pointer-events:auto;position:absolute;inset:0;background:radial-gradient(ellipse at 50% -10%,#254663,#08121f 66%);padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:10px;overflow:auto;touch-action:pan-y}
+.deep-orbit .meeting-heading{display:flex;align-items:center;gap:12px;max-width:1040px;width:100%;margin:auto auto 0}
+.deep-orbit .meeting-heading h2{margin:0;font-size:clamp(19px,4vw,28px);font-weight:900;letter-spacing:.04em}
+.deep-orbit .meeting-reason{margin:3px 0;color:#b8c9db;font-size:13px}
+.deep-orbit .meeting-symbol{width:45px;height:45px;border:2px solid #f99d6a;background:#4a2a2b;border-radius:15px;color:#ffc296;display:grid;place-items:center;font:bold 28px system-ui;flex-shrink:0}
+.deep-orbit .meeting-clock{margin-left:auto;color:#ffcf79;font-size:24px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.deep-orbit .meeting-progress{height:5px;background:#263d50;border-radius:6px;overflow:hidden;width:100%;max-width:1040px;margin:0 auto}
+.deep-orbit .meeting-progress div{height:100%;background:linear-gradient(90deg,#f47e65,#f8ce78);transition:width .15s linear}
+.deep-orbit .meeting-roster{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;max-width:1040px;width:100%;margin:0 auto;overflow:auto;min-height:72px;flex:1;align-content:start;touch-action:pan-y}
+.deep-orbit .meeting-player{display:flex;align-items:center;text-align:left;gap:8px;background:#172b40;border:2px solid #304d62;border-radius:13px;min-width:0;min-height:64px;padding:7px;margin:0;max-width:none;position:relative}
+.deep-orbit .orbit-portrait{width:48px;height:48px;border-radius:11px;flex-shrink:0;background:#152c40}
+.deep-orbit .meeting-player div{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+.deep-orbit .meeting-player strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.deep-orbit .meeting-player small{font-size:11px;color:#9eb6c7}
+.deep-orbit .meeting-player:disabled{opacity:.8}
+.deep-orbit .meeting-player.eliminated{opacity:.55}
+.deep-orbit .meeting-player.selected,.deep-orbit .meeting-buttons .selected{border-color:#6df5c8;background:#17463e}
+.deep-orbit .vote-mark{color:#8ca9b8;font-size:22px;font-weight:900}.deep-orbit .vote-mark.voted{color:#70f3ba}.deep-orbit .vote-mark.removed{color:#ff7080}
+.deep-orbit .meeting-detail{width:100%;max-width:1040px;margin:0 auto;min-height:0}
+.deep-orbit .meeting-chat{border:1px solid #29465b;border-radius:13px;background:#101d2d;padding:8px}
+.deep-orbit .meeting-chat h3{margin:0 0 4px;color:#8caac0;font-size:10px;letter-spacing:.12em}
+.deep-orbit .meeting-messages{height:clamp(46px,12dvh,108px);overflow:auto;touch-action:pan-y}
+.deep-orbit .meeting-messages p{margin:3px 0;color:#e0e9f3;font-size:13px;overflow-wrap:anywhere}
+.deep-orbit .meeting-compose{display:flex;gap:4px}.deep-orbit .meeting-compose input{flex:1;min-width:0;font-size:16px;margin:2px 0}
+.deep-orbit .meeting-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;max-width:1040px;width:100%;margin:0 auto auto}
+.deep-orbit .meeting-status{font-size:13px;margin:0}
+.deep-orbit .meeting-buttons{display:flex;gap:4px;flex-shrink:0}
+.deep-orbit .meeting-buttons button{margin:0;min-height:42px}
+.deep-orbit .role-reveal{text-align:center;max-width:470px;background:radial-gradient(ellipse at 50% 40%,#184e59,#081623);padding:32px}
+.deep-orbit .role-reveal.killer{background:radial-gradient(ellipse at 50% 35%,#7b253a,#1b0a18);border-color:#ed647d}
+.deep-orbit .role-reveal h2{font-size:clamp(30px,8vw,52px);letter-spacing:.1em;margin:8px 0 20px;color:#65f5d5}
+.deep-orbit .role-reveal.killer h2{color:#ff7185}
+.deep-orbit .role-reveal canvas{width:118px;height:118px;margin:auto;border:2px solid #c6eafa44;box-shadow:0 0 45px #73d4ff20}
+.deep-orbit .killer-bar{gap:5px;align-items:flex-end}
+.deep-orbit .killer-action{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:86px;min-height:82px;margin:0;border:2px solid #8b5871;border-radius:18px;background:#442234e8;box-shadow:0 5px 14px #0007}
+.deep-orbit .killer-action.hit{background:#ac2347;border-color:#ff7a8c}
+.deep-orbit .killer-action.hit:disabled{opacity:.6}
+.deep-orbit .action-icon{font-size:26px;font-weight:900;line-height:1.1}
+.deep-orbit .action-caption,.deep-orbit .sabotage-tile small{font-size:10px;color:#edcad0}
+.deep-orbit .sabotage-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.deep-orbit .sabotage-tile{display:flex;flex-direction:column;align-items:center;gap:6px;min-height:90px;background:#36243b;border-color:#a64b5f;margin:0;max-width:none}
+.deep-orbit .map-wrap{position:relative;border:1px solid #40728b;border-radius:12px;overflow:hidden}
+.deep-orbit .map-wrap canvas{display:block;width:100%;height:auto}
+.deep-orbit .map-dot{position:absolute;width:12px;height:12px;transform:translate(-50%,-50%);border:2px solid white;border-radius:50%;background:#2ce7cc;box-shadow:0 0 0 4px #2ce7cc55;pointer-events:none}
+.deep-orbit .map-legend{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.deep-orbit .map-task,.deep-orbit .map-repair{background:#53462a;color:#ffe698;padding:5px 9px;border-radius:9px;font-size:12px}
+.deep-orbit .map-repair{background:#57293a;color:#ff9ca4}
+.deep-orbit .stick[hidden]{display:none}
+@media(max-width:650px){
+ .deep-orbit .meeting-roster{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .deep-orbit .meeting-player{min-height:58px;gap:5px;padding:5px}
+ .deep-orbit .meeting-player .orbit-portrait{width:38px;height:38px}
+ .deep-orbit .meeting-player strong{font-size:12px}
+ .deep-orbit .meeting-footer{flex-direction:column;align-items:stretch}
+ .deep-orbit .meeting-buttons{display:grid;grid-template-columns:1fr 1fr 1fr}
+ .deep-orbit .killer-action{min-width:64px;min-height:67px;border-radius:12px;padding:5px}
+ .deep-orbit .killer-action strong{font-size:11px}
+ .deep-orbit .killer-action .action-icon{font-size:22px}
+ .deep-orbit .killer-bar{max-width:calc(100% - 124px)}
+ .deep-orbit .top{max-width:calc(100% - 16px);justify-content:flex-start}
+}
+.deep-orbit .arcade-panel{background:radial-gradient(ellipse at 50% 5%,#284966,#091526 75%);border:2px solid #45657c}
+.deep-orbit .arcade-panel h2{margin:0;color:#cbedf6;font-size:23px}
+.deep-orbit .arcade-progress{display:flex;gap:5px;margin:14px 0}
+.deep-orbit .arcade-progress>div{flex:1;text-align:center;padding:8px 2px;background:#23384d;border-radius:8px;color:#9eb4c7}
+.deep-orbit .arcade-progress>div.done{background:#17675a;color:#86ffce}
+.deep-orbit .arcade-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px;background:#091829;border-radius:16px}
+.deep-orbit .arcade-cell{aspect-ratio:1.45;max-width:none;margin:0;font-size:clamp(22px,7vw,38px);border-radius:13px;color:#67849b;background:#172c40;min-height:50px;line-height:1}
+.deep-orbit .arcade-cell.hot{background:#f5be5c;color:#2c251d;border-color:#ffe4a7;box-shadow:0 0 24px #ffc85b70;animation:orbit-hot .8s ease-in-out infinite alternate}
+.deep-orbit .arcade-cell.done{color:#65edc1;background:#153e36}
+@keyframes orbit-hot{to{filter:brightness(1.24);transform:scale(.95)}}
+.deep-orbit .arcade-miss{display:block;color:#ff9d93;margin:6px 0}
+.deep-orbit .arcade-track{height:104px;position:relative;border:2px solid #47758b;border-radius:13px;background:repeating-linear-gradient(90deg,#152d42 0 18px,#1c394e 18px 20px);margin:20px 0;overflow:hidden}
+.deep-orbit .arcade-target{position:absolute;top:0;bottom:0;width:22%;transform:translateX(-50%);background:#2dbf8770;border:2px solid #69f4ac}
+.deep-orbit .arcade-cursor{position:absolute;top:0;height:100%;width:5px;background:#e7fcff;box-shadow:0 0 14px #80f7ff;transition:left .1s linear}
+.deep-orbit .arcade-fire{display:block;width:100%;font-size:21px;min-height:52px;margin:5px 0}
+.deep-orbit .arcade-cargo{width:90px;height:90px;display:grid;place-items:center;border:3px solid #fff5;box-shadow:0 12px 25px #0006;font-size:45px;font-weight:bold;border-radius:16px;margin:18px auto;touch-action:none;position:relative;z-index:2;cursor:grab}
+.deep-orbit .arcade-bins{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.deep-orbit .arcade-bins button{height:75px;max-width:none;margin:0;font-size:32px;border:3px solid #fff5}
+.deep-orbit .cargo-0{background:#a63b56;color:#ffcedb}.deep-orbit .cargo-1{background:#187c89;color:#b6fcff}.deep-orbit .cargo-2{background:#8b6b25;color:#ffe7a4}
+.deep-orbit .instrument-panel{background:linear-gradient(145deg,#203d56,#091b2b 80%);border:2px solid #3d647c}
+.deep-orbit .instrument-panel .tile{min-height:66px;border-radius:12px;font-weight:900;background:linear-gradient(#25445e,#163044);box-shadow:0 4px 0 #071525}
+.deep-orbit .instrument-panel .tile.primary{background:#45d4af;color:#082d2b}
+.deep-orbit .instrument-panel .tile:active{transform:translateY(3px);box-shadow:none}
+.deep-orbit .instrument-panel meter{display:block;width:100%;height:26px;accent-color:#78eab7}
+.deep-orbit .wire-board{display:flex;justify-content:space-between;align-items:stretch;background:#091a29;padding:12px;border-radius:16px;border:1px solid #42627a}
+.deep-orbit .wire-side{display:flex;flex-direction:column;gap:8px}
+.deep-orbit .wire-plug{height:52px;width:62px;font-size:25px;border:3px solid var(--wire);color:var(--wire);background:#132c43;box-shadow:0 0 9px var(--wire);margin:1px}
+.deep-orbit .wire-plug.chosen{background:var(--wire);color:#162332}
+.deep-orbit .wire-cables{flex:1;display:flex;flex-direction:column;justify-content:space-around;padding:0 8px}
+.deep-orbit .wire-cables div{height:6px;border-radius:5px}
