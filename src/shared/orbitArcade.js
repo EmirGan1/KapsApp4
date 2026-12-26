@@ -29,9 +29,11 @@ export function cursor(b,t){return 50+50*Math.sin((t-b.at)*2.8)}
 export function arcadeInput(b,i,v,t){
   if(!Number.isInteger(i)||i<0||i>8||!Number.isFinite(t)||t<(b.lastInput??-100)+.10)return false;
   b.lastInput=t;let ok=false;
-  if(b.mode==="intercept")ok=i===0&&Math.abs(cursor(b,t)-arcadeTarget(b,t))<=14;
+  // The client displays the latest received server tick. Allow a bounded
+  // 200ms history window, including crossing the target between ticks.
+  if(b.mode==="intercept")ok=i===0&&[0,.05,.10,.15,.20].some(dt=>Math.abs(cursor(b,Math.max(b.at,t-dt))-arcadeTarget(b,t))<=14);
   else if(b.mode==="sorter")ok=i===arcadeTarget(b,t)%3;
-  else if(b.mode==="pulse")ok=i===arcadeTarget(b,t)&&t-b.at>=.14;
+  else if(b.mode==="pulse")ok=t-b.at>=.14&&(i===arcadeTarget(b,t)||i===arcadeTarget(b,Math.max(b.at,t-.20)));
   else ok=i===arcadeTarget(b,t);
   if(ok){b.progress++;if(b.mode==="pulse")b.at=t;}else b.mistakes++;
   return b.progress>=b.order.length;

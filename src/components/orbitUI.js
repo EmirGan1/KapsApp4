@@ -31,7 +31,7 @@ export function mount(root, socket, exit) {
     audio,
     music = null,
     wasMoving = false,
-    meetingView=null, roleRound="", roleUntil=0, roleTimer, lastPacket=Date.now(), awaitingResume=false, online=!!socket?.connected;
+    meetingView=null, roleRound="", roleUntil=0, roleTimer, lastPacket=Date.now(), awaitingResume=false, superseded=false, online=!!socket?.connected;
   const stop = scene(canvas, () => {
     if (state) state.tablet = screen === "map" || screen === "tasks";
     return state;
@@ -79,9 +79,18 @@ export function mount(root, socket, exit) {
     });
   function render() {
     const r = state;
+    if(superseded){
+      stick.hidden=true;meetingView=null;signature="";
+      hud.replaceChildren();
+      const b=panel("Oyun başka sekmede açık");
+      el(b,"p","","Maçın korunuyor. Bu sekmede devam etmek için bağlantıyı geri al.");
+      button(b,"Buradan devam et",()=>{superseded=false;resume();render()},"primary");
+      button(b,"Geri",exit);
+      return;
+    }
     if(r?.phase==="vote"){
       stick.hidden=true;
-      meetingView=meetingScreen(hud,r,el,button,send,meetingView);
+      meetingView=meetingScreen(hud,r,el,button,send,meetingView,online,()=>{send("leave");exit()});
       signature="meeting";
       return;
     }
@@ -158,7 +167,13 @@ export function mount(root, socket, exit) {
     const n = ns.find((n) => dist(me, terminal(n)) < 82),
       near = r.bodies.some((b) => dist(me, b) < 94);
     const sec = (t) => Math.max(0, Math.ceil(t - r.time));
-    const stamp = JSON.stringify([
+    // An active board must not be rebuilt just because a nearby player moves,
+    // a sensor changes, or a kill target appears. Rebuilding cancels touches
+    // and pointer capture, particularly during charge and cargo tasks.
+    const stamp = JSON.stringify(r.phase==="play"&&r.board&&!revealing ? [
+      "board",r.code,r.round,online,r.dead,r.board.type==="charge"
+        ? [r.board.type,r.board.i,r.board.task,r.board.k,r.board.at] : r.board
+    ] : [
       screen,revealing,online,r.killTarget,
       r.sensors,
       r.alert === 5 && gates(r).some((g) => dist(g, me) < 100),
@@ -169,7 +184,7 @@ export function mount(root, socket, exit) {
         dist(me, { x: 240, y: 0 }) < 76,
       ],
       r.host,
-      r.ps.map((p) => p.id),
+      r.ps.map((p) => [p.id,p.online,p.replacement,p.i,p.look,p.outfit]),
       r.capacity,
       r.skill,
       r.delay,
@@ -620,6 +635,14 @@ export function mount(root, socket, exit) {
     }
     if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || state?.phase==="vote" || Date.now()<roleUntil) return;
     if (e.repeat) return;
+    if (state?.board || screen) {
+      if (e.code === "Escape" || (screen==="map" && e.code==="KeyM")) {
+        if(state?.board)send("close");
+        show("");
+      }
+      return;
+    }
+    if(!online || !state)return;
     keys.add(e.code);
     if (e.code === "KeyE") {
       if (state?.phase === "lobby") {
@@ -665,10 +688,10 @@ export function mount(root, socket, exit) {
     if ((moving || wasMoving)&&socket?.connected) { if(socket.volatile)socket.volatile.emit("orbit","move",moving?dx:0,moving?dy:0);else send("move",moving?dx:0,moving?dy:0); }
     wasMoving = moving;
   }, 60);
-  const resume = () => { online=true; awaitingResume=true;lastPacket=Date.now();reset();send("resume",viewToken); };
+  const resume = () => { if(superseded)return;online=true; awaitingResume=true;lastPacket=Date.now();reset();send("resume",viewToken); };
   const recover=()=>{if(document.visibilityState==="visible"&&socket?.connected)resume()};
   const heartbeat=setInterval(()=>{
-    if(!socket?.connected)return;
+    if(!socket?.connected||superseded)return;
     if(Date.now()-lastPacket>2500&&state){msg("Bağlantı eşitleniyor…");resume();}
     else if(state)send("heartbeat",state.code,state.phase);
   },2000);
@@ -677,9 +700,11 @@ export function mount(root, socket, exit) {
   let code = new URLSearchParams(location.search).get("oda");
   const handlers = {
     connect: resume,
+    "orbit:replaced":()=>{superseded=true;online=false;reset();render()},
     disconnect:()=>{online=false;reset();signature="";msg("Bağlantı kesildi · odan korunuyor");render()},
     "orbit:menu": () => {
       lastPacket=Date.now();awaitingResume=false;claimedCode=null;state = null;
+      roleRound="";roleUntil=0;clearTimeout(roleTimer);reset();
       screen = "";
       signature = "";
       render();
@@ -708,6 +733,7 @@ export function mount(root, socket, exit) {
       render();
     },
     "orbit:state": (r) => {
+      if(superseded)return;
       lastPacket=Date.now();online=true;awaitingResume=false;
       if(claimedCode!==r.code){claimedCode=r.code;send("resume",viewToken);}
       const mark=r.code+":"+r.round;
@@ -719,7 +745,7 @@ export function mount(root, socket, exit) {
       if (
         state?.phase === "play" &&
         r.tasks.length < state.tasks.length &&
-        state.round === r.round
+        state.code === r.code && state.round === r.round
       ) {
         beep(785);
         msg(r.spy ? "✓ Taklit tamamlandı" : "✓ GÖREV TAMAMLANDI");

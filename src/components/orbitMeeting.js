@@ -14,7 +14,7 @@ export function portrait(el, parent, player, size=64) {
   if(player.dead){g.fillStyle="#03091499";g.fillRect(0,0,80,80);g.strokeStyle="#ff6276";g.lineWidth=7;g.beginPath();g.moveTo(20,20);g.lineTo(60,60);g.moveTo(60,20);g.lineTo(20,60);g.stroke()}
   return c;
 }
-export function meetingScreen(hud, r, el, button, send, previous) {
+export function meetingScreen(hud, r, el, button, send, previous, connected=true, leave=null) {
   const key=[r.code,r.round,r.meetingId].join(":");
   if(!previous || previous.key!==key || !previous.box.isConnected){
     hud.replaceChildren();
@@ -23,6 +23,7 @@ export function meetingScreen(hud, r, el, button, send, previous) {
     el(heading,"div","meeting-symbol","!");
     const h=el(heading,"div");el(h,"h2","","ACİL TOPLANTI");el(h,"p","meeting-reason",r.notice);
     const clock=el(heading,"strong","meeting-clock");
+    if(leave)button(heading,"Çık",leave,"meeting-exit");
     const progress=el(box,"div","meeting-progress");const bar=el(progress,"div");
     const roster=el(box,"div","meeting-roster");
     const detail=el(box,"div","meeting-detail");
@@ -40,10 +41,11 @@ export function meetingScreen(hud, r, el, button, send, previous) {
     input.onkeydown=e=>{if(e.key==="Enter")post()};const sendButton=button(row,"Gönder",post);
     previous={key,box,clock,bar,roster,label,confirm,cancel,skip,chat,input,sendButton,selected:null,pending:0,cards:new Map(),lastChat:""};
   }
-  update(previous,r);return previous;
+  previous.connected=connected;update(previous,r);return previous;
   function update(m,state){
     m.latest=state;
-    const discussion=state.time<state.voteAt, canVote=!state.dead&&!discussion&&state.vote==null;
+    const discussion=state.time<state.voteAt, canVote=m.connected&&!state.dead&&!discussion&&state.vote==null;
+    if(!m.connected)m.pending=0;
     const pending=!!m.pending&&Date.now()-m.pending<1600&&state.vote==null;
     const marks=new Map((state.votes||[]).map(v=>[v.id,v.voted]));
     const eligible=new Set(state.ps.filter(p=>!p.dead).map(p=>p.id));
@@ -65,16 +67,16 @@ export function meetingScreen(hud, r, el, button, send, previous) {
       entry.card.disabled=!canVote||pending||player.dead;
       entry.card.classList.toggle("selected",m.selected===player.id||state.vote===player.id);
       entry.card.classList.toggle("eliminated",!!player.dead);
-      entry.status.textContent=player.dead?"Elendi":marks.get(player.id)?"Oy verdi":player.online===false?"Bağlantı bekleniyor":"Bekliyor";
+      entry.status.textContent=player.dead?"Elendi":marks.get(player.id)?"Oy verdi":player.replacement?"Bot devraldı":player.online===false?"Bağlantı bekleniyor":"Bekliyor";
       entry.mark.textContent=player.dead?"✕":marks.get(player.id)?"✓":"○";
       entry.mark.className="vote-mark "+(player.dead?"removed":marks.get(player.id)?"voted":"");
     }
-    m.label.textContent=state.dead?"İzleyici · oylama yapamazsın":discussion?"Tartışma sürüyor":state.vote!=null?"✓ Oyun kaydedildi":pending?"Oy gönderiliyor…":m.selected===0?"Pas geçmek için onayla":m.selected!=null?"Seçimini onayla":"Bir oyuncu seç veya pas geç";
+    m.label.textContent=!m.connected?"Bağlantı yeniden kuruluyor · seçimin korunuyor":state.dead?"İzleyici · oylama yapamazsın":discussion?"Tartışma sürüyor":state.vote!=null?"✓ Oyun kaydedildi":pending?"Oy gönderiliyor…":m.selected===0?"Pas geçmek için onayla":m.selected!=null?"Seçimini onayla":"Bir oyuncu seç veya pas geç";
     m.confirm.disabled=!canVote||m.selected==null||pending;
     m.cancel.disabled=!canVote||m.selected==null||pending;
     m.skip.disabled=!canVote||pending;
     m.skip.classList.toggle("selected",m.selected===0||state.vote===0);
-    m.input.disabled=state.dead;m.sendButton.disabled=state.dead;
+    m.input.disabled=!m.connected||state.dead;m.sendButton.disabled=!m.connected||state.dead;
     const messages=state.chat.join("\n");
     if(m.lastChat!==messages){const atBottom=m.chat.scrollHeight-m.chat.scrollTop-m.chat.clientHeight<50;m.chat.replaceChildren();for(const text of state.chat)el(m.chat,"p","",text);if(atBottom)m.chat.scrollTop=m.chat.scrollHeight;m.lastChat=messages}
   }

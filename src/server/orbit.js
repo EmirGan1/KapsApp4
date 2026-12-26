@@ -75,6 +75,26 @@ const limits = {
 };
 const alive = (r) => r.ps.filter((p) => !p.dead);
 const nearby = (r, p, q) => dist(p, q) < 94 && visible(r, p, q);
+// Preserve the participant identity when a bot takes over: votes, bodies and
+// witness references all use the same ID until the round is over.
+export function standIn(p) {
+  if (p.board) delete p.board.since;
+  Object.assign(p, {
+    bot: true, replacement: true, socket: null, board: null,
+    dx: 0, dy: 0, path: [], goal: null, wait: 0,
+  });
+}
+function closeBoard(p) {
+  if (p.board) delete p.board.since;
+  p.board = null;
+  p.dx = p.dy = 0;
+}
+// At high speed a full 50ms step can overshoot a waypoint indefinitely.
+function steer(r, p, t, d = dist(p,t)) {
+  const scale = Math.max(d, 170 * r.speed * .05);
+  p.dx = (t.x - p.x) / scale;
+  p.dy = (t.y - p.y) / scale;
+}
 function spawn(r) {
   const n = maps[r.map].nodes[7];
   r.ps.forEach((p, i) =>
@@ -191,7 +211,7 @@ function meeting(r, title) {
   });
   for (const p of r.ps) {
     p.vote = null;
-    p.board = null;
+    closeBoard(p);
     p.dx = p.dy = 0;
     if (p.bot && !p.dead && p.suspect)
       r.chat.push(
@@ -306,7 +326,7 @@ export function action(r, p, a, v, w) {
     return;
   }
   if (r.phase === "end" && a === "reset" && p.id === r.host) {
-    r.ps = r.ps.filter((q) => q.id > -100);
+    r.ps = r.ps.filter((q) => !q.replacement);
     Object.assign(r, {
       phase: "lobby",
       ejection: null,
@@ -359,10 +379,7 @@ export function action(r, p, a, v, w) {
     return;
   const nodes = maps[r.map].nodes,
     n = nodes.find((n) => dist(p, terminal(n)) < 82);
-  if (a === "close") {
-    if (p.board) delete p.board.since;
-    p.board = null;
-  }
+  if (a === "close") closeBoard(p);
   if (p.transit) return;
   if (
     a === "unlock" &&
@@ -403,6 +420,7 @@ export function action(r, p, a, v, w) {
       delete p.board.since;
     }
   }
+  if(a==="use"&&p.board)p.dx=p.dy=0;
   if (
     a === "input" &&
     p.board &&
@@ -461,8 +479,9 @@ export function action(r, p, a, v, w) {
     const q = alive(r).filter(q => !q.spy && dist(p,q)<r.range && visible(r,p,q)).sort((a,b)=>dist(p,a)-dist(p,b))[0];
     if (!q) return;
     q.dead = true;
-    q.board = null;
+    closeBoard(q);
     q.transit = null;
+    q.dx = q.dy = 0;
     p.ready = r.time + r.cool;
     r.bodies.push({
       x: q.x,
@@ -483,9 +502,7 @@ function bot(r, p) {
   if (!p.dead && !p.spy) {
     const body = r.bodies.find((b) => visible(r, p, b));
     if (body && !nearby(r, p, body)) {
-      const d = dist(p, body);
-      p.dx = (body.x - p.x) / d;
-      p.dy = (body.y - p.y) / d;
+      steer(r,p,body);
       return;
     }
     if (r.bodies.some((b) => nearby(r, p, b))) return action(r, p, "report");
@@ -498,8 +515,7 @@ function bot(r, p) {
       const q = seen[0],
         d = dist(q, p);
       if (d < r.range) return action(r, p, "hit");
-      p.dx = (q.x - p.x) / d;
-      p.dy = (q.y - p.y) / d;
+      steer(r,p,q,d);
       p.goal = null;
       return;
     }
@@ -537,8 +553,7 @@ function bot(r, p) {
       p.wait = 0;
     }
   } else {
-    p.dx = (t.x - p.x) / d;
-    p.dy = (t.y - p.y) / d;
+    steer(r,p,t,d);
   }
 }
 export function step(r) {
@@ -678,6 +693,7 @@ export function view(r, p) {
       id: q.id,
       name: q.name,
       online: q.bot || !!q.socket,
+      replacement: !!q.replacement,
       i: q.color ?? i,
       look: q.look ?? i % 6,
       outfit: q.outfit ?? i % 8,
@@ -707,13 +723,17 @@ export function registerOrbit(io, db, online) {
   const connectionGrace = 180000;
   const sendState = (r,p,force=false) => {
     if (!p.socket) return;
-    const key = [r.code,r.round,r.phase,r.meetingId,r.ejection?.at,p.dead,p.spy,p.vote,p.board?.i,r.alert,r.ps.length].join("|");
+    const key = [r.code,r.round,r.phase,r.meetingId,r.ejection?.at,p.dead,p.spy,p.vote,p.board?.i,p.board?.task,r.alert,r.ps.map(q=>q.id+":"+Number(q.bot)+":"+Number(q.bot||!!q.socket)).join(",")].join("|");
     if(force || p.lastStateKey !== key) {
       p.lastStateKey = key;
       p.socket.emit("orbit:state",view(r,p));
     } else p.socket.volatile.emit("orbit:state",view(r,p));
   };
   const attach = (r,p,socket,immediate=true) => {
+    if (p.socket !== socket) {
+      if (p.board) delete p.board.since;
+      p.socket?.emit("orbit:replaced");
+    }
     p.socket=socket;p.off=0;p.dx=p.dy=0;p.lastSeen=Date.now();p.lastStateKey=null;
     if(immediate)sendState(r,p,true);
   };
@@ -742,24 +762,15 @@ export function registerOrbit(io, db, online) {
     const p = r.ps.find((q) => q.id === id);
     if (r.phase === "lobby" || r.phase === "end")
       r.ps.splice(r.ps.indexOf(p), 1);
-    else
-      Object.assign(p, {
-        id: -100 - id,
-        bot: true,
-        name: p.name + " (oto)",
-        socket: null,
-        board: null,
-        path: [],
-        goal: null,
-      });
-    const human = r.ps.find((q) => !q.bot);
+    else standIn(p);
+    const human = r.ps.find((q) => !q.bot && q.socket) || r.ps.find((q) => !q.bot);
     if (!human) rooms.delete(r.code);
     else if (r.host === id) r.host = human.id;
   }
   io.on("connection", (socket) => {
     const user = socket.data.user,
       id = Number(user?.id);
-    if (!id) return;
+    if (!Number.isSafeInteger(id) || id <= 0) return;
     let inviteAt = 0,
       windowAt = 0,
       events = 0,
@@ -809,10 +820,9 @@ export function registerOrbit(io, db, online) {
         }
         r = rooms.get(entry.code);
         p = player(id, user.username);
-        p.socket = socket;
-        p.off = Date.now() + connectionGrace;
         r.ps.push(p);
         members.set(id, r);
+        attach(r,p,socket,false);
         status(entry, "Kabul edildi");
         socket.emit("orbit:reply", true, r.code);
         return;
@@ -891,6 +901,7 @@ export function registerOrbit(io, db, online) {
         if(p.viewToken&&v!==p.viewToken)return;
         p.dx = p.dy = 0;
         p.off = Date.now() + connectionGrace;
+        if (p.board) delete p.board.since;
         p.socket = null;
         return;
       }
@@ -900,6 +911,10 @@ export function registerOrbit(io, db, online) {
         return;
       }
       if (a === "move" && Number.isFinite(v) && Number.isFinite(w)) {
+        if (p.board || p.transit || !["play","lobby"].includes(r.phase)) {
+          p.dx = p.dy = 0;
+          return;
+        }
         p.dx = Math.max(-1, Math.min(1, v));
         p.dy = Math.max(-1, Math.min(1, w));
         p.last = r.time;
@@ -971,6 +986,7 @@ export function registerOrbit(io, db, online) {
       if (p?.socket === socket) {
         p.socket = null;
         p.dx=p.dy=0;
+        if (p.board) delete p.board.since;
         p.off = Date.now() + connectionGrace;
       }
     });
@@ -996,6 +1012,7 @@ export function registerOrbit(io, db, online) {
           for (const p of r.ps) {
             if(p.socket && p.lastSeen && Date.now()-p.lastSeen>connectionGrace) {
               p.dx=p.dy=0;p.socket=null;p.off=Date.now()+connectionGrace;
+              if (p.board) delete p.board.since;
             }
             sendState(r,p,tick%40===0);
           }

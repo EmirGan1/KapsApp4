@@ -24,3 +24,18 @@ test("15 player meeting retains selection and chat across state updates, and con
  m=meetingScreen(hud,{...update,vote:2},el,button,(...a)=>sent.push(a),m);
  assert.equal(m.confirm.disabled,true);
 });
+
+test("meeting reconnect preserves the draft and selected target while disabling offline votes",()=>{
+ const hud=new Element("div"),sent=[];
+ const r={code:"B",round:1,meetingId:1,notice:"Toplantı",time:1,voteAt:0,until:30,meeting:30,discussion:0,dead:false,vote:null,votes:[],chat:[],ps:[{id:1,name:"P1",i:0},{id:2,name:"P2",i:1}]};
+ const send=(...a)=>sent.push(a);
+ let m=meetingScreen(hud,r,el,button,send,null);
+ m.cards.get(2).card.onclick();m.input.value="Taslak";
+ m=meetingScreen(hud,r,el,button,send,m,false);
+ assert.equal(m.input.disabled,true);assert.equal(m.confirm.disabled,true);
+ assert.equal(m.selected,2);assert.equal(m.input.value,"Taslak");
+ m=meetingScreen(hud,{...r,ps:[r.ps[0],{...r.ps[1],replacement:true}]},el,button,send,m,true);
+ assert.equal(m.cards.get(2).status.textContent,"Bot devraldı");
+ assert.equal(m.confirm.disabled,false);
+ m.confirm.onclick();assert.deepEqual(sent,[["vote",2]]);
+});
