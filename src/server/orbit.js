@@ -1,3 +1,4 @@
+import { observe, witness, beginDiscussion, listen, discuss } from "./orbitBots.js";
 import { arcadeBoard, arcadeInput } from "../shared/orbitArcade.js";
 import { options, configure, presets } from "../shared/orbitOptions.js";
 import { randomBytes, randomInt } from "node:crypto";
@@ -164,7 +165,7 @@ export function start(r) {
       tasks: assign(r, p),
       saved: {},
       calls: r.callsMax,
-      suspect: null,
+      clue: null, lastSeenPlayer: null, observeAt: 0, escapeUntil: 0,
     });
   spawn(r);
 }
@@ -198,7 +199,7 @@ function complete(r, p, i) {
   p.board = null;
   check(r);
 }
-function meeting(r, title) {
+function meeting(r, caller, title, body) {
   Object.assign(r, {
     phase: "vote",
     meetingId: (r.meetingId || 0) + 1,
@@ -213,15 +214,10 @@ function meeting(r, title) {
     p.vote = null;
     closeBoard(p);
     p.dx = p.dy = 0;
-    if (p.bot && !p.dead && p.suspect)
-      r.chat.push(
-        p.name +
-          " • " +
-          r.ps.find((q) => q.id === p.suspect)?.name +
-          " saldırdı!",
-      );
   }
+  beginDiscussion(r,caller,body);
 }
+
 export function action(r, p, a, v, w) {
   if (r.phase === "lobby") {
     if (a === "emote") p.wave = r.time + 2;
@@ -363,6 +359,7 @@ export function action(r, p, a, v, w) {
       r.time >= (p.chatAt || 0)
     ) {
       r.chat.push(p.name + " • " + v.slice(0, 160));
+      listen(r,p,v.slice(0,160));
       r.chat = r.chat.slice(-24);
       p.chatAt = r.time + 1;
     }
@@ -433,8 +430,9 @@ export function action(r, p, a, v, w) {
   if (p.dead || r.phase !== "play") return;
   if (a === "report" && r.bodies.some((b) => nearby(r, p, b)))
     meeting(
-      r,
+      r, p,
       p.name + (r.language ? " reported an incident" : " olay bildirdi"),
+      r.bodies.find(b=>nearby(r,p,b)),
     );
   if (
     a === "call" &&
@@ -445,7 +443,7 @@ export function action(r, p, a, v, w) {
   ) {
     p.calls--;
     meeting(
-      r,
+      r, p,
       p.name + (r.language ? " called a meeting" : " toplantı çağırdı"),
     );
   }
@@ -493,11 +491,18 @@ export function action(r, p, a, v, w) {
     });
     for (const b of alive(r))
       if (b.bot && !b.spy && visible(r, b, p) && visible(r, b, q))
-        b.suspect = p.id;
+        witness(r,b,p,q);
+    if(p.bot){
+      p.escapeUntil=r.time+4;
+      const origin=nodes.reduce((a,b)=>dist(a,p)<dist(b,p)?a:b);
+      p.goal=pick(nodes.filter(n=>n.i!==origin.i)).i;
+      p.path=[];p.wait=0;
+    }
     check(r);
   }
 }
 function bot(r, p) {
+  observe(r,p);
   const ns = maps[r.map].nodes;
   if (!p.dead && !p.spy) {
     const body = r.bodies.find((b) => visible(r, p, b));
@@ -509,9 +514,9 @@ function bot(r, p) {
   }
   if (p.spy && !p.dead) {
     if (!r.alert && r.time >= r.next && Math.random() < 0.015)
-      action(r, p, "alert", pick([1, 2, 3, 4]));
+      action(r, p, "alert", pick([1, 2, 3, 4, 5]));
     const seen = alive(r).filter((q) => !q.spy && visible(r, p, q));
-    if (seen.length === 1 && r.time >= p.ready) {
+    if (seen.length === 1 && r.time >= p.ready && r.time>=p.escapeUntil) {
       const q = seen[0],
         d = dist(q, p);
       if (d < r.range) return action(r, p, "hit");
@@ -525,7 +530,7 @@ function bot(r, p) {
       ? r.repairs[0]
       : p.spy
         ? (p.goal ?? randomInt(15))
-        : p.tasks[0];
+        : p.tasks[0] ?? (p.dead ? null : (p.goal ?? randomInt(15)));
   if (target == null || (p.dead && p.spy)) {
     p.dx = p.dy = 0;
     return;
@@ -564,13 +569,7 @@ export function step(r) {
   }
   if (r.phase === "vote") {
     const a = alive(r);
-    if (r.time >= r.until - 6)
-      for (const b of a)
-        if (b.bot && b.vote === null)
-          b.vote =
-            a.find((q) => q.id === b.suspect)?.id ??
-            (b.spy ? pick(a.filter((q) => !q.spy))?.id : 0) ??
-            0;
+    discuss(r,a);
     if (r.time >= r.until || a.every((q) => q.vote !== null)) {
       const scores = [0, ...a.map((q) => q.id)]
         .map((id) => ({ id, n: a.filter((q) => q.vote === id).length }))
@@ -608,6 +607,7 @@ export function step(r) {
             .join(" · ");
       r.nextCall = r.time + r.callDelay;
       r.phase = "play";
+      for(const q of r.ps){q.lastSeenPlayer=null;if(!q.clue?.direct||q.clue.id===out?.id)q.clue=null;}
       spawn(r);
       check(r);
     } else if (r.alert) r.deadline += 0.05;
