@@ -607,7 +607,7 @@ export function step(r) {
             .join(" · ");
       r.nextCall = r.time + r.callDelay;
       r.phase = "play";
-      for(const q of r.ps){q.lastSeenPlayer=null;if(!q.clue?.direct||q.clue.id===out?.id)q.clue=null;}
+      for(const q of r.ps){q.lastSeenPlayer=null;if(!q.clue?.direct||q.clue.id===out?.id)q.clue=null;else q.clue.previous=true;}
       spawn(r);
       check(r);
     } else if (r.alert) r.deadline += 0.05;

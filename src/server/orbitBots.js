@@ -47,10 +47,18 @@ export function listen(r,p,message){
   const d=discussions.get(r);
   if(!d)return;
   const text=message.toLocaleLowerCase("tr");
-  const named=r.ps.filter(q=>q!==p&&!q.dead&&text.split(/[^\p{L}\p{N}_]+/u).includes(q.name.toLocaleLowerCase("tr")));
-  if(named.length===1 && /katil|öldürdü|saldırdı|vurdu/.test(text)&&! /değil|kim|\?|sanmıyorum/.test(text)){
-    d.claims=d.claims.filter(c=>c.by!==p.id);
-    d.claims.push({by:p.id,id:named[0].id});
+  const words=new Set(text.split(/[^\p{L}\p{N}_]+/u));
+  const has=(...terms)=>terms.some(t=>words.has(t));
+  const named=r.ps.filter(q=>q!==p&&!q.dead&&words.has(q.name.toLocaleLowerCase("tr")));
+  const uncertain=text.includes("?")||has("kim","mi","mı","mu","mü","acaba","belki","olabilir","galiba","sanki","emin","bilmiyorum","sanırım");
+  const denial=has("değil","degil","değildi","vurmadı","öldürmedi","görmedim","sanmıyorum","masum","yanıldım");
+  if(named.length===1&&!uncertain){
+    const id=named[0].id;
+    if(denial)d.claims=d.claims.filter(c=>c.by!==p.id||c.id!==id);
+    else if(has("katil","öldürdü","saldırdı","vurdu")){
+      d.claims=d.claims.filter(c=>c.by!==p.id);
+      d.claims.push({by:p.id,id});
+    }
   }
   const asked=named.find(q=>q.bot) || (/nerede|nerde|gören|kim gördü/.test(text)&&d.queue[0]);
   if(asked && !asked.replyAt){
@@ -65,8 +73,11 @@ function choice(r,d,b){
   if(b.clue?.direct && candidates.some(q=>q.id===b.clue.id))return b.clue.id;
   const scores=candidates.map(q=>{
     const claims=d.claims.filter(c=>c.id===q.id&&c.by!==b.id);
-    const support=new Set(claims.map(c=>c.by)).size;
-    return {id:q.id,score:support+(b.clue?.id===q.id?1:0)};
+    // Two reports of proximity are still only circumstantial evidence.
+    const direct=claims.filter(c=>!c.near);
+    const support=new Set(direct.map(c=>c.by)).size;
+    const nearby=b.clue?.id===q.id || claims.some(c=>c.near);
+    return {id:q.id,score:support+Number(nearby)};
   }).sort((a,b)=>b.score-a.score);
   if(scores[0]?.score>=2 && scores[0].score!==scores[1]?.score)return scores[0].id;
   if(b.spy)return candidates.find(q=>d.claims.some(c=>c.by===q.id&&c.id===b.id))?.id ?? choose(candidates)?.id ?? 0;
@@ -82,7 +93,7 @@ export function discuss(r,alive){
     let line;
     if(c && !d.claims.some(x=>x.by===b.id)){
       const who=find(r,c.id).name, victim=find(r,c.victim).name;
-      line=c.direct?choose([
+      line=c.direct && c.previous ? `Önceki olayda ${victim} düşerken ${who} vurdu. Yer ${c.place}. Oyum hâlâ ona.` : c.direct?choose([
         here===c.place ? `Önümde oldu! Vuran ${who}. ${victim} düştüğünde ${c.place} tarafındaydım.` :
           `${c.place} tarafında ${who} vurdu, gözümle gördüm. Oyum ona.`,
         `${victim} düşerken oradaydım. Vuran ${who}, yer ${c.place}.`
@@ -90,7 +101,7 @@ export function discuss(r,alive){
       if(d.said.has(line))line=c.direct
         ? `Ben de gördüm, ${c.place} tarafında ${victim} düştü. Vuran ${who}.`
         : `Ben de ${who} ile cesedin orada karşılaştım.`;
-      if(!d.said.has(line))d.claims.push({by:b.id,id:c.id});
+      if(!d.said.has(line))d.claims.push({by:b.id,id:c.id,near:!c.direct});
     }else if(accused){
       line=choose([`${find(r,accused.by).name}, emin misin? Ben ${here} tarafındaydım.`,`Ben mi? ${here} civarındaydım, başka gören var mı?`]);
     }else if(b.id===d.caller&&d.place){
@@ -102,7 +113,7 @@ export function discuss(r,alive){
     }else if(b.replyAt || !d.said.size){
       line=`Ben ${here} tarafındaydım. ${r.alert===1?"Işıklar gidince pek bir şey göremedim.":"Saldırıyı görmedim."}`;
     }else if(d.claims.length && !b.spy){
-      const id=choice(r,d,b);
+      const id=b.vote??choice(r,d,b);
       line=id?`Duyduklarıma göre ben de ${find(r,id).name} diyorum.`:
         choose(["Başka gören var mı? Tek kişinin sözüyle oy vermeyeyim.","Ben emin olamadım, şimdilik pas."]);
     }else if(!d.place)line=choose(["Toplantıyı niye çağırdık?","Bir şey gören mi var?"]);
