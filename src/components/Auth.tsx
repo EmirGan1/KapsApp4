@@ -323,6 +323,7 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
             <FileText size={13} />
             <span>5651 & KVKK Bilgilendirmesi</span>
           </button>
+          <a href="/hakkinda" className="inline-flex items-center justify-center min-h-[38px] px-3 text-xs text-slate-500 hover:underline dark:text-slate-400">KapsApp hakkında</a>
         </div>
       </div>
 

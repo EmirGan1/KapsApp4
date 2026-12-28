@@ -285,7 +285,7 @@ export default function App() {
     title: currentRouteMeta.title,
     description: currentRouteMeta.description,
     canonical: currentRouteMeta.canonical,
-    noindex: !!currentRouteMeta.noindex,
+    noindex: location.pathname !== "/" || !!currentRouteMeta.noindex,
   });
 
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);

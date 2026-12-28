@@ -30,8 +30,8 @@ export const APP_ROUTES: Record<string, RouteMeta> = {
   home: {
     path: "/",
     tab: "dashboard",
-    title: "KapsApp - Ana Sayfa, Kampüs Paneli ve Sosyal İletişim",
-    description: "KapsApp kampüs paneli; anlık ders programı takibi, kampüs hava durumu, sesli sohbet, canlı harita ve ders klasörlerini birleştiren yeni nesil öğrenci platformudur.",
+    title: "KapsApp Online | Akademik ve Sosyal Platform",
+    description: "KapsApp Online; öğrenciler ve topluluklar için mesajlaşma, sesli ve görüntülü sohbet, ders kaynakları, IB araçları, canlı harita ve çok oyunculu web oyunlarını bir araya getiren platformdur.",
     canonical: "https://kapsapp.online/",
   },
   newYearDraw: {

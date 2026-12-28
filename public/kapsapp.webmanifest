@@ -1,16 +1,23 @@
 {
   "id": "/",
-  "name": "KapsApp — Akademik & Sosyal Platform",
+  "name": "KapsApp Online",
   "short_name": "KapsApp",
-  "description": "Gerçek zamanlı sesli/görüntülü sohbet, IB M27 sınav ajandası, ders klasörleri, canlı harita ve sosyal oyunlar.",
+  "description": "KapsApp Online; öğrenciler ve topluluklar için mesajlaşma, sesli ve görüntülü sohbet, ders kaynakları, IB araçları, canlı harita ve çok oyunculu web oyunlarını bir araya getiren platformdur.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "portrait",
   "background_color": "#020617",
   "theme_color": "#020617",
-  "categories": ["education", "social", "communication"],
+  "categories": [
+    "education",
+    "social",
+    "communication"
+  ],
   "icons": [
     {
       "src": "/brand/kapsapp-mark.png",
@@ -30,19 +37,34 @@
       "name": "Özel Mesajlar",
       "short_name": "Mesajlar",
       "url": "/sohbetler",
-      "icons": [{ "src": "/brand/kapsapp-mark.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/brand/kapsapp-mark.png",
+          "sizes": "192x192"
+        }
+      ]
     },
     {
       "name": "Sesli & Görüntülü Sohbet",
       "short_name": "Sesli Oda",
       "url": "/sesli-sohbet",
-      "icons": [{ "src": "/brand/kapsapp-mark.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/brand/kapsapp-mark.png",
+          "sizes": "192x192"
+        }
+      ]
     },
     {
       "name": "IB M27 Sınav Takvimi",
       "short_name": "IB M27",
       "url": "/ib-m27-sinavlari",
-      "icons": [{ "src": "/brand/kapsapp-mark.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/brand/kapsapp-mark.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }

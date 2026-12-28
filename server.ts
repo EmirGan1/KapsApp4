@@ -12119,55 +12119,22 @@ async function startServer() {
     });
   });
 
-  // SEO Endpoints for Search Engine Crawlers & Googlebot
-  app.get("/robots.txt", (req, res) => {
-    res.type("text/plain");
-    const robotsPath = path.join(process.cwd(), "public", "robots.txt");
-    if (fs.existsSync(robotsPath)) {
-      return res.sendFile(robotsPath);
-    }
-    res.send("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /emirgan\nDisallow: /api/\n\nSitemap: https://kapsapp.online/sitemap.xml\n");
+  // Public SEO documents are independent of the authenticated SPA.
+  app.get("/robots.txt", (_req, res) => {
+    res.type("text/plain").sendFile(path.join(process.cwd(), "public", "robots.txt"));
   });
-
-  app.get("/sitemap.xml", (req, res) => {
-    res.type("application/xml");
-    const sitemapPath = path.join(process.cwd(), "public", "sitemap.xml");
-    if (fs.existsSync(sitemapPath)) {
-      return res.sendFile(sitemapPath);
+  app.get("/sitemap.xml", (_req, res) => {
+    res.type("application/xml").sendFile(path.join(process.cwd(), "public", "sitemap.xml"));
+  });
+  app.get(["/hakkinda", "/hakkinda/", "/hakkinda.html"], (req, res) => {
+    if (req.path !== "/hakkinda") return res.redirect(301, "/hakkinda");
+    return res.set("Cache-Control", "no-cache").sendFile(path.join(process.cwd(), "public", "hakkinda.html"));
+  });
+  app.use((req, res, next) => {
+    if (req.path !== "/" && (req.method === "GET" || req.method === "HEAD") && !path.extname(req.path) && !req.path.startsWith("/api/")) {
+      res.set("X-Robots-Tag", "noindex, nofollow");
     }
-    res.send(`<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://kapsapp.online/</loc>
-    <lastmod>2026-10-07</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>1.0</priority>
-  </url>
-  <url>
-    <loc>https://kapsapp.online/sohbetler</loc>
-    <lastmod>2026-10-07</lastmod>
-    <changefreq>hourly</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://kapsapp.online/genel-sohbet</loc>
-    <lastmod>2026-10-07</lastmod>
-    <changefreq>hourly</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://kapsapp.online/dersler</loc>
-    <lastmod>2026-10-07</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://kapsapp.online/oyunlar</loc>
-    <lastmod>2026-10-07</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
-</urlset>`);
+    next();
   });
 
   // Vite middleware for development

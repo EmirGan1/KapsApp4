@@ -1,7 +1,7 @@
 User-agent: *
 Allow: /
 
-# Gizli kalması gereken rotaları hariç tut
+# Yönetim ve API rotalarını tarama dışında bırak (erişim güvenliği ayrı uygulanır)
 Disallow: /admin
 Disallow: /emirgan
 Disallow: /api/
