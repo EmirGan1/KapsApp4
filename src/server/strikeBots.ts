@@ -5,14 +5,14 @@ import { MAPS } from '../games/kapsstrike/maps';
 import { fits, support, clamp } from '../games/kapsstrike/physics';
 import { eye } from '../games/kapsstrike/combat';
 import { grenadeLineClear, SMOKE_RADIUS } from '../games/kapsstrike/grenades';
-import { BOMB_RULES, buyBombEquipment, bombInteract, isBombPrimary } from '../games/kapsstrike/bomb';
+import { type BombMatch, BOMB_RULES, buyBombEquipment, bombInteract, isBombPrimary } from '../games/kapsstrike/bomb';
 
 export const names = ['Kaan','Kılıç','Poyraz','Melih','Gökay','Emirhan','Deniz','Ege','Bora'];
 export const skills = {
   Kolay: { delay:.57, error:.052, turn:3.1, pause:.63, range:38 },
   Orta:  { delay:.34, error:.027, turn:4.7, pause:.39, range:52 },
-  Zor:   { delay:.22, error:.014, turn:6.1, pause:.24, range:68 },
-  Uzman: { delay:.16, error:.009, turn:7.8, pause:.17, range:82 },
+  Zor:   { delay:.29, error:.021, turn:4.3, pause:.31, range:68 },
+  Uzman: { delay:.235, error:.016, turn:5.2, pause:.26, range:82 },
 };
 export type Skill = keyof typeof skills;
 const dist = (a:Vec3,b:Vec3)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -72,14 +72,38 @@ function* route(map:MapDefinition,start:Vec3,goal:Vec3,avoid?:Vec3):Generator<vo
   return path.reverse();
 }
 
-function visible(room:StrikeRoom,from:Vec3,to:Vec3){
-  for(const g of room.bomb?.grenades??[]){
-    if(g.kind!=='smoke'||g.expires===undefined) continue;
-    const x=to.x-from.x,z=to.z-from.z;
-    const t=clamp(((g.position.x-from.x)*x+(g.position.z-from.z)*z)/(x*x+z*z||1),0,1);
-    if(Math.hypot(from.x+x*t-g.position.x,from.z+z*t-g.position.z,from.y+(to.y-from.y)*t-g.position.y-1)<SMOKE_RADIUS) return false;
+// Match-local radio contains only coarse snapshots, never enemy IDs or live poses.
+type Report = { area:Vec3; heard:number; expires:number; down:boolean };
+type Radio = { round:number; reports:Map<string,Report>; fallen:Set<string> };
+const radios=new WeakMap<BombMatch,Radio>();
+function radio(b:BombMatch){
+  let channel=radios.get(b);
+  if(!channel||channel.round!==b.round){
+    channel={round:b.round,reports:new Map(),fallen:new Set()};
+    radios.set(b,channel);
   }
-  return grenadeLineClear(MAPS[room.map],from,to);
+  return channel;
+}
+function report(b:BombMatch,team:string,at:Vec3,now:number,down=false){
+  const channel=radio(b), old=channel.reports.get(team);
+  if(old && !down && now<old.heard+(old.down?3:1.5)) return;
+  const area={x:Math.round(at.x/5)*5,y:at.y,z:Math.round(at.z/5)*5};
+  channel.reports.set(team,{area,heard:now+.45,expires:now+(down?19:13),down});
+}
+
+function clearSmoke(room:StrikeRoom,from:Vec3,to:Vec3){
+  // Segment versus the same ellipsoid drawn by the renderer, including slopes.
+  for(const g of room.bomb?.grenades??[]){
+    if(g.kind!=='smoke'||g.expires===undefined||g.expires<=room.tick*C.dt) continue;
+    const x=to.x-from.x,y=(to.y-from.y)/.7,z=to.z-from.z;
+    const dx=g.position.x-from.x,dy=(g.position.y+1.3-from.y)/.7,dz=g.position.z-from.z;
+    const t=clamp((dx*x+dy*y+dz*z)/(x*x+y*y+z*z||1),0,1);
+    if(Math.hypot(x*t-dx,y*t-dy,z*t-dz)<=SMOKE_RADIUS) return false;
+  }
+  return true;
+}
+function visible(room:StrikeRoom,from:Vec3,to:Vec3){
+  return clearSmoke(room,from,to)&&grenadeLineClear(MAPS[room.map],from,to);
 }
 
 export class StrikeBot {
@@ -95,6 +119,15 @@ export class StrikeBot {
   private scan=0;
   private lastSeen=0;
   private wobble=0;
+  private vertical=0;
+  private sample?:Vec3;
+  private order=0;
+  private flank=false;
+  private entry?:Vec3;
+  private assignment?:Vec3;
+  private holdUntil=0;
+  private rally?:Vec3;
+  private release=0;
   private drift=0;
   private patrol=0;
   private post?:{center:Vec3;position:Vec3};
@@ -131,6 +164,63 @@ export class StrikeBot {
     p.state.weapon.selected=member.weapons.find(isBombPrimary)??'pistol';
   }
 
+  private deploy(room:StrikeRoom,p:Player){
+    const b=room.bomb!, map=MAPS[room.map];
+    const squad=[...room.players.values()].filter(q=>q.bot&&q.team===p.team);
+    this.order=squad.indexOf(p);
+    this.flank=false;
+    this.entry=this.assignment=this.rally=undefined;
+    this.release=0;
+    if(p.team!=='red') return;
+    const escorts=squad.filter(q=>q.id!==b.carrier);
+    const index=escorts.indexOf(p);
+    this.flank=squad.length>=3&&index===(b.round-1)%escorts.length;
+    // Stagger the main group. Send a support player via a second map entrance.
+    this.release=this.flank?0:this.order*.77;
+    const site=b.sites![(b.round-1)%b.sites!.length];
+    if(index>=0&&!this.flank&&this.order%2===0){
+      const routes=map.routes?.filter(r=>r.name.startsWith('T ')&&dist(r.points[r.points.length-1],site)<6);
+      if(routes?.length){
+        const points=routes[(b.round+this.order/2)%routes.length].points;
+        this.entry=points[Math.floor(points.length*.55)];
+      }
+    }
+  }
+
+  private support(room:StrikeRoom,p:Player,now:number){
+    const b=room.bomb!, channel=radio(b);
+    for(const ally of room.players.values()){
+      if(ally.team!==p.team||ally.state.hp>0||ally.isDisconnected||channel.fallen.has(ally.id)) continue;
+      channel.fallen.add(ally.id);
+      // A death reveals the teammate's last position, never the shooter's.
+      report(b,p.team,ally.state.movement.position,now,true);
+    }
+    const call=channel.reports.get(p.team);
+    if(!call||now<call.heard||now>call.expires) return;
+    const sites=b.sites!;
+    const site=sites.reduce((a,c)=>dist(a,call.area)<dist(c,call.area)?a:c);
+    if(dist(site,call.area)<22) return site;
+    return call.area;
+  }
+
+  // Give way in narrow lanes. Compare only friendly positions and let the
+  // front player pass, with a stable tie break if two players are side by side.
+  private pace(room:StrikeRoom,p:Player,next:Vec3){
+    const pos=p.state.movement.position, dir=bearing(pos,next);
+    for(const ally of room.players.values()){
+      if(ally===p||ally.team!==p.team||ally.state.hp<=0||ally.isDisconnected) continue;
+      const q=ally.state.movement.position, d=dist(q,pos);
+      if(d>3.4||Math.abs(q.y-pos.y)>1.4) continue;
+      const delta=bearing(pos,q)-dir;
+      const ahead=Math.cos(delta)*d;
+      if(Math.abs(Math.sin(delta)*d)>1.35||ahead<-.15) continue;
+      if(ahead<=.15 && ally.bot && ally.bot.order>this.order) continue;
+      const moving=Math.hypot(ally.state.movement.velocity.x,ally.state.movement.velocity.z)>1;
+      if(moving && (d<2.45||room.tick%4!==0)) return 0;
+    }
+    return 1;
+  }
+
   private destination(room:StrikeRoom,p:Player,now:number){
     const map=MAPS[room.map], b=room.bomb, pos=p.state.movement.position;
     if(!b){
@@ -150,13 +240,36 @@ export class StrikeBot {
       }
       return this.guard(map,b.position);
     }
+    const elapsed=b.phase==='buy'?0:Math.max(0,BOMB_RULES.round-b.deadline+now);
+    const contact=b.phase==='active'?this.support(room,p,now):undefined;
     if(p.team==='red'){
-      if(b.position) return b.position;
+      if(b.position){
+        const retriever=[...room.players.values()].filter(q=>q.bot&&q.team==='red'&&q.state.hp>0)
+          .sort((a,c)=>dist(a.state.movement.position,b.position!)-dist(c.state.movement.position,b.position!))[0];
+        if(retriever===p) return b.position;
+      }
       const site=sites[(b.round-1)%sites.length];
-      return b.carrier===p.id?site:this.guard(map,site);
+      if(b.carrier===p.id) return site;
+      if(contact&&dist(contact,site)<22) this.rally=site;
+      if(this.flank&&!this.rally&&elapsed<17) return this.guard(map,sites[b.round%sites.length]);
+      if(this.entry&&(dist(pos,this.entry)<2||elapsed>16||this.rally)) this.entry=undefined;
+      if(this.entry) return this.entry;
+      return this.guard(map,site);
     }
-    const rotation=b.phase==='buy'?0:Math.floor(Math.max(0,BOMB_RULES.round-b.deadline+now)/32);
-    return this.guard(map,sites[(this.slot+b.round+rotation)%sites.length]);
+    if(contact){
+      // A lone survivor always rotates. Larger squads leave one defender on the far site.
+      const defenders=[...room.players.values()].filter(q=>q.team==='blue'&&q.bot&&q.state.hp>0);
+      if(defenders.length>=4&&defenders[defenders.length-1]===p&&sites.some(site=>site===contact))
+        return this.guard(map,sites.find(site=>site!==contact)??contact);
+      if(sites.some(site=>site===contact)){
+        this.assignment=contact;
+        this.holdUntil=now+15;
+      }
+      return this.guard(map,contact);
+    }
+    if(now>this.holdUntil) this.assignment=undefined;
+    const rotation=Math.floor(elapsed/32);
+    return this.guard(map,this.assignment??sites[(this.order+b.round+rotation)%sites.length]);
   }
 
   private walk(map:MapDefinition,pos:Vec3,goal:Vec3,now:number){
@@ -182,10 +295,17 @@ export class StrikeBot {
     const {tick,bomb:b}=room, now=tick*C.dt, s=p.state, pos=s.movement.position;
     const cmd:InputCommand={tick,sequence:tick,moveX:0,moveZ:0,yaw:s.yaw,pitch:s.pitch,
       jump:false,sprint:false,crouch:false,fire:false,reload:false,ads:false};
-    if(s.hp<=0||b?.phase==='result'){this.goal=this.target=this.sight=undefined;return cmd;}
+    if(s.hp<=0||b?.phase==='result'){this.goal=this.target=this.sight=this.sample=undefined;return cmd;}
     if(b&&this.round!==b.round){
-      this.round=b.round;this.goal=this.target=this.sight=undefined;
+      this.round=b.round;this.goal=this.target=this.sight=this.sample=undefined;
+      this.deploy(room,p);
       if(b.phase==='buy') this.buy(room,p,now);
+    }
+    const blind=(b?.players[p.id]?.flashedUntil??0)>now;
+    if(blind){
+      this.target=this.sight=this.sample=undefined;
+      this.scan=tick+12;
+      return cmd;
     }
     const goal=this.destination(room,p,now);
     if(b?.phase==='buy'){
@@ -193,26 +313,36 @@ export class StrikeBot {
       return cmd;
     }
     const skill=skills[this.skill], from=eye(s), w=s.weapon, gun=WEAPONS[w.selected];
-    const blind=(b?.players[p.id]?.flashedUntil??0)>now;
-    // Stagger perception. Aim at a sampled point, never at an occluded live pose.
-    if(blind){this.target=this.sight=undefined;}
-    else if(tick>=this.scan){
-      this.scan=tick+9+this.slot%4;
+    if(this.sample&&!clearSmoke(room,from,this.sample)){
+      this.target=this.sight=this.sample=undefined;
+    }
+    if(tick>=this.scan){
+      this.scan=tick+12+this.slot%4;
+      let observed:Vec3|undefined;
       let nearest=Math.min(skill.range,gun.range), id:string|undefined;
       for(const q of room.players.values()){
         if(q===p||q.isDisconnected||q.state.hp<=0||(p.team!=='none'&&p.team===q.team)) continue;
         const to=eye(q.state);to.y-=.31;
         const d=dist(from,to);
         if(d>nearest||Math.abs(angle(bearing(from,to)-s.yaw))>1.17||!visible(room,from,to)) continue;
-        nearest=d;id=q.id;this.sight=to;
+        nearest=d;id=q.id;observed=to;
       }
-      if(id){
-        if(this.target!==id) this.react=now+skill.delay*(.86+Math.random()*.32);
+      if(id&&observed){
+        if(b?.phase==='active') report(b,p.team,{...observed,y:observed.y-1.31},now);
+        // One visual sample of tracking lag. Moving targets can beat the aim.
+        const acquired=this.target!==id;
+        if(acquired) this.react=now+skill.delay*(.9+Math.random()*.3);
+        this.sight=acquired?observed:this.sample;
+        this.sample=observed;
         this.lastSeen=now;
-        if(this.target!==id||tick>=this.drift){
-          this.wobble=(Math.random()*2-1)*skill.error;
-          this.drift=tick+25;
+        if(acquired||tick>=this.drift){
+          const error=skill.error+Math.min(.047,.21/Math.max(1,nearest));
+          this.wobble=(Math.random()*2-1)*error;
+          this.vertical=(Math.random()*2-1)*error*.67;
+          this.drift=tick+24+Math.floor(Math.random()*14);
         }
+      }else{
+        this.sample=undefined;
       }
       this.target=id;
     }
@@ -224,26 +354,31 @@ export class StrikeBot {
       if(b.action?.player===p.id) return cmd;
     }
     if(this.target&&this.path.length&&dist(pos,this.path[0])>1.8) this.goal=undefined;
+    // Avoid turning on the very frame a new opponent first becomes visible.
+    if(this.target&&now<this.react-skill.delay*.45) return cmd;
     const aim=this.sight&&(this.target||now-this.lastSeen<.62)?this.sight:undefined;
     const next=near||aim?undefined:this.walk(MAPS[room.map],pos,goal,now);
     const watch=near&&this.post?.position===goal?bearing(pos,this.post.center)+Math.sin(now*1.6+this.slot)*1.25:undefined;
     const yaw=aim?bearing(from,aim)+this.wobble:next?bearing(pos,next):(watch??s.yaw+C.dt*.55);
-    const pitch=aim?Math.atan2(from.y-aim.y,dist(from,aim))+this.wobble*.46:0;
+    const pitch=aim?Math.atan2(from.y-aim.y,dist(from,aim))+this.vertical:0;
     const limit=skill.turn*C.dt;
-    cmd.yaw=angle(s.yaw+clamp(angle(yaw-s.yaw),-limit,limit));
-    cmd.pitch=s.pitch+clamp(pitch-s.pitch,-limit,limit);
+    const response=aim ? .095 : 1;
+    cmd.yaw=angle(s.yaw+clamp(angle(yaw-s.yaw)*response,-limit,limit));
+    cmd.pitch=s.pitch+clamp((pitch-s.pitch)*response,-limit,limit);
     if(next){
       const delta=bearing(pos,next)-cmd.yaw;
-      const speed=clamp(dist(pos,next)*1.45,.42,1);
+      const attacking=b?.phase==='active'&&p.team==='red'&&!b.position;
+      const waiting=attacking&&BOMB_RULES.round-b.deadline+now<this.release;
+      const speed=waiting?0:attacking?this.pace(room,p,next):1;
       cmd.moveX=Math.sin(delta)*speed;cmd.moveZ=Math.cos(delta)*speed;
     }
     if(this.target&&aim&&now>=this.react){
-      const burst=(now-this.react)%(.36+skill.pause)<.36;
+      const burst=(now-this.react)%(.29+skill.pause)<.29;
       cmd.ads=true;
       cmd.moveX=burst?0:Math.sin(now*4+this.slot)*.55;
       cmd.fire=burst&&tick>=w.nextFire&&!w.reloadUntil&&!w.triggerHeld
         &&Math.abs(angle(yaw-cmd.yaw))<.055&&Math.abs(pitch-cmd.pitch)<.045
-        &&visible(room,from,aim);
+        &&visible(room,from,aim)&&!!this.sample&&clearSmoke(room,from,this.sample);
     }
     cmd.reload=!this.target&&w.ammo[w.selected]<gun.capacity*.42;
     return cmd;

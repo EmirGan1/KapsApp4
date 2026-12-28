@@ -100,3 +100,110 @@ for(const mode of ['tdm','ffa'] as const) test(mode+' bot moves using standard i
   for(let i=0;i<720;i++) server.tickSimulation(room);
   assert.notDeepEqual(bot.state.movement.position,initial);
 });
+
+const distance=(a:{x:number;z:number},b:{x:number;z:number})=>Math.hypot(a.x-b.x,a.z-b.z);
+
+for(const map of BOMB_MAPS){
+  test(map.id+' five attackers separate on approach and still plant',()=>{
+    const {room,server,start}=setup(map.id);
+    server.switchTeam('h','blue');
+    for(let i=0;i<5;i++) assert.ok(server.changeBot('h','red','Uzman').success);
+    start();
+    const [host,...bots]=[...room.players.values()];
+    host.isDisconnected=true;
+    const b=room.bomb!;
+    let collisions=0,samples=0;
+    while(room.tick<5500&&b.phase!=='planted'){
+      server.tickSimulation(room);
+      if(room.tick>2100&&room.tick<3000&&room.tick%12===0){
+        const points=bots.map(p=>p.state.movement.position);
+        for(let i=1;i<points.length;i++) for(let j=0;j<i;j++){
+          samples++;
+          if(distance(points[i],points[j])<1.6) collisions++;
+        }
+      }
+    }
+    assert.ok(samples>0&&collisions/samples<.05);
+    assert.equal(b.phase,'planted');
+  });
+
+  test(map.id+' defender leaves B after losing A even without seeing the attacker',()=>{
+    const {room,server,start}=setup(map.id);
+    for(let i=0;i<2;i++) server.changeBot('h','blue','Uzman');
+    start();
+    const [host,backup,fallen]=[...room.players.values()];
+    host.isDisconnected=true;
+    const a=room.bomb!.sites![0];
+    while(room.tick<4200) server.tickSimulation(room);
+    assert.ok(distance(backup.state.movement.position,a)>40);
+    fallen.state.movement.position={...a};
+    fallen.state.hp=0;
+    for(let i=0;i<3600;i++) server.tickSimulation(room);
+    assert.ok(distance(backup.state.movement.position,a)<10);
+    assert.equal(backup.state.weapon.shotIndex,0);
+  });
+}
+
+for(const obstruction of ['none','flash','smoke','behind'] as const){
+  test('Radio shares only a visible sighting, never a live target: '+obstruction,()=>{
+    const {room,server,start}=setup();
+    for(let i=0;i<2;i++) server.changeBot('h','blue','Uzman');
+    start();
+    const [host,backup,scout]=[...room.players.values()];
+    const b=room.bomb!, [a,other]=b.sites!;
+    host.isDisconnected=true;
+    while(room.tick<4200) server.tickSimulation(room);
+    host.isDisconnected=false;
+    scout.state.movement.position={...a,z:a.z-1};
+    scout.state.yaw=obstruction==='behind'?Math.PI:0;
+    host.state.movement.position={...a,z:a.z+1};
+    if(obstruction==='flash') b.players[scout.id].flashedUntil=40;
+    if(obstruction==='smoke') b.grenades=[{kind:'smoke',id:'cloud',actor:'h',team:'T',
+      position:{...a},velocity:{x:0,y:0,z:0},detonate:34,expires:40}];
+    for(let i=0;i<16;i++) server.tickSimulation(room);
+    // Moving the unseen player afterwards must not update the report.
+    host.isDisconnected=true;
+    host.state.movement.position={...other};
+    for(let i=0;i<1260;i++) server.tickSimulation(room);
+    const traveled=distance(backup.state.movement.position,other);
+    assert.ok(obstruction==='none'?traveled>15:traveled<10, String(traveled));
+    assert.equal(backup.state.weapon.shotIndex,0);
+  });
+}
+
+test('Expert cannot snap on acquisition or track through flash or a new smoke cloud',()=>{
+  const {room,server,start}=setup();
+  server.changeBot('h','blue','Uzman');
+  start();
+  const [host,bot]=[...room.players.values()], b=room.bomb!,site=b.sites![0];
+  b.phase='active';room.tick=1800;b.deadline=120;
+  bot.state.movement.position={...site,z:site.z-1};
+  host.state.movement.position={...site,x:site.x+1,z:site.z+1};
+  bot.state.yaw=0;
+  for(let i=0;i<12;i++){
+    const input=bot.bot!.command(room,bot);
+    assert.equal(input.yaw,0);
+    assert.equal(input.fire,false);
+    room.tick++;
+  }
+  for(let i=0;i<50;i++){
+    const input=bot.bot!.command(room,bot);
+    assert.ok(Math.abs(input.yaw-bot.state.yaw)<=5.2*C.dt+1e-6);
+    bot.state.yaw=input.yaw;bot.state.pitch=input.pitch;room.tick++;
+  }
+  assert.ok(bot.state.yaw>.2);
+  b.grenades=[{kind:'smoke',id:'s',actor:'h',team:'T',position:{...site},velocity:{x:0,y:0,z:0},detonate:15,expires:19}];
+  for(let i=0;i<80;i++){
+    const input=bot.bot!.command(room,bot);
+    assert.ok(!input.ads&&!input.fire);
+    room.tick++;
+  }
+  b.grenades=[];
+  b.players[bot.id].flashedUntil=20;
+  for(let i=0;i<100;i++){
+    const input=bot.bot!.command(room,bot);
+    assert.ok(!input.ads&&!input.fire);
+    assert.equal(input.yaw,bot.state.yaw);
+    room.tick++;
+  }
+});
