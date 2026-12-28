@@ -1,3 +1,4 @@
+import { StrikeBot, names, skills, type Skill } from './strikeBots';
 import { grenadeEffect, grenadeLaunch, isGrenade, stepGrenade } from "../games/kapsstrike/grenades";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import {advanceReload} from '../games/kapsstrike/reload';
@@ -180,6 +181,7 @@ interface HistoricalPosition {
 }
 
 export class StrikeServerPlayer {
+  bot?: StrikeBot;
   skin: SkinId = "classic";
   cosmeticLoadout:import("../games/kapsstrike/cosmetics").Inventory["equipped"]={};
   id: string; // Socket ID
@@ -576,7 +578,7 @@ export class KapsStrikeServerManager {
         hostAvatar: host ? host.avatar : null,
         playerCount: r.players.size,
         maxPlayers: r.maxPlayers,
-        botCount: 0,
+        botCount: [...r.players.values()].filter(p=>p.bot).length,
         status: r.status === "in_progress" ? "Oyunda" : "Lobi Bekliyor",
         minBet: 0,
         maxBet: 0,
@@ -1069,7 +1071,33 @@ export class KapsStrikeServerManager {
     return { success: false, error: "Maç bittiği için takım değiştirilemez." };
   }
 
-  public startGame(socketId: string, options?: { fillBot?: boolean }): { success: boolean; error?: string } {
+  public changeBot(socketId:string, team:StrikeTeam, level:Skill, removeId?:string) {
+    const room=this.rooms.get(this.socketToRoom.get(socketId)??'');
+    if(!room || room.status!=='lobby' || !room.players.get(socketId)?.isHost)
+      return {success:false,error:'Botları yalnızca oda sahibi lobide yönetebilir.'};
+    if(removeId!==undefined){
+      if(!room.players.get(removeId)?.bot) return {success:false,error:'Bot bulunamadı.'};
+      room.players.delete(removeId);
+    }else{
+      if((room.mode==='ffa'?team!=='none':team!=='red'&&team!=='blue') ||
+         typeof level!=='string'||!Object.hasOwn(skills,level))
+        return {success:false,error:'Takım veya zorluk geçersiz.'};
+      const all=[...room.players.values()], count=all.filter(p=>p.team===team).length;
+      const slot=names.findIndex((_,i)=>!all.some(p=>p.bot?.slot===i));
+      if(slot<0||all.length>=room.maxPlayers||(room.mode==='bomb'&&count>=5))
+        return {success:false,error:'Odada veya seçilen takımda boş yer yok.'};
+      const id='bot-'+room.roomCode+'-'+slot;
+      const bot=new StrikeServerPlayer(id,-1-slot,names[slot]+' · '+level,null,
+        team==='red'?'#ef4444':team==='blue'?'#3b82f6':'#10b981',team,room.getSpawnPosition(team,count),false);
+      bot.bot=new StrikeBot(level,slot);
+      bot.ready=true;
+      room.players.set(id,bot);
+    }
+    this.broadcastRoomState(room);
+    return {success:true};
+  }
+
+  public startGame(socketId: string, options?: { fillBot?: boolean; skill?: Skill }): { success: boolean; error?: string } {
     const roomCode = this.socketToRoom.get(socketId);
     if (!roomCode) return { success: false, error: "Oda bulunamadı." };
     const room = this.rooms.get(roomCode);
@@ -1084,31 +1112,17 @@ export class KapsStrikeServerManager {
       return { success: false, error: "Odada en az 1 oyuncu olmalıdır." };
     }
 
-    if (options?.fillBot && room.mode === "bomb") {
-      const hasRed = [...room.players.values()].some((p) => p.team === "red");
-      const hasBlue = [...room.players.values()].some((p) => p.team === "blue");
-      if (!hasRed || !hasBlue) {
-        const botTeam: StrikeTeam = !hasBlue ? "blue" : "red";
-        const botId = `bot-${room.roomCode}`;
-        const botSpawn = room.getSpawnPosition(botTeam, 0);
-        const botPlayer = new StrikeServerPlayer(
-          botId,
-          999999,
-          botTeam === "blue" ? "KapsBot [CT]" : "KapsBot [T]",
-          null,
-          botTeam === "blue" ? "#3b82f6" : "#ef4444",
-          botTeam,
-          botSpawn,
-          false
-        );
-        botPlayer.ready = true;
-        room.players.set(botId, botPlayer);
+    if(room.status==='in_progress') return {success:true};
+    if(options?.fillBot && room.mode==='bomb'){
+      const missing=(['red','blue'] as const).find(t=>![...room.players.values()].some(p=>p.team===t));
+      if(missing){
+        const result=this.changeBot(socketId,missing,options.skill??'Orta');
+        if(!result.success) return result;
       }
     }
 
     if(room.mode==='bomb'&&(room.players.size<2||!['red','blue'].every(t=>[...room.players.values()].some(p=>p.team===t))))return {success:false,error:'Her takımda en az bir oyuncu gerekli.'};
-    // Both supported event aliases must never reset an already running round.
-    if (room.status === "in_progress") return { success: true };
+
     if(room.mode==='bomb'&&[...room.players.values()].some(p=>!p.ready))return {success:false,error:'Maç başlamadan önce bütün oyuncular hazır olmalı.'};
     room.status = "in_progress";room.rewardMatchId=randomBytes(12).toString('hex');
     room.timeLeft = room.timeLimit;
@@ -1122,6 +1136,7 @@ export class KapsStrikeServerManager {
     const spawnCounts={red:0,blue:0,none:0};
     const occupiedSpawns:Vec3[]=[];
     room.players.forEach((p) => {
+      if(p.bot) p.bot=new StrikeBot(p.bot.skill,p.bot.slot);
       p.damageCredits.clear();
       p.pendingTeam = undefined;
       p.kills = 0;
@@ -1263,12 +1278,12 @@ export class KapsStrikeServerManager {
       }
       stepBomb(b,room.tick*C.dt);
       if(b.explosion&&b.explosion!==explosion)for(const p of room.players.values())if(!b.players[p.id]?.alive&&p.state.hp>0){p.state.hp=0;p.state.deadUntil=room.tick+C.respawnTicks;p.deaths++;p.pendingFire=undefined;p.inputQueue=[];room.addEvent({actor:p.id,kind:'death'});}
-      if(b.phase==='result'&&phase!=='result'){
+      if(b.phase==='result'&&phase!=='result'&&![...room.players.values()].some(p=>p.bot)){
         const winnerSide=b.winner;
         const rewardEventId=`${room.rewardMatchId}:round:${round}`;
         const winnerUserIds:number[]=[];
         for(const p of room.players.values()){
-          if(!p.id.startsWith('bot-') && b.players[p.id]?.team===winnerSide) winnerUserIds.push(p.userId);
+          if(!p.bot && b.players[p.id]?.team===winnerSide) winnerUserIds.push(p.userId);
         }
         if(winnerUserIds.length>0){
           setImmediate(()=>{for(const uid of winnerUserIds)this.creditReward(uid,rewardEventId,'round');});
@@ -1323,6 +1338,7 @@ export class KapsStrikeServerManager {
     // Sample a consistent start-of-step history before applying any player's input.
     const pendingHits:(()=>void)[]=[];
     room.players.forEach(player=>player.recordHistory(room.tick,now));
+    for(const p of room.players.values()) if(p.bot) p.inputQueue.push(p.bot.command(room,p));
     // 1. Process player inputs & movement simulation
     room.players.forEach((player) => {
 
@@ -1707,7 +1723,7 @@ export class KapsStrikeServerManager {
     victim.state.deadUntil = room.tick + C.respawnTicks;
 
     killer.kills++;
-    if(killer.userId!==victim.userId && !killer.id.startsWith('bot-')){
+    if(killer.userId!==victim.userId && !killer.bot && !victim.bot){
       const kUserId=killer.userId, killEventId=`${room.rewardMatchId}:kill:${victim.userId}:${victim.deaths}`;
       setImmediate(()=>this.creditReward(kUserId,killEventId,'kill'));
     }
@@ -1819,7 +1835,7 @@ export class KapsStrikeServerManager {
     room.winner = winner;
 
     // Persist stats into SQLite users table
-    if (this.dbClient) {
+    if (this.dbClient && ![...room.players.values()].some(p=>p.bot)) {
       room.players.forEach(async (p) => {
         try {
           const isWin =
@@ -1853,6 +1869,7 @@ export class KapsStrikeServerManager {
     const topPlayer = sortedPlayers[0];
 
     room.players.forEach((p) => {
+      if(p.bot) return;
       const isWin =
         (room.mode !== "ffa" && p.team === winner.team && winner.team !== "none") ||
         (room.mode === "ffa" && p.userId === winner.userId);
@@ -2315,6 +2332,11 @@ export class KapsStrikeServerManager {
       } else {
         cb?.({ success: true, room: room.getPublicRoomState() });
       }
+    });
+
+    socket.on("strike:bot", (data, cb) => {
+      const result=this.changeBot(socket.id,data?.team,data?.skill,data?.removeId);
+      if(typeof cb==='function') cb(result);
     });
 
     // 8. Start Game (Host only - supports strike:start_game and strike:start_match)
