@@ -1,0 +1,18 @@
+{
+  "/oyunlar": [
+    "Oyunlar",
+    "KapsApp oyun merkezinde Deep Orbit ile ekibine katıl, KapsCraft 3D ile dünyanı kur veya KapChess ile satranç oyna. KapsBall, KapsGuesser ve masa oyunlarını da keşfet."
+  ],
+  "/dersler": [
+    "Ders klasörleri",
+    "Ders notlarını, PDF belgelerini ve bağlantıları konuya göre düzenle. Arkadaşlarınla kaynak paylaş ve KapsGerman ile Almanca pratiği yap."
+  ],
+  "/genel-sohbet": [
+    "Genel sohbet",
+    "KapsApp topluluğuna katıl, derslerle ilgili sorularını sor ve birlikte çalışmak için arkadaş bul. Mesajları görmek ve sohbete katılmak için giriş yap."
+  ],
+  "/hava-durumu": [
+    "Hava durumu",
+    "Okula gitmeden önce saatlik yağış, sıcaklık ve rüzgâr tahminlerini incele. Kar ihtimalini farklı tahmin modelleriyle karşılaştır."
+  ]
+}

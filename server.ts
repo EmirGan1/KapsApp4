@@ -1,3 +1,4 @@
+import guestPages from "./src/guestPages.json";
 import { registerOrbit } from "./src/server/orbit.js";
 import { registerGuesser } from "./src/server/guesser";
 import { registerKapinator } from "./src/server/kapinator";
@@ -12129,6 +12130,26 @@ async function startServer() {
   app.get(["/hakkinda", "/hakkinda/", "/hakkinda.html"], (req, res) => {
     if (req.path !== "/hakkinda") return res.redirect(301, "/hakkinda");
     return res.set("Cache-Control", "no-cache").sendFile(path.join(process.cwd(), "public", "hakkinda.html"));
+  });
+  const gameAliases: Record<string,string> = {
+    kapscraft:"kapscraft", kapsball:"haxball", kapsorbit:"deeporbit", deeporbit:"deeporbit",
+    kapchess:"kapchess", kapsstrike:"kapsstrike", kapsguesser:"kapsguesser", kapinator:"kapinator"
+  };
+  app.get(/^\/(?:oyunlar\/)?(kapscraft|kapsball|kapsorbit|deeporbit|kapchess|kapsstrike|kapsguesser|kapinator)\/?$/i, (req,res)=>{
+    const params = new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
+    params.set("oyun",gameAliases[req.params[0].toLowerCase()]);
+    res.redirect(302, "/oyunlar?" + params.toString());
+  });
+  app.get(/^\/guest-([^/]+)\.html$/, (req,res) => {
+    const target = "/" + req.params[0];
+    if (Object.hasOwn(guestPages,target)) return res.redirect(301,target);
+    return res.sendStatus(404);
+  });
+  app.get(Object.keys(guestPages), (req,res,next)=>{
+    if (!Object.hasOwn(guestPages,req.path) || req.originalUrl.includes("?")) return next();
+    const file = path.join(process.cwd(),"dist","guest-" + req.path.slice(1) + ".html");
+    if (process.env.NODE_ENV !== "production" || !fs.existsSync(file)) return next();
+    return res.set("Cache-Control","no-store").sendFile(file);
   });
   app.use((req, res, next) => {
     if (req.path !== "/" && (req.method === "GET" || req.method === "HEAD") && !path.extname(req.path) && !req.path.startsWith("/api/")) {

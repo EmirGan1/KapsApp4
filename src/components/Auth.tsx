@@ -1,5 +1,8 @@
+import GuestShowcase from "./GuestShowcase";
+import { useLocation } from "react-router-dom";
+import { getTabFromPathname } from "../routes";
 import { useState } from "react";
-import { ShieldCheck, FileText, CheckCircle2, MapPin, Sparkles, Eye, EyeOff, ChevronDown } from "lucide-react";
+import { ShieldCheck, FileText, CheckCircle2, MapPin, Sparkles, Eye, EyeOff, ArrowUpRight } from "lucide-react";
 import { safeFetchJson } from "../utils/api";
 import KvkkModal from "./KvkkModal";
 import ForgotPasswordModal from "./ForgotPasswordModal";
@@ -16,7 +19,9 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [showMobileAbout, setShowMobileAbout] = useState(false);
+  const {pathname,search} = useLocation();
+  const tab = getTabFromPathname(pathname).tab;
+  const game = new URLSearchParams(search).get("oyun");
   const [kvkkAccepted, setKvkkAccepted] = useState(false);
   const [locationConsent, setLocationConsent] = useState(false);
   const [showKvkkModal, setShowKvkkModal] = useState(false);
@@ -107,20 +112,16 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
   };
 
   return (
-    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-start lg:justify-center px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-8 md:p-12 transition-colors gap-5 sm:gap-8 lg:gap-12 w-full overflow-y-auto">
+    <div className="h-dvh bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-start lg:justify-start px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-8 md:p-8 transition-colors gap-5 sm:gap-8 lg:gap-8 w-full overflow-y-auto">
 
-      {/* Dynamic SEO Header / Logo */}
-      <header className="text-center max-w-2xl mt-1 sm:mt-4">
-        <h1 className="text-2xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center justify-center gap-2.5 sm:gap-3">
-          <img src="/brand/kapsapp-mark.png" alt="" width={192} height={192} className="h-10 w-10 sm:h-12 sm:w-12 rounded-2xl shrink-0 shadow-sm" />
-          <span>KapsApp</span>
+      <header className="ks-head shrink-0 mt-auto">
+        <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
+          <img src="/brand/kapsapp-mark.png" alt="" width={44} height={44} className="w-10 h-10 rounded-xl" />
+          KapsApp
         </h1>
-        <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm mt-1.5 sm:mt-2 font-medium leading-relaxed max-w-md mx-auto">
-          Sesli Sohbet Odaları, Gizlilik Odaklı Canlı Harita, İnteraktif Ders Klasörleri ve Sosyal Oyunlar
-        </p>
+        <a href="/hakkinda">Hakkında <ArrowUpRight size={20}/></a>
       </header>
-
-      <div className="flex flex-col lg:flex-row items-start justify-center gap-5 sm:gap-8 lg:gap-12 w-full max-w-5xl">
+      <div className="ks-layout shrink-0 mb-auto">
         {/* Auth form card */}
         <div className="bg-white dark:bg-slate-900 w-full max-w-md mx-auto rounded-3xl shadow-xl p-5 sm:p-8 border border-slate-200/80 dark:border-slate-800 transition-all shrink-0">
           <div className="text-center mb-5 sm:mb-6">
@@ -149,7 +150,7 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
                     : "text-slate-500 dark:text-slate-400"
                 }`}
               >
-                Kayıt Ol
+                Hesap Aç
               </button>
             </div>
             <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
@@ -288,7 +289,7 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
             ) : isLogin ? (
               "Giriş Yap"
             ) : (
-              "Kayıt Ol ve Başla"
+              "Hesap Aç ve Başla"
             )}
           </button>
         </form>
@@ -323,82 +324,9 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
             <FileText size={13} />
             <span>5651 & KVKK Bilgilendirmesi</span>
           </button>
-          <a href="/hakkinda" className="inline-flex items-center justify-center min-h-[38px] px-3 text-xs text-slate-500 hover:underline dark:text-slate-400">KapsApp hakkında</a>
         </div>
       </div>
-
-      {/* GEO / LLM Semantic Description Block (Collapsible on mobile, expanded on desktop) */}
-      <article className="w-full max-w-md lg:max-w-xl mx-auto lg:mx-0 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-6 lg:p-8 shadow-sm lg:shadow-md">
-        <button
-          type="button"
-          onClick={() => setShowMobileAbout((v) => !v)}
-          className="lg:hidden w-full min-h-[44px] flex items-center justify-between gap-2 text-left cursor-pointer"
-          aria-expanded={showMobileAbout}
-        >
-          <span className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-            <span className="text-emerald-500">💡</span> KapsApp Hakkında
-          </span>
-          <ChevronDown
-            size={18}
-            className={`text-slate-400 transition-transform duration-200 ${showMobileAbout ? "rotate-180" : ""}`}
-          />
-        </button>
-
-        <div className={`${showMobileAbout ? "block mt-4" : "hidden"} lg:block space-y-5 lg:space-y-6`}>
-          <div>
-            <h2 className="hidden lg:flex text-xl font-black text-slate-900 dark:text-white tracking-tight items-center gap-2 mb-3">
-              <span className="text-emerald-500 text-lg">💡</span> KapsApp Nedir?
-            </h2>
-            <p className="text-slate-600 dark:text-slate-300 text-xs sm:text-sm leading-relaxed">
-              <strong>KapsApp</strong>, modern toplulukların ve öğrencilerin dijital iş birliği, gerçek zamanlı iletişim ve sosyal eğlence ihtiyaçlarını tek bir çatı altında karşılayan yenilikçi bir <strong>web platformudur</strong>. Arkadaşlarınızla güvenli bir ortamda etkileşime girmeniz için tasarlanmış dört temel sütun üzerine kurulmuştur.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-            <section className="bg-slate-50 dark:bg-slate-800/40 p-3.5 sm:p-4 rounded-2xl border border-slate-100 dark:border-slate-800/80 space-y-1.5">
-              <h3 className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
-                📍 Canlı GPS Haritası
-              </h3>
-              <p className="text-slate-500 dark:text-slate-400 text-[11px] leading-relaxed">
-                Dünya üzerindeki konumunuzu arkadaşlarınızla anlık olarak paylaşın. 50-150 metre jeodezik gizlilik hata payı (fuzzing) sayesinde net ev adresiniz asla sızdırılmaz.
-              </p>
-            </section>
-
-            <section className="bg-slate-50 dark:bg-slate-800/40 p-3.5 sm:p-4 rounded-2xl border border-slate-100 dark:border-slate-800/80 space-y-1.5">
-              <h3 className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
-                🎙️ Kesintisiz Sesli Sohbet
-              </h3>
-              <p className="text-slate-500 dark:text-slate-400 text-[11px] leading-relaxed">
-                Düşük gecikmeli, yüksek kaliteli WebRTC ses kanalları ile kesintisiz iletişim kurun. Arkadaş ortamınızla eş zamanlı ekran paylaşımı yapın.
-              </p>
-            </section>
-
-            <section className="bg-slate-50 dark:bg-slate-800/40 p-3.5 sm:p-4 rounded-2xl border border-slate-100 dark:border-slate-800/80 space-y-1.5">
-              <h3 className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
-                📚 İnteraktif Ders Klasörleri
-              </h3>
-              <p className="text-slate-500 dark:text-slate-400 text-[11px] leading-relaxed">
-                Ortak ders notlarınızı, PDF&#39;lerinizi ve faydalı web kaynaklarını klasörler halinde düzenleyip paylaşın, akademik çalışmalarınızı tek tıkla organize edin.
-              </p>
-            </section>
-
-            <section className="bg-slate-50 dark:bg-slate-800/40 p-3.5 sm:p-4 rounded-2xl border border-slate-100 dark:border-slate-800/80 space-y-1.5">
-              <h3 className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
-                🃏 Çok Oyunculu Sosyal Oyunlar
-              </h3>
-              <p className="text-slate-500 dark:text-slate-400 text-[11px] leading-relaxed">
-                Yapay zeka (bot) veya gerçek oyuncular eşliğinde Blackjack 21, İhaleli Batak, Koz Maça, UNO, Okey ve Gartic/Çizim oyunlarıyla kalıcı çiplerle yarışın.
-              </p>
-            </section>
-          </div>
-
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-            <span>🛡️ Kişisel Verileriniz KVKK ile Korunur</span>
-            <span>🌐 Tarayıcı Tabanlıdır, İndirme Gerekmez</span>
-          </div>
-        </div>
-      </article>
-
+      <GuestShowcase key={pathname+search} tab={tab} game={game}/>
       </div>
 
       {/* KVKK and Terms Modal */}
@@ -420,4 +348,5 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
     </div>
   );
 }
+
 

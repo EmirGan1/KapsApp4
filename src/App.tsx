@@ -1,3 +1,4 @@
+import guestPages from "./guestPages.json";
 import PageMenu from "./components/PageMenu";
 import MinecraftStatus from "./components/MinecraftStatus";
 import { recordDeletion, recordClear } from "./utils/contentDeletion";
@@ -285,7 +286,7 @@ export default function App() {
     title: currentRouteMeta.title,
     description: currentRouteMeta.description,
     canonical: currentRouteMeta.canonical,
-    noindex: location.pathname !== "/" || !!currentRouteMeta.noindex,
+    noindex: (location.pathname !== "/" && (!Object.hasOwn(guestPages, location.pathname) || !!location.search)) || !!currentRouteMeta.noindex,
   });
 
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
@@ -1223,6 +1224,7 @@ export default function App() {
     setColor(newColor);
     setCurrentUserId(id);
     setViewingUserId(id);
+    if (getTabFromPathname(location.pathname).tab !== "dashboard") return;
     const startTab = preferences.defaultStartTab || "dashboard";
     handleTabChange(startTab);
   };

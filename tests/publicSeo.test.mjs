@@ -22,14 +22,14 @@ test('Both documents have coherent and parseable structured data', () => {
     assert.ok(app.featureList.some(x => x.includes('Deep Orbit')));
   }
 });
-test('Sitemap lists only the two public canonical pages', () => {
+test('Sitemap lists only the public canonical pages', () => {
   const urls = [...read('public/sitemap.xml').matchAll(/<loc>(.*?)<\/loc>/g)].map(x => x[1]);
-  assert.deepEqual(urls, ['https://kapsapp.online/', 'https://kapsapp.online/hakkinda']);
+  assert.deepEqual(urls, ['https://kapsapp.online/', 'https://kapsapp.online/hakkinda', ...Object.keys(JSON.parse(read('src/guestPages.json'))).map(p=>'https://kapsapp.online'+p)]);
   assert.ok(read('public/robots.txt').includes('Sitemap: https://kapsapp.online/sitemap.xml'));
 });
 test('Server wiring precedes SPA fallback and keeps private pages noindex', () => {
   const server = read('server.ts');
   assert.ok(server.indexOf('app.get(["/hakkinda"') < server.indexOf('app.use(vite.middlewares)'));
   assert.match(server, /X-Robots-Tag", "noindex, nofollow"/);
-  assert.match(read('src/App.tsx'), /noindex: location.pathname !== "\/"/);
+  assert.match(read('src/App.tsx'), /noindex: \(location.pathname !== "\/"/);
 });
