@@ -1095,6 +1095,14 @@ export default function KapsStrikeGame({
       });
   };
 
+  const [botSkill,setBotSkill]=useState("Orta");
+  const manageBot=async (team:string,removeId?:string)=>{
+    setError("");
+    const result=await emitWithAck<{success:boolean;error?:string}>("strike:bot",{team,skill:botSkill,removeId});
+    if(!result.ok) setError(result.error);
+    else if(!result.data.success) setError(result.data.error??"Bot işlemi tamamlanamadı.");
+  };
+
   const startMatchAsHost = () => {
     if (!currentRoom || isStartingMatch) return;
     setError("");
@@ -1103,7 +1111,7 @@ export default function KapsStrikeGame({
     void (async () => {
       const result = await emitWithAck<{ success: boolean; error?: string }>(
         "strike:start_game",
-        needBot ? { fillBot: true } : {},
+        needBot ? { fillBot: true, skill: botSkill } : {},
         8000
       );
       if (!result.ok) {
@@ -2314,9 +2322,30 @@ export default function KapsStrikeGame({
                 <button type="button" onClick={() => setPanel("controls")}>Kontroller</button>
               </div>
 
+              {isHost && (
+                <div className="flex flex-wrap items-center gap-2 py-2" role="group" aria-label="Bot yönetimi">
+                  <label className="text-sm font-bold">Bot zorluğu{" "}
+                    <select className="rounded border border-slate-600 bg-slate-900 p-2 text-white"
+                      value={botSkill} onChange={e=>setBotSkill(e.target.value)}>
+                      {["Kolay","Orta","Zor","Uzman"].map(level=><option key={level}>{level}</option>)}
+                    </select>
+                  </label>
+                  {(currentRoom.mode==="ffa"?["none"]:["red","blue"]).map(team=>(
+                    <button type="button" key={team} onClick={()=>manageBot(team)}
+                      disabled={currentRoom.players.length>=currentRoom.maxPlayers ||
+                        (currentRoom.mode==="bomb"&&currentRoom.players.filter(p=>p.team===team).length>=5)}>
+                      + {team==="none"?"":currentRoom.mode==="bomb"?(team==="red"?"T":"CT"):(team==="red"?"Kırmızı":"Mavi")} Bot
+                    </button>
+                  ))}
+                  {currentRoom.mode!=="ffa" && <small className="text-slate-300">Birlikte oynamak için aynı takıma geçip karşıya bot ekleyin.</small>}
+                </div>
+              )}
+
+              {currentRoom.players.some(p=>p.id.startsWith("bot-")) &&
+                <small className="text-slate-300">Botlu maçlar profil istatistiklerine sayılmaz. Bot öldürmek ve tur kazanmak kalıcı kredi vermez.</small>}
               {/* TDM TEAMS OR FFA LIST */}
               {currentRoom.mode !== "ffa" ? (
-                <div className="ks-teams-grid">
+                <div className="ks-teams-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%, 340px),1fr))"}}>
                   <div className="ks-team-col red">
                     <div className="ks-team-header red">
                       <span>{currentRoom.mode==='bomb'?'T · SALDIRI':'KIRMIZI TAKIM'} ({currentRoom.players.filter((p) => p.team === "red").length})</span>
@@ -2333,7 +2362,10 @@ export default function KapsStrikeGame({
                         <div key={p.id} className="ks-player-item">
                           <div className="ks-player-info">
                             <span className="font-bold text-red-400">
-                              <UserProfileLink username={p.username} user={p} /> {p.userId === currentUserId ? "(Sen)" : ""}
+                              {p.id.startsWith("bot-") ? <>
+                                BOT · {p.username} {isHost && <button type="button" aria-label={p.username+" botunu çıkar"}
+                                  onClick={()=>manageBot(p.team,p.id)}>Çıkar</button>}
+                              </> : <UserProfileLink username={p.username} user={p} />} {p.userId === currentUserId ? "(Sen)" : ""}
                             </span>
                             {p.userId === currentRoom.hostId && (
                               <span className="text-amber-400 text-xs font-bold">👑 Host</span>
@@ -2375,7 +2407,10 @@ export default function KapsStrikeGame({
                         <div key={p.id} className="ks-player-item">
                           <div className="ks-player-info">
                             <span className="font-bold text-blue-400">
-                              <UserProfileLink username={p.username} user={p} /> {p.userId === currentUserId ? "(Sen)" : ""}
+                              {p.id.startsWith("bot-") ? <>
+                                BOT · {p.username} {isHost && <button type="button" aria-label={p.username+" botunu çıkar"}
+                                  onClick={()=>manageBot(p.team,p.id)}>Çıkar</button>}
+                              </> : <UserProfileLink username={p.username} user={p} />} {p.userId === currentUserId ? "(Sen)" : ""}
                             </span>
                             {p.userId === currentRoom.hostId && (
                               <span className="text-amber-400 text-xs font-bold">👑 Host</span>
@@ -2413,7 +2448,10 @@ export default function KapsStrikeGame({
                       <div key={p.id} className="ks-player-item">
                         <div className="ks-player-info">
                           <span className="font-bold">
-                            <UserProfileLink username={p.username} user={p} /> {p.userId === currentUserId ? "(Sen)" : ""}
+                            {p.id.startsWith("bot-") ? <>
+                                BOT · {p.username} {isHost && <button type="button" aria-label={p.username+" botunu çıkar"}
+                                  onClick={()=>manageBot(p.team,p.id)}>Çıkar</button>}
+                              </> : <UserProfileLink username={p.username} user={p} />} {p.userId === currentUserId ? "(Sen)" : ""}
                           </span>
                           {p.userId === currentRoom.hostId && (
                             <span className="text-amber-400 text-xs font-bold">👑 Host</span>
