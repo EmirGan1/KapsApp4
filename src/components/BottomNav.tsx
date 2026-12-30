@@ -54,6 +54,7 @@ export interface BottomNavProps {
   doNotDisturb?: boolean;
   onToggleDnd?: () => void;
   onOpenSearch?: () => void;
+  openTrip?: () => void;
   handleLogout: () => void;
   isInVoiceRoom?: boolean;
   isChatOpen?: boolean;
@@ -81,6 +82,7 @@ export default function BottomNav({
   doNotDisturb = false,
   onToggleDnd,
   onOpenSearch,
+  openTrip,
   handleLogout,
   isInVoiceRoom = false,
   isChatOpen = false,
@@ -451,6 +453,7 @@ export default function BottomNav({
                   active={activeTab === "announcements"}
                   onClick={() => navigateFromDrawer("announcements")}
                 />
+                {openTrip && <DrawerGridItem icon={<Compass size={20} className="text-teal-500" />} label="Almanya gezim" active={false} onClick={openTrip} />}
                 {isEmirgan && (
                   <DrawerGridItem
                     icon={<Crown size={20} className="text-yellow-500" />}

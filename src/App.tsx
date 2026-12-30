@@ -232,6 +232,34 @@ export default function App() {
   const [resetPasswordToken, setResetPasswordToken] = useState<string | null>(null);
   const isEmirgan = (username || "").trim().toLowerCase() === "emirgan" || (localStorage.getItem("lan_account_role") || "").toUpperCase() === "ROOT";
 
+  const [tripPage, setTripPage] = useState("");
+  const [tripVisible, showTrip] = useState(false);
+  const tripFrame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    setTripPage("");
+    showTrip(false);
+    if (!token || username.toLowerCase() !== "emirgan") return;
+    const controller = new AbortController();
+    fetch("/api/private-trip", {
+      headers: { Authorization: "Bearer " + token }, cache: "no-store",
+      signal: controller.signal, redirect: "error"
+    }).then(r => r.ok ? r.json() : null).then(result => {
+      if (!controller.signal.aborted && typeof result?.page === "string") setTripPage(result.page);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [token, username]);
+  useEffect(() => {
+    function closeTrip(event: MessageEvent) {
+      if (event.origin === window.location.origin && event.source === tripFrame.current?.contentWindow && event.data === "private-trip-close") showTrip(false);
+    }
+    window.addEventListener("message", closeTrip);
+    return () => window.removeEventListener("message", closeTrip);
+  }, []);
+  const openTrip = tripPage && token && username.toLowerCase() === "emirgan" ? () => {
+    setIsMobileMoreOpen(false);
+    showTrip(true);
+  } : undefined;
+
   // 1. Synchronize URL changes to activeTab and state (Back/Forward or Direct Navigation)
   useEffect(() => {
     const resolved = getTabFromPathname(location.pathname);
@@ -1697,6 +1725,7 @@ export default function App() {
               onClick={() => handleTabChange('settings')} 
             />
       <NavItem to="/dersler/kaps-german" collapsed={collapsed} icon={<GraduationCap size={18}/>} label="KapsGerman" active={activeTab === "german"} onClick={()=>handleTabChange("german")}/>
+      {openTrip && <NavItem collapsed={collapsed} icon={<Compass size={18} className="text-teal-500" />} label="Almanya gezim" active={tripVisible} onClick={openTrip} />}
       <NavItem to="/gezi-planlama" collapsed={collapsed} icon={<Compass size={18}/>} label="Gezi Planlama" active={activeTab === "travel"} onClick={()=>handleTabChange("travel")}/>
       <NavItem to="/oyunlar?oyun=kapinator" collapsed={collapsed} icon={<Sparkles size={18} className="text-violet-500"/>} label="Kapinatör" active={activeTab==="games" && resourceParams.get("oyun")==="kapinator"} onClick={()=>navigate("/oyunlar?oyun=kapinator")}/>
     </PageMenu>
@@ -2310,9 +2339,12 @@ export default function App() {
         </div>
       </div>
 
+      {tripVisible && openTrip && <iframe ref={tripFrame} title="Almanya gezim" srcDoc={tripPage}
+        style={{ position: "fixed", inset: 0, zIndex: 2147483647, background: "#f3f5ef", width: "100%", height: "100%", border: 0 }} />}
       {/* Mobile Bottom Nav Bar (4 Ana Sekme + 1 'Menü' Çekmecesi) */}
       <div className="kaps-chat-bottom-nav contents">
       <BottomNav
+        openTrip={openTrip}
         activeTab={activeTab}
         unreadDmCount={unreadDmCount}
         unreadNotificationsCount={unreadNotificationsCount}

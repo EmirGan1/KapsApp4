@@ -42,6 +42,7 @@ import { initNewYearDrawTables, registerNewYearDrawRoutes } from "./src/server/n
 import { registerWeatherRoutes } from "./src/server/weatherRoutes";
 import { setupChatSocketHandlers } from "./src/server/socket";
 import { initPasswordResetDb, registerPasswordResetRoutes } from "./src/server/passwordResetController";
+import { registerPrivateTrip } from "./src/server/privateTrip.mjs";
 import { registerTravel } from "./src/server/travel";
 import { registerUniversity } from "./src/server/university";
 import { registerGerman } from "./src/server/german";
@@ -1226,6 +1227,7 @@ async function startServer() {
     const ready = await aiChecker.health();
     res.status(ready ? 200 : 503).json({ ready });
   });
+  registerPrivateTrip(app, client, checkDeviceBan, express.raw({ type: "application/octet-stream", limit: "768kb", inflate: false }));
   registerTravel(app, client, async req => {
     const user = await authenticateToken(req);
     return user ? { id: user.id, username: user.username } : null;
