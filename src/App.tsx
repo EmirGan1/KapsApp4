@@ -2035,7 +2035,7 @@ export default function App() {
             color={color} 
             currentUserRoles={currentUserRoles} 
             onlineUsers={onlineUsers} 
-            onNavigate={(tab) => handleTabChange(tab)} 
+            onNavigate={(tab, path) => path === "/ajanda?yazili=12g" ? navigate(path) : handleTabChange(tab)} 
             onUserClick={handleUserClick} 
             onStartChat={(targetId) => handleOpenChat(targetId)} 
             miniWeatherBadge={miniWeatherBadge} 

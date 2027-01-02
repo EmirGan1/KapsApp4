@@ -1,3 +1,4 @@
+import WrittenOverview from "./WrittenOverview";
 import UserProfileLink from "./UserProfileLink";
 import React, { useState, useEffect, useMemo } from "react";
 import { Socket } from "socket.io-client";
@@ -465,7 +466,8 @@ export default function Dashboard({
       {/* ========================================================================= */}
       {/* 2. ÖNE ÇIKAN: YILBAŞI ÇEKİLİŞİ 2026 CANLI KURA SAHNESİ                    */}
       {/* ========================================================================= */}
-              <NewYearDrawHomeCard
+      <WrittenOverview roles={currentUserRoles} open={() => onNavigate("agenda", "/ajanda?yazili=12g")} />
+      <NewYearDrawHomeCard
           socket={socket}
           currentUsername={currentUsername}
           onOpenDraw={() => onNavigate("new-year-draw", "/yilbasi-cekilisi")}

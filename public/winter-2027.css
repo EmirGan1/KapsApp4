@@ -1,0 +1,34 @@
+/* The seasonal layer never receives input or changes account preferences. */
+.ka-winter #ka-snow {
+  position:fixed;inset:0;z-index:9999;overflow:hidden;pointer-events:none;
+  user-select:none;contain:strict;
+  background:radial-gradient(ellipse 72% 105px at 50% 0,#65cbff20,transparent),
+    linear-gradient(90deg,#91d8ff0d,transparent 7% 93%,#91d8ff0d);
+  box-shadow:inset 0 3px 0 #a8e4ff75,inset 0 -8px 35px #bce9ff10;
+}
+#ka-snow i {position:absolute;top:-28px;width:var(--size);height:var(--size);
+  color:#b4e5ff;font:normal 15px/1 system-ui;opacity:.63;
+  animation:ka-flurry linear infinite;}
+#ka-snow i:empty {background:#cbebff;border-radius:50%;box-shadow:0 0 4px #6398bc70}
+.dark #ka-snow i:empty {background:#f4fbff}
+@keyframes ka-flurry {
+  0%{transform:translate3d(-14px,0,0) rotate(0)}
+  37%{transform:translate3d(22px,39vh,0) rotate(60deg)}
+  71%{transform:translate3d(-8px,75vh,0) rotate(125deg)}
+  100%{transform:translate3d(18px,calc(100vh + 60px),0) rotate(180deg)}
+}
+.ka-winter :is(.ks-head,.top,.ks-preview,aside,header,nav) {
+  border-color:#81c5ec55;
+}
+.ka-winter :is(.ks-head h1,.top .brand,.ks-caption h2)::after{
+  content:'❄';color:#68bcea;font-size:.68em;margin-inline-start:.24em;
+}
+.ka-winter :is(.ks-head a,.top .button){background:linear-gradient(115deg,#1556af,#08779c);color:white}
+.ka-winter #root :is(.bg-slate-50,.bg-slate-950).overflow-y-auto {
+  background-image:radial-gradient(ellipse 80% 300px at 95% 0,#38bdf81a,transparent);
+}
+.ka-winter :is(.ks-preview,.hero-art){box-shadow:inset 0 1px 0 #c1eaff88,0 8px 36px #09648920}
+@media(max-width:720px){#ka-snow i:nth-child(even){display:none}.ka-winter .ks-head h1::after{display:none}}
+@media(prefers-reduced-motion:reduce),print{#ka-snow i{display:none;animation:none}}
+html[data-reduced-motion=true] #ka-snow i{display:none;animation:none}
+@media print{#ka-snow{display:none}}

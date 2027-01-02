@@ -1,3 +1,4 @@
+import { writtenFor, writtenTitle, isWritten, slotText } from "../utils/januaryExams";
 import React, { useState, useEffect, useMemo } from "react";
 import { Socket } from "socket.io-client";
 import { 
@@ -116,63 +117,16 @@ export default function Agenda({
   // Hover Tooltip state (Desktop)
   const [hoveredEvent, setHoveredEvent] = useState<{ event: AgendaEvent; x: number; y: number } | null>(null);
 
-  // Live Countdown to Upcoming Exam:
-  // Targets 1. Yarıyıl 1. Sınav Kuşağı (First Exam: 05 Kasım 2026 09:00 - Türk Dili ve Edebiyatı)
-  const [countdown, setCountdown] = useState<{
-    days: number;
-    hours: number;
-    minutes: number;
-    seconds: number;
-    isPassed: boolean;
-    title: string;
-    subtitle: string;
-  }>({
-    days: 0,
-    hours: 0,
-    minutes: 0,
-    seconds: 0,
-    isPassed: false,
-    title: "1. Yarıyıl 1. Sınav Kuşağı (12 G IB)",
-    subtitle: "İlk Sınav: 05 Kasım 2026 Perşembe 09:00 • Türk Dili ve Edebiyatı"
-  });
-
+  const jumpToWritten = () => {
+    setCurrentDate(new Date(2027, 0, 4));
+    setSelectedDayDate("2027-01-04");
+    setAgendaViewMode("list");
+    setAgendaSearchQuery("");
+    setSelectedTypeFilter("exam");
+    setOnlyMyExams(true);
+  };
   useEffect(() => {
-    const targetDate = new Date("2026-11-05T09:00:00+03:00").getTime();
-
-    const updateCountdown = () => {
-      const now = Date.now();
-      const diff = targetDate - now;
-
-      if (diff <= 0) {
-        setCountdown({
-          days: 0,
-          hours: 0,
-          minutes: 0,
-          seconds: 0,
-          isPassed: true,
-          title: "1. Yarıyıl 1. Sınav Kuşağı (12 G IB)",
-          subtitle: "Sınav Kuşağı Başladı! (03 - 13 Kasım 2026)"
-        });
-      } else {
-        const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-        const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-        const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-        const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-        setCountdown({
-          days,
-          hours,
-          minutes,
-          seconds,
-          isPassed: false,
-          title: "1. Yarıyıl 1. Sınav Kuşağı (12 G IB)",
-          subtitle: "İlk Sınav: 05 Kasım 2026 Perşembe 09:00 • Türk Dili ve Edebiyatı"
-        });
-      }
-    };
-
-    updateCountdown();
-    const interval = setInterval(updateCountdown, 1000);
-    return () => clearInterval(interval);
+    if (new URLSearchParams(window.location.search).get("yazili") === "12g") jumpToWritten();
   }, []);
 
   // Helper to check if current user is enrolled in an exam's target roles
@@ -343,7 +297,8 @@ export default function Agenda({
   const eventsByDate = useMemo(() => {
     const map: Record<string, AgendaEvent[]> = {};
     const q = agendaSearchQuery.trim().toLowerCase();
-    events.forEach((ev) => {
+    const written = year === 2027 && month === 0 ? writtenFor(effectiveRoles) : [];
+    [...written, ...events].forEach((ev) => {
       // Role visibility check: hidden if not visible to this user
       if (!isVisibleToUser((ev as any).targetRoles || (ev as any).target_roles, effectiveRoles, isEmirgan)) {
         return;
@@ -363,7 +318,7 @@ export default function Agenda({
       map[ev.event_date].push(ev);
     });
     return map;
-  }, [events, selectedTypeFilter, onlyMyExams, agendaSearchQuery, effectiveRoles, isEmirgan]);
+  }, [year, month, events, selectedTypeFilter, onlyMyExams, agendaSearchQuery, effectiveRoles, isEmirgan]);
 
   const handlePrevMonth = () => {
     const next = new Date(year, month - 1, 1);
@@ -381,16 +336,6 @@ export default function Agenda({
     const today = new Date();
     setCurrentDate(today);
     setSelectedDayDate(today.toISOString().split("T")[0]);
-    if (window.innerWidth < 1024) {
-      setIsDayDrawerOpen(true);
-    }
-  };
-
-  const handleJumpToPreMock = () => {
-    // Jump to October 2026
-    setCurrentDate(new Date(2026, 9, 1)); // 9 = October
-    setSelectedDayDate("2026-10-12");
-    setSelectedTypeFilter("all");
     if (window.innerWidth < 1024) {
       setIsDayDrawerOpen(true);
     }
@@ -552,7 +497,7 @@ export default function Agenda({
             ? "bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-400 dark:border-amber-500/60 hover:bg-amber-500/25 shadow-xs ring-1 ring-amber-400/30"
             : "bg-rose-50 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300 border-rose-200 dark:border-rose-800/60 hover:bg-rose-100 dark:hover:bg-rose-900/60",
           dot: isMyExam ? "bg-amber-400 ring-2 ring-amber-300" : "bg-rose-500",
-          label: isMyExam ? "⭐ Sınavım" : "Sınav / Pre-Mock",
+          label: isMyExam ? "⭐ Sınavım" : "Sınav",
           icon: <GraduationCap size={13} className={`shrink-0 ${isMyExam ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400'}`} />
         };
       case "food":
@@ -617,47 +562,9 @@ export default function Agenda({
   return (
     <div className="flex-1 flex flex-col min-h-0 h-full bg-slate-50 dark:bg-slate-950 overflow-hidden font-sans transition-colors duration-200">
       
-      {/* 1. THEME-ADAPTIVE EXAM WINDOW COMMAND BAR */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 px-3.5 sm:px-6 py-2 sm:py-2.5 shrink-0 transition-colors duration-200">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs min-w-0">
-            <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-            <span className="font-bold text-slate-900 dark:text-white truncate">
-              {countdown.title}
-            </span>
-            <span className="text-slate-400 hidden md:inline">·</span>
-            <span className="text-slate-500 dark:text-slate-400 truncate hidden md:inline">
-              {countdown.subtitle}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {!countdown.isPassed ? (
-              <div className="flex items-center gap-1 font-mono text-[11px] sm:text-xs font-bold tabular-nums text-rose-600 dark:text-rose-400">
-                <span>{countdown.days}g</span>
-                <span>:</span>
-                <span>{String(countdown.hours).padStart(2, "0")}s</span>
-                <span className="hidden sm:inline">:</span>
-                <span className="hidden sm:inline">{String(countdown.minutes).padStart(2, "0")}d</span>
-              </div>
-            ) : (
-              <span className="hidden sm:inline text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                Sınav Dönemi Aktif · 03–13 Kasım 2026
-              </span>
-            )}
-
-            <button
-              type="button"
-              onClick={handleJumpToPreMock}
-              className="min-h-[32px] sm:min-h-0 px-2.5 sm:px-3 py-1 rounded-lg sm:rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-bold text-[11px] sm:text-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95 whitespace-nowrap"
-            >
-              <span className="sm:hidden">Ekim &apos;26</span>
-              <span className="hidden sm:inline">Ekim 2026&apos;ya Git</span>
-              <ArrowRight size={12} />
-            </button>
-          </div>
-        </div>
-      </div>
+      <button type="button" onClick={jumpToWritten} className="flex shrink-0 items-center justify-between gap-2 bg-sky-100 text-sky-950 dark:bg-sky-950 dark:text-sky-100 px-4 py-3 text-xs sm:text-sm font-bold cursor-pointer">
+        <span>{writtenTitle}</span><span>4–8 Ocak 2027 →</span>
+      </button>
 
       {/* 2. TOP WORKSPACE TOOLBAR: MONTH NAV, SEARCH, VIEW MODES & FILTERS */}
       <div className="bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 px-3.5 sm:px-6 py-2.5 sm:py-4 shadow-2xs shrink-0 z-10 transition-colors duration-200">
@@ -959,8 +866,8 @@ export default function Agenda({
                                         {st.icon}
                                         <span>{st.label}</span>
                                       </span>
-                                      {ev.event_time && (
-                                        <span className="font-mono tabular-nums">{ev.event_time}</span>
+                                      {(ev.event_time || isWritten(ev)) && (
+                                        <span className="font-mono tabular-nums">{isWritten(ev) ? slotText(ev) : ev.event_time}</span>
                                       )}
                                     </div>
                                     <div className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
@@ -1283,8 +1190,8 @@ export default function Agenda({
                             {st.icon}
                             <span>{st.label}</span>
                           </span>
-                          {ev.event_time && (
-                            <span className="font-mono tabular-nums">{ev.event_time}</span>
+                          {(ev.event_time || isWritten(ev)) && (
+                            <span className="font-mono tabular-nums">{isWritten(ev) ? slotText(ev) : ev.event_time}</span>
                           )}
                         </div>
                         <h4 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white mb-1">
@@ -1382,7 +1289,7 @@ export default function Agenda({
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-white/20 text-white backdrop-blur-md border border-white/20">
-                      Pre-Mock 3 Sınavı
+                      {isWritten(selectedExamEvent) ? writtenTitle : "Pre-Mock 3 Sınavı"}
                     </span>
                     {isEnrolledInEvent(selectedExamEvent) && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950 flex items-center gap-1 shadow-xs">
@@ -1395,7 +1302,7 @@ export default function Agenda({
                     {selectedExamEvent.title}
                   </h3>
                   <p className="text-xs text-rose-100/90 font-medium">
-                    IB DP 2027 Resmi Deneme Sınav Takvimi
+                    {isWritten(selectedExamEvent) ? "12G IB · Ocak 2027" : "IB DP 2027 Resmi Deneme Sınav Takvimi"}
                   </p>
                 </div>
               </div>
@@ -1436,7 +1343,7 @@ export default function Agenda({
                     <Clock size={12} /> Sınav Saati
                   </span>
                   <p className="font-mono font-bold text-rose-600 dark:text-rose-400 text-xs sm:text-sm">
-                    {selectedExamEvent.event_time || "08:50"}
+                    {isWritten(selectedExamEvent) ? slotText(selectedExamEvent) : selectedExamEvent.event_time || "08:50"}
                   </p>
                 </div>
               </div>
@@ -1500,7 +1407,7 @@ export default function Agenda({
 
             {/* Modal Footer */}
             <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex items-center justify-between">
-              {isEmirgan ? (
+              {isEmirgan && !isWritten(selectedExamEvent) ? (
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => {
@@ -1825,17 +1732,17 @@ export default function Agenda({
                               ✍️ Gireceğin Sınav
                             </span>
                           )}
-                          {ev.event_time && (
+                          {(ev.event_time || isWritten(ev)) && (
                             <span className="flex items-center gap-1 text-xs font-mono text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-700/60 px-2 py-0.5 rounded-md">
                               <Clock size={12} />
-                              <span>{ev.event_time}</span>
+                              <span>{isWritten(ev) ? slotText(ev) : ev.event_time}</span>
                             </span>
                           )}
                           <TargetRoleBadge targetRolesRaw={(ev as any).targetRoles || (ev as any).target_roles} size="sm" />
                         </div>
 
                         {/* Admin Action Buttons */}
-                        {isEmirgan && (
+                        {isEmirgan && !isWritten(ev) && (
                           <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
