@@ -32,3 +32,9 @@
 @media(prefers-reduced-motion:reduce),print{#ka-snow i{display:none;animation:none}}
 html[data-reduced-motion=true] #ka-snow i{display:none;animation:none}
 @media print{#ka-snow{display:none}}
+
+#ka-drift{position:fixed;inset:0;z-index:2147483600;overflow:hidden;pointer-events:none;user-select:none;touch-action:none;isolation:isolate}
+#ka-drift canvas{position:absolute;top:0;left:0;pointer-events:none}
+#ka-drift button{position:absolute;top:79%;left:50%;transform:translateX(-50%);background:#153457;color:#fff;border:1px solid #fff9;border-radius:32px;box-shadow:0 6px 25px #16518940;font:600 16px system-ui;white-space:nowrap;padding:14px 26px;cursor:pointer}
+#ka-drift [hidden]{display:none!important}
+@media print{#ka-drift{display:none}}

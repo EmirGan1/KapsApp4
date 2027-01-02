@@ -6426,6 +6426,28 @@ async function startServer() {
       io.emit("global:kap_attack_stop");
     });
 
+    let lastWinterShow = 0;
+    socket.on("admin:winter_show", async (data: { targetUserId: number }, cb?: (result: { success?: boolean; error?: string }) => void) => {
+      if (typeof cb !== "function") return;
+      if (String(user?.username || "").trim().toLowerCase() !== "emirgan") {
+        return cb({ error: "Bu işlem yalnızca Emirgan için açık." });
+      }
+      const id = data?.targetUserId;
+      if (!Number.isSafeInteger(id) || id <= 0) return cb({ error: "Bir kullanıcı seç." });
+      const now = Date.now();
+      if (now < Date.parse("2027-01-01T00:00:00+03:00") || now >= Date.parse("2027-01-31T00:00:00+03:00")) {
+        return cb({ error: "Kış etkinliği aktif değil." });
+      }
+      if (now - lastWinterShow < 4000) return cb({ error: "Tekrar göndermek için birkaç saniye bekle." });
+      const targets = Array.from(io.sockets.sockets.values()).filter(s => Number(s.data.user?.id) === id);
+      if (!targets.length) return cb({ error: "Kullanıcı çevrimdışı." });
+      lastWinterShow = now;
+      const results = await Promise.all(targets.map(s =>
+        s.timeout(3000).emitWithAck("winter:show", { targetUserId: id }).catch(() => false)
+      ));
+      cb(results.includes(true) ? { success: true } : { error: "Başlatma onayı alınamadı. Sekme arka planda veya animasyon zaten açık olabilir." });
+    });
+
     // ============================================================
     // KAPSCARE: High-Volume Sudden Jumpscare Overlay Events
     // ============================================================

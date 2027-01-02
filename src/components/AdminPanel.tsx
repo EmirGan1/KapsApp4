@@ -113,6 +113,8 @@ export default function AdminPanel({ socket, currentUsername, onUserClick, onPen
   const [rolesList, setRolesList] = useState<CourseRole[]>(COURSE_ROLES);
 
   // Kapscare Jumpscare State
+  const [winterTarget, setWinterTarget] = useState("");
+  const [winterBusy, setWinterBusy] = useState(false);
   const [kapscareTarget, setKapscareTarget] = useState<string>("all");
   const [kapscareLoading, setKapscareLoading] = useState<boolean>(false);
 
@@ -364,6 +366,21 @@ export default function AdminPanel({ socket, currentUsername, onUserClick, onPen
       showToast("Hata: " + err.message, "error");
     } finally {
       setIsUpdatingQuote(false);
+    }
+  };
+
+  const sendWinterShow = async () => {
+    if (winterBusy || !winterTarget) return;
+    if (!socket?.connected) return showToast("Sunucu bağlantısı yok.", "error");
+    setWinterBusy(true);
+    try {
+      const reply = await socket.timeout(5500).emitWithAck("admin:winter_show", { targetUserId: Number(winterTarget) });
+      if (reply?.success) showToast("Uğur seçilen kullanıcının ekranında!", "success");
+      else showToast(reply?.error || "Animasyon başlatılamadı.", "error");
+    } catch {
+      showToast("Sunucudan yanıt alınamadı.", "error");
+    } finally {
+      setWinterBusy(false);
     }
   };
 
@@ -2128,6 +2145,25 @@ export default function AdminPanel({ socket, currentUsername, onUserClick, onPen
                 </div>
               </div>
             </div>
+
+            {Date.now() >= Date.parse("2027-01-01T00:00:00+03:00") && Date.now() < Date.parse("2027-01-31T00:00:00+03:00") && (
+              <section className="rounded-3xl border border-sky-300/25 bg-gradient-to-br from-sky-950 to-slate-900 p-5 sm:p-6">
+                <h3 className="font-bold text-white">❄ Kar canavarı Uğur</h3>
+                <p className="mt-1 text-sm text-sky-100/80">Seçtiğin kişinin ekranı hemen karla kaplanır. Fareyi oynattığında veya ekrana dokunduğunda Uğur karı temizler.</p>
+                <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+                  <select aria-label="Kar animasyonu için kullanıcı" value={winterTarget} disabled={winterBusy}
+                    onChange={e => setWinterTarget(e.target.value)}
+                    className="min-w-0 flex-1 rounded-xl border border-sky-300/25 bg-slate-950 px-4 py-3 text-sm text-white">
+                    <option value="">Kullanıcı seç</option>
+                    {users.map(u => <option key={u.id} value={u.id}>@{u.username}{u.isOnline ? " · Çevrimiçi" : ""}</option>)}
+                  </select>
+                  <button type="button" onClick={sendWinterShow} disabled={winterBusy || !winterTarget}
+                    className="rounded-xl bg-sky-200 px-6 py-3 text-sm font-bold text-sky-950 hover:bg-white disabled:opacity-50">
+                    {winterBusy ? "Onay bekleniyor…" : "Karı başlat"}
+                  </button>
+                </div>
+              </section>
+            )}
 
             {/* 1. KAPSCARE (JUMPSCARE MODU) */}
             <div className="bg-slate-900 border border-red-500/30 rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xl relative overflow-hidden">

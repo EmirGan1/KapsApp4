@@ -142,6 +142,9 @@ export default function App() {
   });
   
   const location = useLocation();
+  useEffect(() => {
+    window.dispatchEvent(new Event("kaps:winter-route"));
+  }, [location.key]);
   const resourceParams = new URLSearchParams(location.search);
   const resourceView = resourceParams.get("kaynak");
   const resourceFolder = resourceParams.get("klasor") ?? undefined;
@@ -861,6 +864,13 @@ export default function App() {
         }
       };
 
+      newSocket.on("winter:show", (payload: { targetUserId: number }, ack?: (started: boolean) => void) => {
+        const detail = { started: false };
+        if (Number(localStorage.getItem("lan_user_id")) === payload?.targetUserId) {
+          window.dispatchEvent(new CustomEvent("kaps:winter-show", { detail }));
+        }
+        if (typeof ack === "function") ack(detail.started);
+      });
       newSocket.on("connect", onConnect);
 
       if (NEW_YEAR_DRAW_ENABLED) newSocket.on("new_year_draw:started", (payload: { startedAtMs?: number }) => {
