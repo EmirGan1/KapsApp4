@@ -1,3 +1,4 @@
+import { NEW_YEAR_DRAW_ENABLED } from "../shared/seasonalFeatures";
 import WrittenOverview from "./WrittenOverview";
 import UserProfileLink from "./UserProfileLink";
 import React, { useState, useEffect, useMemo } from "react";
@@ -467,11 +468,11 @@ export default function Dashboard({
       {/* 2. ÖNE ÇIKAN: YILBAŞI ÇEKİLİŞİ 2026 CANLI KURA SAHNESİ                    */}
       {/* ========================================================================= */}
       <WrittenOverview roles={currentUserRoles} open={() => onNavigate("agenda", "/ajanda?yazili=12g")} />
-      <NewYearDrawHomeCard
+      {NEW_YEAR_DRAW_ENABLED && <NewYearDrawHomeCard
           socket={socket}
           currentUsername={currentUsername}
           onOpenDraw={() => onNavigate("new-year-draw", "/yilbasi-cekilisi")}
-        />
+        />}
 
       {/* ========================================================================= */}
       {/* 3. ANA BENTO GRID: CANLI SOHBET & DİKEY DERS PROGRAMI (GÜNÜN AKIŞI)     */}

@@ -1,3 +1,4 @@
+import { NEW_YEAR_DRAW_ENABLED } from "./shared/seasonalFeatures";
 import guestPages from "./guestPages.json";
 import PageMenu from "./components/PageMenu";
 import MinecraftStatus from "./components/MinecraftStatus";
@@ -828,7 +829,7 @@ export default function App() {
             setUnreadDmCount(total);
           }
         });
-        if (!isDemoSession) {
+        if (NEW_YEAR_DRAW_ENABLED && !isDemoSession) {
           fetch(getApiUrl("/api/new-year-draw/state"), {
             headers: getAuthHeaders({ "Content-Type": "application/json" }),
             cache: "no-store",
@@ -862,7 +863,7 @@ export default function App() {
 
       newSocket.on("connect", onConnect);
 
-      newSocket.on("new_year_draw:started", (payload: { startedAtMs?: number }) => {
+      if (NEW_YEAR_DRAW_ENABLED) newSocket.on("new_year_draw:started", (payload: { startedAtMs?: number }) => {
         if (isDemoSession) return;
         const startedAtMs = Number(payload?.startedAtMs || Date.now());
         dismissedDrawStartedAtRef.current = null;
@@ -872,7 +873,7 @@ export default function App() {
         }
       });
 
-      newSocket.on("new_year_draw:countdown_test_started", (payload: NewYearDrawCountdownTest) => {
+      if (NEW_YEAR_DRAW_ENABLED) newSocket.on("new_year_draw:countdown_test_started", (payload: NewYearDrawCountdownTest) => {
         if (isDemoSession) return;
         if (payload && typeof payload.targetMs === "number") {
           dismissedCountdownTestIdRef.current = null;
@@ -884,11 +885,11 @@ export default function App() {
         }
       });
 
-      newSocket.on("new_year_draw:countdown_test_ended", () => {
+      if (NEW_YEAR_DRAW_ENABLED) newSocket.on("new_year_draw:countdown_test_ended", () => {
         setGlobalCountdownTest(null);
       });
 
-      newSocket.on("new_year_draw:reset", () => {
+      if (NEW_YEAR_DRAW_ENABLED) newSocket.on("new_year_draw:reset", () => {
         dismissedDrawStartedAtRef.current = null;
         setLiveDrawTakeover(null);
         setGlobalCountdownTest(null);
@@ -975,6 +976,7 @@ export default function App() {
       newSocket.on("mention_updated", notifyMentionsChanged);
       newSocket.on("mention_message_id", mentionPersisted);
       newSocket.on("new_notification", (notif: any) => {
+        if (!NEW_YEAR_DRAW_ENABLED && notif?.type === "new_year_draw_result") return;
         if(notif?.type === "mention") notifyMentionsChanged();
         if (!notif) return;
         // Smart suppression: If user is actively inside the DM chat with the sender, do NOT show toast or increment badge
@@ -1296,6 +1298,7 @@ export default function App() {
   };
 
   const handleTabChange = (tab: AppTab) => {
+    if (!NEW_YEAR_DRAW_ENABLED && tab === "new-year-draw") tab = "dashboard";
     setActiveTab(tab);
     if (tab === "announcements") {
       setHasUnreadAnnouncement(false);
@@ -1538,7 +1541,7 @@ export default function App() {
               }
               onClick={() => handleTabChange('ib-m27')} 
             />
-      <NavItem
+      {NEW_YEAR_DRAW_ENABLED && <NavItem
                 to="/yilbasi-cekilisi"
                 collapsed={collapsed}
                 icon={<Gift size={18} className="text-amber-500" />}
@@ -1550,7 +1553,7 @@ export default function App() {
                   </span>
                 }
                 onClick={() => handleTabChange('new-year-draw')}
-              />
+              />}
       <NavItem 
               to="/"
               collapsed={collapsed}
@@ -2222,7 +2225,7 @@ export default function App() {
         )}
 
         {/* Yılbaşı Çekilişi 2026 Tab */}
-        {activeTab === 'new-year-draw' && (
+        {NEW_YEAR_DRAW_ENABLED && activeTab === 'new-year-draw' && (
           <NewYearDrawPanel
             socket={socket}
             currentUserId={currentUserId}
@@ -2233,6 +2236,7 @@ export default function App() {
 
         {/* Global Cross-Page Live Draw Takeover Overlay (Official Draw OR Emirgan's Global Countdown Finish Test) */}
         {(() => {
+          if (!NEW_YEAR_DRAW_ENABLED) return null;
           const testServerNow = globalCountdownNowMs + globalCountdownOffsetMs;
           const isTestLeadActive =
             globalCountdownTest !== null &&

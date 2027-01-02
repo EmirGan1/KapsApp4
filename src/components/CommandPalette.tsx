@@ -1,3 +1,4 @@
+import { NEW_YEAR_DRAW_ENABLED } from "../shared/seasonalFeatures";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Search,
@@ -462,7 +463,7 @@ export default function CommandPalette({
       }
     );
 
-    return list;
+    return NEW_YEAR_DRAW_ENABLED ? list : list.filter(item => item.id !== 'nav-new-year-draw');
   }, [isEmirgan, onClose, onNavigateSubject, onNavigateTab, onUpdatePreferences, preferences]);
 
   const filteredItems = useMemo(() => {

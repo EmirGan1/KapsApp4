@@ -1,3 +1,4 @@
+import { NEW_YEAR_DRAW_ENABLED } from "./src/shared/seasonalFeatures";
 import guestPages from "./src/guestPages.json";
 import { registerOrbit } from "./src/server/orbit.js";
 import { registerGuesser } from "./src/server/guesser";
@@ -3155,7 +3156,12 @@ async function startServer() {
   });
   registerAgendaController(app, client);
   registerAyvalikCasRoutes(app, client, io);
-  registerNewYearDrawRoutes(app, client, io);
+  if (NEW_YEAR_DRAW_ENABLED) {
+    registerNewYearDrawRoutes(app, client, io);
+  } else {
+    app.use("/api/new-year-draw", (_req,res)=>res.sendStatus(404));
+    app.get(["/yilbasi-cekilisi","/yilbasi","/cekilis","/new-year-draw"],(_req,res)=>res.redirect(302,"/"));
+  }
   registerWeatherRoutes(app, client);
 
   // Admin: Overall System Metrics & Health Dashboard
@@ -7163,7 +7169,7 @@ async function startServer() {
         sql: "SELECT n.id,n.user_id,n.type,n.content,n.read,n.sender_id,n.target_id,n.metadata,n.created_at,u.username AS sender_username FROM notifications n LEFT JOIN users u ON u.id=n.sender_id WHERE n.user_id = ? ORDER BY n.created_at DESC,n.id DESC LIMIT 30",
         args: [user.id]
       });
-      cb(notifsRes.rows);
+      cb(NEW_YEAR_DRAW_ENABLED ? notifsRes.rows : notifsRes.rows.filter(n=>n.type !== "new_year_draw_result"));
     });
 
     socket.on("mark_notifications_read", async () => {

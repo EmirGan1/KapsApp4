@@ -864,15 +864,16 @@ export default function Agenda({
                                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                                       <span className="font-semibold flex items-center gap-1">
                                         {st.icon}
-                                        <span>{st.label}</span>
+                                        <span>{isWritten(ev) ? "Yazılı" : st.label}</span>
                                       </span>
                                       {(ev.event_time || isWritten(ev)) && (
                                         <span className="font-mono tabular-nums">{isWritten(ev) ? slotText(ev) : ev.event_time}</span>
                                       )}
                                     </div>
-                                    <div className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
+                                    <div className="text-sm font-semibold text-slate-900 dark:text-white">
                                       {ev.title}
                                     </div>
+                                    {isWritten(ev) && <p className="text-xs text-slate-500 dark:text-slate-400">{ev.description?.split("\n")[0]}</p>}
                                   </div>
                                 );
                               })}
@@ -1188,7 +1189,7 @@ export default function Agenda({
                         <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 mb-1.5">
                           <span className="font-bold flex items-center gap-1 text-slate-700 dark:text-slate-200">
                             {st.icon}
-                            <span>{st.label}</span>
+                            <span>{isWritten(ev) ? "Yazılı" : st.label}</span>
                           </span>
                           {(ev.event_time || isWritten(ev)) && (
                             <span className="font-mono tabular-nums">{isWritten(ev) ? slotText(ev) : ev.event_time}</span>
@@ -1360,7 +1361,7 @@ export default function Agenda({
               {selectedExamEvent.description && (
                 <div className="p-4 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-1.5">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                    Sınav Yönergeleri & Detaylar
+                    {isWritten(selectedExamEvent) ? "Normal ders ve notlar" : "Sınav Yönergeleri & Detaylar"}
                   </span>
                   <p className="text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
                     {selectedExamEvent.description}
@@ -1725,7 +1726,7 @@ export default function Agenda({
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border flex items-center gap-1 ${st.badge}`}>
                             {st.icon}
-                            <span>{st.label}</span>
+                            <span>{isWritten(ev) ? "Yazılı" : st.label}</span>
                           </span>
                           {isMyExam && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950 flex items-center gap-1 shadow-xs">

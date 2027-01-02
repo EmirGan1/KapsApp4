@@ -1,3 +1,4 @@
+import { NEW_YEAR_DRAW_ENABLED } from "./shared/seasonalFeatures";
 import { safeDecodeURI } from "./utils/safeUri";
 
 export { safeDecodeURI };
@@ -187,6 +188,8 @@ export const APP_ROUTES: Record<string, RouteMeta> = {
   },
 };
 
+if (!NEW_YEAR_DRAW_ENABLED) delete APP_ROUTES.newYearDraw;
+
 // Map URL pathname to internal Tab name
 export function getTabFromPathname(pathname: string): {
   tab: AppTab;
@@ -253,7 +256,7 @@ export function getTabFromPathname(pathname: string): {
 
   // Yılbaşı Çekilişi 2026 aliases
   if (cleanPath === "/yilbasi-cekilisi" || cleanPath === "/yilbasi" || cleanPath === "/cekilis" || cleanPath === "/new-year-draw") {
-    return { tab: "new-year-draw" };
+    return { tab: NEW_YEAR_DRAW_ENABLED ? "new-year-draw" : "dashboard" };
   }
 
   // Ayvalık CAS Gezi Paneli aliases (archived)
@@ -298,7 +301,7 @@ export function getPathFromTab(
     case "travel": return "/gezi-planlama";
     case "german": return "/dersler/kaps-german";
     case "dashboard": return "/";
-    case "new-year-draw": return "/yilbasi-cekilisi";
+    case "new-year-draw": return NEW_YEAR_DRAW_ENABLED ? "/yilbasi-cekilisi" : "/";
     case "ayvalik-cas": return "/ayvalik-cas";
     case "chats": return "/sohbetler";
     case "global": return "/genel-sohbet";
