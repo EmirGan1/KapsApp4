@@ -38,3 +38,21 @@ html[data-reduced-motion=true] #ka-snow i{display:none;animation:none}
 #ka-drift button{position:absolute;top:79%;left:50%;transform:translateX(-50%);background:#153457;color:#fff;border:1px solid #fff9;border-radius:32px;box-shadow:0 6px 25px #16518940;font:600 16px system-ui;white-space:nowrap;padding:14px 26px;cursor:pointer}
 #ka-drift [hidden]{display:none!important}
 @media print{#ka-drift{display:none}}
+/* Snow rests on the host's edge without adding children or changing its hit area. */
+.ka-winter [data-frost-static]{position:relative}
+.ka-winter [data-frost]::before{
+  content:"";position:absolute;pointer-events:none;z-index:2;
+  left:5%;right:5%;bottom:calc(100% - 3px);height:var(--ka-snow-bank,6px);
+  background:url("/winter-bank.svg") center bottom/160px 100% repeat-x;
+  border-radius:55% 40% 15% 12% / 80% 70% 25% 30%;
+  transition:height .8s linear;
+}
+.ka-winter [data-frost="card"]::before{left:min(7%,22px);right:min(7%,22px);bottom:calc(100% - 5px);height:var(--ka-snow-ridge,9px);background-size:244px 100%}
+.ka-winter [data-frost]:nth-child(even)::before{background-position:27% bottom}
+.ka-winter [data-frost][data-frost-inset]::before{bottom:auto;top:0;height:var(--ka-snow-lip,4px);left:3%;right:3%}
+.ka-winter [data-frost][data-frost-inset="card"]::before{height:var(--ka-snow-cap,6px)}
+.ka-winter [data-frost][data-brushed]::before{height:0;transition:none}
+.ka-winter [data-frost][data-thaw]::before{height:0;transition:height .45s}
+.ka-powder{position:fixed;pointer-events:none;z-index:2147483601;border-radius:50%;background:#fff;box-shadow:0 0 3px #84cfff}
+@media print{.ka-winter [data-frost]::before,.ka-powder{display:none}}
+@media(prefers-reduced-motion:reduce){.ka-winter [data-frost]::before{transition:none}}

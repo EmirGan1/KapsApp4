@@ -41,7 +41,7 @@
   const ease=x=>1-(1-clamp(x))**3;
   function size(){
     width=innerWidth; height=innerHeight;
-    const ratio=Math.min(devicePixelRatio||1,1.5,1800/Math.max(width,height));
+    const ratio=Math.min(devicePixelRatio||1,width<720?1.2:1.5,1800/Math.max(width,height));
     for(const canvas of [actor,sheet]){
       canvas.width=Math.ceil(width*ratio);
       canvas.height=Math.ceil((height+(canvas===sheet?100:0))*ratio);
@@ -68,12 +68,92 @@
     if(state==='idle') pile();
     else if(state==='waiting'&&reduced())paint(performance.now());
   }
+  const controls='button,a[href],[role="button"],[role="tab"],summary';
+  const surfaces=controls+',header,nav,aside,article,.ks-preview,.cta,.rounded-3xl,.rounded-2xl.border,.rounded-xl.shadow-sm,[data-snow-edge]';
+  let observer,changes;
+  const brushed=new Map();
+  function watchEdges(){
+    const inspect=node=>{
+      if(node.nodeType!==1 || !node.isConnected || node.closest('#ka-drift,#ka-snow,.ka-powder'))return;
+      if(node.matches(surfaces))observer.observe(node);
+      node.querySelectorAll(surfaces).forEach(el=>observer.observe(el));
+    };
+    observer=new IntersectionObserver(entries=>{
+      const updates=[];
+      for(const {target:el,isIntersecting,boundingClientRect:r} of entries){
+        if(!isIntersecting || !el.isConnected || el.hasAttribute('data-frost'))continue;
+        const control=el.matches(controls);
+        if(r.width<(control?30:118)||r.height<(control?25:42))continue;
+        const css=getComputedStyle(el);
+        if(css.display==='inline'||!['none','normal'].includes(getComputedStyle(el,'::before').content))continue;
+        const kind=control?'button':'card';
+        updates.push([el,kind,css.position==='static',css.overflowY!=='visible'||r.top<4]);
+      }
+      for(const [el,kind,staticBox,inset] of updates){
+        if(staticBox)el.dataset.frostStatic='';
+        if(inset)el.dataset.frostInset=kind;
+        el.dataset.frost=kind;
+      }
+    });
+    inspect(document.body);
+    changes=new MutationObserver(records=>{
+      for(const record of records){
+        record.addedNodes.forEach(inspect);
+        for(const node of record.removedNodes){
+          if(node.nodeType!==1||node.isConnected||node.classList.contains('ka-powder'))continue;
+          observer.unobserve(node);
+          node.querySelectorAll(surfaces).forEach(el=>observer.unobserve(el));
+        }
+      }
+    });
+    changes.observe(document.body,{childList:true,subtree:true});
+    document.addEventListener('click',scatter,{capture:true,passive:true,signal:listeners.signal});
+  }
+  function scatter(event){
+    const el=event.target.closest?.(controls) || event.target.closest?.('[data-frost]');
+    if(!el?.hasAttribute('data-frost') || state!=='idle'||el.hasAttribute('data-brushed'))return;
+    const box=el.getBoundingClientRect();
+    el.dataset.brushed='';
+    brushed.set(el,elapsed);
+    if(reduced()||!Element.prototype.animate)return;
+    const count=innerWidth<720?9:16;
+    if(document.getElementsByClassName('ka-powder').length>=count*3)return;
+    for(let n=0;n<count;n++){
+      const dot=document.createElement('i'),u=(n+Math.random())/count;
+      const x=(u-.5)*78,y=9+Math.random()*24,r=2+Math.random()*4;
+      dot.className='ka-powder';
+      dot.style.cssText='top:'+box.top+'px;left:'+(box.left+box.width*(.05+.9*u))+'px;width:'+r+'px;height:'+r+'px';
+      document.body.appendChild(dot);
+      const flight=dot.animate([
+        {transform:'translate(0,0)'},
+        {transform:'translate('+x*.53+'px,'+(-y)+'px)',offset:.36},
+        {transform:'translate('+x+'px,34px) scale(.3)',opacity:0}
+      ],{duration:410+Math.random()*260,easing:'ease-out'});
+      flight.onfinish=flight.oncancel=()=>dot.remove();
+    }
+  }
+  function banks(t){
+    const mobile=width<720;
+    const growth=Math.sqrt(t)*.42+.58*t;
+    const values={bank:6+growth*(mobile?10:15),ridge:9+growth*(mobile?19:28),lip:4+growth*4,cap:6+growth*9};
+    for(const [key,value] of Object.entries(values))root.style.setProperty('--ka-snow-'+key,value.toFixed(3)+'px');
+    for(const [el,at] of brushed){
+      if(el.isConnected && elapsed>=at && elapsed-at<3000)continue;
+      el.removeAttribute('data-brushed');brushed.delete(el);
+    }
+  }
   function pile(){
     const t=clamp(elapsed/duration);
-    sheet.style.transform='translateY('+(height-(height+75)*(.18*t+.82*t**3))+'px)';
+    banks(t);
+    const base=width<720||height<550?43:60;
+    sheet.style.transform='translateY('+(height-base-(height+75-base)*(.38*t+.62*t**3))+'px)';
   }
   function reset(){
     cancelAnimationFrame(frame);
+    for(const el of document.querySelectorAll('[data-thaw],[data-brushed]')){
+      el.removeAttribute('data-thaw');el.removeAttribute('data-brushed');
+    }
+    brushed.clear();
     elapsed=0;last=performance.now();route=here();state='idle';
     if(!stage)return;
     stage.dataset.phase=state;stage.style.pointerEvents='none';
@@ -91,6 +171,7 @@
     if(e.type==='keydown' && !['Escape','Enter',' '].includes(e.key))return;
     if(e.type==='touchstart')e.preventDefault();
     if(e.type==='keydown'){e.preventDefault();e.stopPropagation()}
+    for(const el of document.querySelectorAll('[data-frost]'))el.dataset.thaw='';
     state='clearing';stage.dataset.phase=state;hint.hidden=true;
     cancelAnimationFrame(frame);began=performance.now();paint(began);
   }
@@ -194,7 +275,8 @@
     fetch('/winter-ugur.json',options).then(r=>r.json()).then(data=>Promise.all(data.map(async src=>{
       const image=new Image();image.src=src;await image.decode();return image;
     }))).then(images=>{sprites=images;if(state==='waiting'&&reduced())paint(performance.now())}).catch(()=>{});
-    tick=setInterval(advance,500);
+    watchEdges();
+    tick=setInterval(advance,1000);
     window.addEventListener('resize',size,options);
     for(const name of ['click','pointermove','touchstart'])stage.addEventListener(name,clear,options);
     window.addEventListener('keydown',clear,{...options,capture:true});
@@ -203,6 +285,11 @@
     window.addEventListener('kaps:winter-route',reset,options);
   }
   function stopDrift(){
+    observer?.disconnect();changes?.disconnect();brushed.clear();
+    for(const el of document.querySelectorAll('[data-frost]')){
+      for(const key of ['frost','frostStatic','frostInset','brushed','thaw'])delete el.dataset[key];
+    }
+    for(const key of ['bank','ridge','lip','cap'])root.style.removeProperty('--ka-snow-'+key);
     clearInterval(tick);cancelAnimationFrame(frame);listeners?.abort();stage?.remove();stage=null;
   }
   sync();
